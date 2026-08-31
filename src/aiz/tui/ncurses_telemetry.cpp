@@ -21,6 +21,8 @@
 #include <cwctype>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <unordered_map>
 #include <optional>
 #include <sstream>
@@ -739,6 +741,67 @@ std::string windowsPdhGpuMemoryDiagnostics() {
 std::string formatRamText(const std::optional<RamUsage>& ram) {
   if (!ram) return "--";
   return fmt1(ram->usedGiB) + "/" + fmt1(ram->totalGiB) + "G(" + fmt0(ram->usedPct) + "%)";
+}
+
+std::vector<double> readCpuTemperatures() {
+  std::vector<double> temperatures;
+
+#if defined(AI_Z_PLATFORM_LINUX)
+  namespace fs = std::filesystem;
+  const fs::path hwmonRoot("/sys/class/hwmon");
+  std::error_code ec;
+  if (!fs::exists(hwmonRoot, ec) || ec) return temperatures;
+
+  const auto readLine = [](const fs::path& path) -> std::string {
+    std::ifstream input(path);
+    std::string value;
+    std::getline(input, value);
+    return value;
+  };
+  const auto isCpuHwmon = [](const std::string& name) {
+    return name == "coretemp" || name == "k10temp" || name == "zenpower" ||
+           name == "cpu_thermal" || name == "soc_thermal";
+  };
+
+  for (const auto& hwmon : fs::directory_iterator(hwmonRoot, ec)) {
+    if (ec || !hwmon.is_directory()) continue;
+    if (!isCpuHwmon(readLine(hwmon.path() / "name"))) continue;
+
+    std::optional<double> fallback;
+    std::optional<double> packageTemperature;
+    for (const auto& ent : fs::directory_iterator(hwmon.path(), ec)) {
+      if (ec || !ent.is_regular_file()) continue;
+      const auto fileName = ent.path().filename().string();
+      if (fileName.size() <= 10 || fileName.rfind("temp", 0) != 0 ||
+          fileName.substr(fileName.size() - 6) != "_input") {
+        continue;
+      }
+
+      double temperatureC = 0.0;
+      try {
+        temperatureC = std::stod(readLine(ent.path())) / 1000.0;
+      } catch (...) {
+        continue;
+      }
+      if (!std::isfinite(temperatureC) || temperatureC <= 0.0 || temperatureC >= 200.0) continue;
+      if (!fallback) fallback = temperatureC;
+
+      const auto stem = fileName.substr(0, fileName.size() - 6);
+      std::string label = readLine(hwmon.path() / (stem + "_label"));
+      std::transform(label.begin(), label.end(), label.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+      });
+      if (label.rfind("package", 0) == 0 || label == "tctl" || label == "cpu") {
+        packageTemperature = temperatureC;
+        break;
+      }
+    }
+    if (packageTemperature) temperatures.push_back(*packageTemperature);
+    else if (fallback) temperatures.push_back(*fallback);
+  }
+#endif
+
+  return temperatures;
 }
 
 std::optional<GpuTelemetry> readGpuTelemetryPreferNvml(unsigned int index) {

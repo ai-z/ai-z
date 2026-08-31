@@ -43,6 +43,9 @@ struct GpuTelemetry {
 
 std::optional<GpuTelemetry> readGpuTelemetryPreferNvml(unsigned int index);
 
+// Returns one representative package temperature per detected CPU device.
+std::vector<double> readCpuTemperatures();
+
 #if defined(_WIN32)
 // Diagnostics for Windows PDH GPU memory counters.
 std::string windowsPdhGpuMemoryDiagnostics();

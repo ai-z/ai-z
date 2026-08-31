@@ -59,6 +59,9 @@ struct TelemetrySnapshot {
   // Optional per-GPU details for header/status rendering.
   std::vector<GpuTelemetrySnapshot> gpus;
 
+  // One representative package temperature per detected CPU device.
+  std::vector<double> cpuTempsC;
+
   // Percent (0..100).
   std::optional<Sample> ramPct;
   std::optional<Sample> vramPct;

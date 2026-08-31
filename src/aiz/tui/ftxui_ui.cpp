@@ -890,6 +890,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode) {
       state.latest.ramPct = ramPct;
       state.latest.vramPct = vramPct;
       state.latest.ramText = ncurses::formatRamText(ram);
+      state.latest.cpuTempsC = debugMode ? std::vector<double>{dbgGpuTemp.next()} : ncurses::readCpuTemperatures();
       
       state.latest.gpus.clear();
       state.latest.gpus.reserve(gpuTel.size());

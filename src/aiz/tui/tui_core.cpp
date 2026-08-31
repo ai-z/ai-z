@@ -980,158 +980,54 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
   const bool showNetTx = barView ? cfg.showNetTxBars : cfg.showNetTx;
 
   auto renderStatsHeader = [&](Frame& f) -> int {
-    // Multi-line header matches legacy ncurses layout:
-    // row 0: CPU/RAM/DISK/NET
-    // row 1..N: one row per GPU
-    const int headerRows = 1 + static_cast<int>(state.latest.gpus.size());
+    drawBodyLine(f, 0, L"", Style::Default);
 
-    // Row 0
-    {
-      drawBodyLine(f, 0, L"", Style::Default);
+    const auto average = [](const std::vector<double>& values) -> std::optional<double> {
+      if (values.empty()) return std::nullopt;
+      double total = 0.0;
+      for (const double value : values) total += value;
+      return total / static_cast<double>(values.size());
+    };
 
-      int x = 0;
-      auto addBadge = [&](const std::string& label) {
-        if (x >= f.width) return;
-        drawText(f, x, 0, widenAscii(label), Style::FooterBlock);
-        x += static_cast<int>(label.size());
-        if (x < f.width) {
-          drawText(f, x, 0, L" ", Style::Default);
-          ++x;
-        }
-      };
-      auto addPunct = [&](const std::wstring& s, Style st) {
-        if (x >= f.width) return;
-        drawText(f, x, 0, s, st);
-        x += static_cast<int>(s.size());
-        if (x < f.width) {
-          drawText(f, x, 0, L" ", Style::Default);
-          ++x;
-        }
-      };
-      auto addLabel = [&](const std::string& label) {
-        drawText(f, x, 0, widenAscii(label), Style::FooterBlock);
-        x += static_cast<int>(label.size());
-      };
-      auto addValueField = [&](std::string value, std::size_t w, Align a) {
-        (void)a;
-        if (value.size() > w) value.resize(w);
-        drawText(f, x, 0, widenAscii(value), Style::Default);
-        x += static_cast<int>(value.size());
-        if (x + 1 < f.width) {
-          drawText(f, x, 0, L"  ", Style::Default);
-          x += 2;
-        }
-      };
-
-      const std::string cpuStr = state.latest.cpu ? (fmt0(state.latest.cpu->value) + "%") : std::string("--");
-      addLabel("CPU0:");
-      addValueField(cpuStr, 4, Align::Right);
-
-      addLabel("RAM:");
-      addValueField(!state.latest.ramText.empty() ? state.latest.ramText : std::string("--"), 18, Align::Left);
-
-        const std::string diskStr = "R: " + fmtSampleOrDashSpaced(state.latest.diskRead)
-          + " W: " + fmtSampleOrDashSpaced(state.latest.diskWrite);
-        addLabel("DISK:");
-        addValueField(diskStr, 32, Align::Left);
-
-        const std::string netStr = "RX: " + fmtSampleOrDashSpaced(state.latest.netRx)
-          + " TX: " + fmtSampleOrDashSpaced(state.latest.netTx);
-        addLabel("NET:");
-        addValueField(netStr, 32, Align::Left);
+    std::vector<double> gpuUsage;
+    std::vector<double> vramUsage;
+    std::vector<double> temperatures = state.latest.cpuTempsC;
+    for (const auto& gpu : state.latest.gpus) {
+      if (gpu.utilPct) gpuUsage.push_back(*gpu.utilPct);
+      if (gpu.vramUsedGiB && gpu.vramTotalGiB && *gpu.vramTotalGiB > 0.0) {
+        vramUsage.push_back(100.0 * *gpu.vramUsedGiB / *gpu.vramTotalGiB);
+      }
+      if (gpu.tempC) temperatures.push_back(*gpu.tempC);
     }
 
-    // GPU rows
-    for (int i = 0; i < static_cast<int>(state.latest.gpus.size()); ++i) {
-      const int row = 1 + i;
-      if (row >= f.height) break;
-      drawBodyLine(f, row, L"", Style::Default);
-
-      int x = 0;
-      auto addBadge = [&](const std::string& label) {
-        if (x >= f.width) return;
-        drawText(f, x, row, widenAscii(label), Style::FooterBlock);
-        x += static_cast<int>(label.size());
-        if (x < f.width) {
-          drawText(f, x, row, L" ", Style::Default);
-          ++x;
-        }
-      };
-      auto addPunct = [&](const std::wstring& s, Style st) {
-        if (x >= f.width) return;
-        drawText(f, x, row, s, st);
-        x += static_cast<int>(s.size());
-        if (x < f.width) {
-          drawText(f, x, row, L" ", Style::Default);
-          ++x;
-        }
-      };
-      auto addLabel = [&](const std::string& label) {
-        drawText(f, x, row, widenAscii(label), Style::FooterBlock);
-        x += static_cast<int>(label.size());
-      };
-      auto addValueField = [&](std::string value, std::size_t w, Align a) {
-        (void)a;
-        if (value.size() > w) value.resize(w);
-        drawText(f, x, row, widenAscii(value), Style::Default);
-        x += static_cast<int>(value.size());
-        if (x + 1 < f.width) {
-          drawText(f, x, row, L"  ", Style::Default);
-          x += 2;
-        }
-      };
-
-      const auto& gt = state.latest.gpus[static_cast<std::size_t>(i)];
-      // Header should be compact: GPU label is just "GPU <n>" (device name is shown elsewhere).
-      const std::string gpuId = "GPU" + std::to_string(i);
-      addLabel(gpuId + ":");
-
-      addValueField(gt.utilPct ? (fmt0(*gt.utilPct) + "%") : std::string("--"), 4, Align::Right);
-
-      std::string vramStr = "--";
-      if (gt.vramUsedGiB && gt.vramTotalGiB) {
-        const double used = *gt.vramUsedGiB;
-        const double total = *gt.vramTotalGiB;
-        const double pct = total > 0.0 ? (100.0 * used / total) : 0.0;
-        vramStr = fmt1(used) + "/" + fmt1(total) + "G(" + fmt0(pct) + "%)";
+    int x = 0;
+    const auto addStat = [&](const std::string& label, const std::string& value) {
+      if (x >= f.width) return;
+      drawText(f, x, 0, widenAscii(label), Style::FooterBlock);
+      x += static_cast<int>(label.size());
+      if (x >= f.width) return;
+      drawText(f, x, 0, widenAscii(value), Style::Default);
+      x += static_cast<int>(value.size());
+      if (x + 1 < f.width) {
+        drawText(f, x, 0, L"  ", Style::Default);
+        x += 2;
       }
-      addLabel("VRAM:");
-      addValueField(vramStr, 18, Align::Left);
+    };
 
-      addLabel("W:");
-      addValueField(gt.watts ? (fmt0(*gt.watts) + "W") : std::string("--"), 5, Align::Right);
+    addStat("CPU:", state.latest.cpu ? fmt0(state.latest.cpu->value) + "%" : "--");
+    const auto gpuAverage = average(gpuUsage);
+    addStat("GPU:", gpuAverage ? fmt0(*gpuAverage) + "%" : "--");
+    const auto vramAverage = average(vramUsage);
+    addStat("VRAM:", vramAverage ? fmt0(*vramAverage) + "%" : "--");
 
-      addLabel("T:");
-      addValueField(gt.tempC ? (fmt0(*gt.tempC) + "C") : std::string("--"), 4, Align::Right);
-
-      addLabel("POWER:");
-      addValueField(!gt.pstate.empty() ? gt.pstate : std::string("--"), 4, Align::Left);
-
-      std::string linkStr = "--";
-      if (gt.pcieLinkWidth && gt.pcieLinkGen) {
-        linkStr = "GEN " + std::to_string(*gt.pcieLinkGen) + "@" + std::to_string(*gt.pcieLinkWidth) + "x";
-      } else if (!gt.pcieLinkNote.empty()) {
-        linkStr = "-- (" + gt.pcieLinkNote + ")";
-      }
-
-      std::optional<Sample> pcieRx = state.latest.pcieRx;
-      std::optional<Sample> pcieTx = state.latest.pcieTx;
-      // If OS/NVML throughput counters are unavailable, still show an estimated link bandwidth cap.
-      if ((!pcieRx || !pcieTx) && gt.pcieLinkWidth && gt.pcieLinkGen) {
-        if (const auto cap = estimatePcieLinkCapMiBps(*gt.pcieLinkGen, *gt.pcieLinkWidth)) {
-          const Sample capS{*cap, "MB/s", "pcie-cap"};
-          if (!pcieRx) pcieRx = capS;
-          if (!pcieTx) pcieTx = capS;
-        }
-      }
-      const std::string pcieStr = linkStr
-          + " RX: " + fmtSampleOrDashSpacedPcie(pcieRx)
-          + " TX: " + fmtSampleOrDashSpacedPcie(pcieTx);
-      addLabel("PCIE:");
-      addValueField(pcieStr, 40, Align::Left);
+    std::string temperatureRange = "--";
+    if (!temperatures.empty()) {
+      const auto [minimum, maximum] = std::minmax_element(temperatures.begin(), temperatures.end());
+      temperatureRange = "MIN " + fmt0(*minimum) + "C MAX " + fmt0(*maximum) + "C";
     }
+    addStat("TEMP:", temperatureRange);
 
-    return headerRows;
+    return 1;
   };
 
   const int headerRows = renderStatsHeader(out);

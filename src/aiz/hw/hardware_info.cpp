@@ -985,7 +985,12 @@ static std::string probeGpuName() {
   // Prefer NVML when available (no external tools).
   if (auto n = readNvmlGpuNameForGpu(0)) return *n;
 
-  // Fallback: lspci line for VGA/3D.
+  // Prefer a physical display controller when a VM exposes its own VGA adapter.
+  if (auto l = runCommand("lspci 2>/dev/null | grep -E 'VGA|3D|Display' | grep -Eiv 'QEMU|Bochs|VirtualBox|VMware|1234:1111' | head -n 1")) {
+    return *l;
+  }
+
+  // Fall back to the first display controller when no physical device is present.
   if (auto l = runCommand("lspci 2>/dev/null | grep -E 'VGA|3D|Display' | head -n 1")) return *l;
 
   return kUnknown;

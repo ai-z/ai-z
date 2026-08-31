@@ -70,7 +70,7 @@ option(AI_Z_ENABLE_OPENCL "Enable OpenCL benchmarks/backends" ${AI_Z_ENABLE_OPEN
 option(AI_Z_ENABLE_VULKAN "Enable Vulkan benchmarks/backends" ${AI_Z_ENABLE_VULKAN_DEFAULT})
 option(AI_Z_ENABLE_HIP "Enable HIP benchmarks/backends" OFF)
 option(AI_Z_ENABLE_LIBTORCH "Enable LibTorch (PyTorch C++ API) benchmark" OFF)
-option(AI_Z_ENABLE_LEVEL_ZERO "Enable Intel Level Zero backend" OFF)
+option(AI_Z_ENABLE_LEVEL_ZERO "Enable Intel Level Zero backend" ON)
 option(AI_Z_ENABLE_SYCL "Enable SYCL/oneAPI backend" OFF)
 option(AI_Z_ENABLE_WARNINGS "Enable -Wall/-Wextra style warnings" OFF)
 option(AI_Z_BUILD_CLI "Build the ai-z CLI executable (requires FTXUI)" ON)
@@ -140,6 +140,7 @@ if (AI_Z_PLATFORM_LINUX)
     src/aiz/platform/linux/metrics/disk_linux.cpp
     src/aiz/platform/linux/metrics/network_linux.cpp
     src/aiz/metrics/amd_rocm_smi.cpp
+    src/aiz/metrics/intel_level_zero.cpp
     src/aiz/metrics/linux_gpu_sysfs.cpp
     src/aiz/metrics/npu_intel_linux.cpp
     src/aiz/metrics/npu_amd_linux.cpp
@@ -331,6 +332,20 @@ if (AI_Z_ENABLE_LIBTORCH)
   find_package(Torch REQUIRED)
   target_link_libraries(ai-z PRIVATE ${TORCH_LIBRARIES})
   target_compile_definitions(ai-z PRIVATE AI_Z_HAS_TORCH)
+endif()
+
+if (AI_Z_PLATFORM_LINUX AND AI_Z_ENABLE_LEVEL_ZERO)
+  find_path(AI_Z_LEVEL_ZERO_INCLUDE_DIR
+    NAMES level_zero/zes_api.h
+    PATHS /usr/local/include /usr/include
+  )
+  if (AI_Z_LEVEL_ZERO_INCLUDE_DIR)
+    target_include_directories(aiz-core PUBLIC ${AI_Z_LEVEL_ZERO_INCLUDE_DIR})
+    target_compile_definitions(aiz-core PUBLIC AI_Z_HAS_LEVEL_ZERO_SYSMAN=1)
+    message(STATUS "Level Zero Sysman headers found: ${AI_Z_LEVEL_ZERO_INCLUDE_DIR} (Intel VRAM telemetry enabled)")
+  else()
+    message(STATUS "Level Zero Sysman headers not found; Intel VRAM telemetry will use sysfs only")
+  endif()
 endif()
 
 if (AI_Z_ENABLE_CUDA)
