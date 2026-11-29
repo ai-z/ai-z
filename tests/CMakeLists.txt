@@ -67,20 +67,16 @@ add_executable(ai-z-tests
   test_timeline.cpp
   test_version.cpp
   test_snapshot.cpp
-
-  # Compile only small, dependency-light modules.
-  ../src/aiz/config/config.cpp
-  ../src/aiz/metrics/timeline.cpp
-  ../src/aiz/snapshot/json_writer.cpp
 )
+target_link_libraries(ai-z-tests PRIVATE aiz-core)
 
-if (WIN32)
+if (AI_Z_PLATFORM_LINUX)
+  target_sources(ai-z-tests PRIVATE test_cpu_usage.cpp)
+endif()
+if (AI_Z_BUILD_CLI)
   target_sources(ai-z-tests PRIVATE
-    ../src/aiz/platform/windows/config_paths_windows.cpp
-  )
-elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_sources(ai-z-tests PRIVATE
-    ../src/aiz/platform/linux/config_paths_linux.cpp
+    test_cpu_bars.cpp
+    ../src/aiz/tui/tui_core.cpp
   )
 endif()
 

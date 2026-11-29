@@ -67,6 +67,8 @@ enum class Command {
   ViewTimelines,
   ViewBars,
   ViewMinimal,
+  CpuBarsPageUp,
+  CpuBarsPageDown,
 };
 
 struct KeyEvent {
@@ -84,6 +86,7 @@ struct TuiState {
 
   Screen screen = Screen::Timelines;
   TimelineView timelineView = TimelineView::Timelines;
+  std::size_t cpuBarsPage = 0;
 
   // Simple per-screen cursors.
   int benchmarksSel = 0;
@@ -202,7 +205,7 @@ struct Viewport {
 
 // Drives shared state transitions.
 // Note: this may mutate cfg for screen-local actions (e.g., Config toggles).
-void applyCommand(TuiState& state, Config& cfg, Command cmd);
+void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp = {});
 
 // Renders the current screen into a full frame.
 void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Config& cfg, bool debugMode);

@@ -1,9 +1,10 @@
 #pragma once
 
-#include <aiz/metrics/collectors.h>
+#include <aiz/metrics/cpu_usage.h>
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace aiz {
 
@@ -42,6 +43,7 @@ struct GpuTelemetrySnapshot {
 struct TelemetrySnapshot {
   std::optional<Sample> cpu;
   std::optional<Sample> cpuMax;
+  std::vector<CpuCoreUsage> cpuCores;
   std::optional<Sample> disk;
   std::optional<Sample> diskRead;
   std::optional<Sample> diskWrite;

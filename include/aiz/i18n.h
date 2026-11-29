@@ -22,6 +22,7 @@ enum class MsgId {
 
   TimelinesTitle,
   TimelinesNoneEnabled,
+  CpuMetersUnavailable,
 
   ConfigTitle,
   ConfigSectionTimelines,

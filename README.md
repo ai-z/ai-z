@@ -59,6 +59,10 @@ On Intel Arc/Iris GPUs, metrics are queried via Intel Graphics Control Library (
 1. Update to the latest Intel GPU driver.
 2. Run `ai-z.exe --diag-igcl-full` to verify IGCL is working and see available metrics.
 
+## Per-CPU meters
+
+Press `2` to open Bar View and see an htop-style usage meter for each logical CPU, including SMT threads. Use `PgUp` and `PgDn` when the meters span multiple pages. The **CPU usage** toggle in the **H. Bars** settings controls both the per-CPU meters and the aggregate CPU bar.
+
 ## Build
 
 ### Linux

@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <optional>
-#include <vector>
 
 namespace aiz::platform {
 
@@ -12,6 +11,5 @@ struct CpuTimes {
 };
 
 std::optional<CpuTimes> readCpuTimes();
-std::optional<std::vector<CpuTimes>> readPerCoreCpuTimes();
 
 }  // namespace aiz::platform

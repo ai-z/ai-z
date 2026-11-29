@@ -423,6 +423,10 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
       return Command::ViewMinimal;
     }
   }
+  if (currentScreen == Screen::Timelines) {
+    if (event == Event::PageUp) return Command::CpuBarsPageUp;
+    if (event == Event::PageDown) return Command::CpuBarsPageDown;
+  }
   
   // Back to timelines
   if (event == Event::Backspace) {
@@ -489,7 +493,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode) {
   state.screen = Screen::Timelines;
 
   CpuUsageCollector cpuCol;
-  CpuMaxCoreUsageCollector cpuMaxCol;
+  CpuCoreUsageCollector cpuCoreCol;
   DiskBandwidthCollector diskReadCol(DiskBandwidthMode::Read);
   DiskBandwidthCollector diskWriteCol(DiskBandwidthMode::Write);
   NetworkBandwidthCollector netRxCol(NetworkBandwidthMode::Rx);
@@ -730,6 +734,12 @@ int FtxuiUi::run(Config& cfg, bool debugMode) {
       applyCommand(state, cfg, cmd);
       return true;
     }
+    if (state.screen == Screen::Timelines && state.timelineView == TimelineView::Bars &&
+        (cmd == Command::CpuBarsPageUp || cmd == Command::CpuBarsPageDown)) {
+      const auto size = ftxui::Terminal::Size();
+      applyCommand(state, cfg, cmd, {size.dimx, size.dimy});
+      return true;
+    }
     
     if (state.screen == Screen::Config &&
         (cmd == Command::Toggle || cmd == Command::Defaults || cmd == Command::Save ||
@@ -790,7 +800,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode) {
       ncurses::benchJoinIfDone(benchThread, state);
       
       // Sample telemetry
-      std::optional<Sample> cpu, cpuMax, disk, diskRead, diskWrite, netRx, netTx;
+      std::optional<Sample> cpu, disk, diskRead, diskWrite, netRx, netTx;
+      std::vector<CpuCoreUsage> cpuCores;
       std::optional<RamUsage> ram;
       std::optional<Sample> ramPct, vramPct, gpuMemUtil, pcieRx, pcieTx;
       std::optional<Sample> gpuClock, gpuMemClock, gpuEnc, gpuDec;
@@ -800,7 +811,10 @@ int FtxuiUi::run(Config& cfg, bool debugMode) {
       if (debugMode) {
         const double cpuVal = dbgCpu.next();
         cpu = Sample{cpuVal, "%", "debug"};
-        cpuMax = Sample{std::max(cpuVal, dbgCpuMax.next()), "%", "debug"};
+        const double maxBusy = std::max(cpuVal, dbgCpuMax.next());
+        for (unsigned int i = 0; i < 8; ++i) {
+          cpuCores.push_back({0, i, maxBusy * (1.0 - i / 10.0)});
+        }
         diskRead = Sample{dbgDiskR.next(), "MB/s", ""};
         diskWrite = Sample{dbgDiskW.next(), "MB/s", ""};
         netRx = Sample{dbgNetRx.next(), "MB/s", ""};
@@ -835,7 +849,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode) {
         gpuTel[0] = gt;
       } else {
         cpu = cpuCol.sample();
-        cpuMax = cpuMaxCol.sample();
+        cpuCores = cpuCoreCol.sample();
         diskRead = diskReadCol.sample();
         diskWrite = diskWriteCol.sample();
         netRx = netRxCol.sample();
@@ -873,7 +887,12 @@ int FtxuiUi::run(Config& cfg, bool debugMode) {
       // Update state
       state.tick = uiTick;
       state.latest.cpu = cpu;
-      state.latest.cpuMax = cpuMax;
+      if (cpuCores.empty()) {
+        for (auto& core : state.latest.cpuCores) core.busyPct.reset();
+      } else {
+        state.latest.cpuCores = std::move(cpuCores);
+      }
+      state.latest.cpuMax = maxCpuCoreUsage(state.latest.cpuCores);
       state.latest.disk = disk;
       state.latest.diskRead = diskRead;
       state.latest.diskWrite = diskWrite;
@@ -921,7 +940,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode) {
       
       // Update timelines
       state.cpuTl.push(cpu ? cpu->value : 0.0);
-      state.cpuMaxTl.push(cpuMax ? cpuMax->value : 0.0);
+      state.cpuMaxTl.push(state.latest.cpuMax ? state.latest.cpuMax->value : 0.0);
       state.gpuMemUtilTl.push((gpuMemUtil && (cfg.showGpuMem || cfg.showGpuMemBars)) ? gpuMemUtil->value : 0.0);
       state.gpuClockTl.push((gpuClock && (cfg.showGpuClock || cfg.showGpuClockBars)) ? gpuClock->value : 0.0);
       state.gpuMemClockTl.push((gpuMemClock && (cfg.showGpuMemClock || cfg.showGpuMemClockBars)) ? gpuMemClock->value : 0.0);
