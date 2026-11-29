@@ -40,7 +40,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends jq unzip python3 python3-pip
 
-      - name: Checkout (for README)
+      - name: Checkout website sources
         uses: actions/checkout@v4
 
       - name: Download APT repo artifact
@@ -170,36 +170,31 @@ jobs:
           echo "Published directory contents:" 
           find public -maxdepth 4 -type d -print | sed -n '1,120p'
 
-      - name: Build homepage from README.md
+      - name: Build homepage and documentation
         run: |
           set -euo pipefail
 
           python3 -m pip install --disable-pip-version-check --no-cache-dir markdown
 
           python3 - <<'PY'
-          from __future__ import annotations
           from pathlib import Path
+          import shutil
           import markdown
 
-          readme = Path('README.md').read_text(encoding='utf-8')
+          def write_page(source, destination, title, root):
+              body = markdown.markdown(
+                  Path(source).read_text(encoding='utf-8'),
+                  extensions=['fenced_code', 'tables', 'toc'],
+              )
 
-          body = markdown.markdown(
-              readme,
-              extensions=[
-                  'fenced_code',
-                  'tables',
-                  'toc',
-              ],
-          )
-
-          html = f"""<!doctype html>
+              html = f"""<!doctype html>
           <html lang=\"en\">
           <head>
             <meta charset=\"utf-8\" />
             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />
-            <title>ai-z</title>
-            <link rel=\"icon\" href=\"favicon.ico\" type=\"image/x-icon\" />
-            <link rel=\"shortcut icon\" href=\"favicon.ico\" type=\"image/x-icon\" />
+            <title>{title}</title>
+            <link rel=\"icon\" href=\"{root}favicon.ico\" type=\"image/x-icon\" />
+            <link rel=\"shortcut icon\" href=\"{root}favicon.ico\" type=\"image/x-icon\" />
             <style>
               :root {{ color-scheme: light dark; }}
               body {{ margin: 0; font: 16px/1.55 system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial, sans-serif; }}
@@ -212,13 +207,17 @@ jobs:
           </head>
           <body>
             <main>
+              <nav aria-label=\"Site\"><a href=\"{root or './'}\">AI-Z</a> | <a href=\"{root}docs/custom-views/\">Custom Views</a></nav>
               {body}
             </main>
           </body>
           </html>"""
 
-          # Copy assets to public folder
-          import shutil
+              out = Path(destination)
+              out.parent.mkdir(parents=True, exist_ok=True)
+              out.write_text(html, encoding='utf-8')
+              print(f"Wrote {out} ({out.stat().st_size} bytes)")
+
           # Create assets directory in public
           Path('public/assets').mkdir(parents=True, exist_ok=True)
           
@@ -237,9 +236,13 @@ jobs:
               shutil.copytree('screenshots', 'public/screenshots', dirs_exist_ok=True)
               print("Copied screenshots/ to public/screenshots/")
 
-          out = Path('public/index.html')
-          out.write_text(html, encoding='utf-8')
-          print(f"Wrote {out} ({out.stat().st_size} bytes)")
+          for asset in Path('examples/views').glob('*.json'):
+              target = Path('public') / asset
+              target.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(asset, target)
+
+          write_page('README.md', 'public/index.html', 'AI-Z', '')
+          write_page('docs/custom-views/index.md', 'public/docs/custom-views/index.html', 'Custom views | AI-Z', '../../')
           PY
 
       - name: Configure Pages

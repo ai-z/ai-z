@@ -1,0 +1,38 @@
+# Custom views
+
+Press `4` in AI-Z to open your selected dashboard. Press `5` to cycle through dashboards without changing your selection.
+
+## Preview and import
+
+1. Press `F4` and tab to **Custom View**.
+2. Highlight a view and press `4` to preview. Use `Left` and `Right` to browse, `Enter` to select, or `Esc` to return without selecting. Press `S` in Config to remember your selection.
+3. To add a view, press `I` in the picker and paste a local JSON path or a direct HTTPS link, such as a GitHub **Raw** URL. AI-Z validates the file and saves a local copy. It works offline after import.
+
+## Make a dashboard
+
+Save this as `dashboard.json`:
+
+```json
+{
+  "version": 1,
+  "title": "CPU and Memory",
+  "layout": {
+    "type": "column",
+    "children": [
+      { "type": "timeline", "label": "CPU load", "metric": "cpu.usage" },
+      { "type": "bar", "label": "RAM used", "metric": "ram.usage" }
+    ]
+  }
+}
+```
+
+Run `ai-z --view dashboard.json` to preview without importing it. Add `--debug` to use simulated telemetry. To share the view, send the JSON file or host it at a direct HTTPS URL.
+
+## Presets and schema
+
+- [Compute Grid](../../examples/views/compute-grid.json): CPU, RAM, GPU, and power timelines.
+- [GPU Fleet](../../examples/views/gpu-fleet.json): one card per GPU.
+- [System Overview](../../examples/views/system-overview.json): CPU, memory, I/O, and top processes.
+- [Compact Meters](../../examples/views/compact-meters.json): per-core bars and a short GPU summary.
+
+Keep the [JSON schema](../../examples/views/view.schema.json) next to a downloaded preset to get editor validation. If you use an LLM to draft a view, give it the schema and the [AI-Z custom-view skill](https://github.com/ai-z/ai-z/blob/master/.github/skills/ai-z-custom-views/SKILL.md).
