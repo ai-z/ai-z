@@ -1,5 +1,7 @@
 #include <aiz/tui/tui_core.h>
 
+#include "tui_widgets.h"
+
 #include <aiz/bench/bench.h>
 #include <aiz/i18n.h>
 #include <aiz/version.h>
@@ -162,7 +164,7 @@ const Cell& Frame::at(int x, int y) const {
   return cells[static_cast<std::size_t>(y * width + x)];
 }
 
-static void drawText(Frame& f, int x, int y, const std::wstring& s, Style style) {
+void drawText(Frame& f, int x, int y, const std::wstring& s, Style style) {
   if (y < 0 || y >= f.height) return;
   int cx = x;
   for (wchar_t ch : s) {
@@ -227,7 +229,7 @@ static void drawTextStyled(Frame& f, int x, int y, std::wstring_view s, const st
   }
 }
 
-static std::size_t textWidth(std::wstring_view s) {
+std::size_t textWidth(std::wstring_view s) {
   std::size_t w = 0;
   for (wchar_t ch : s) {
     if (ch == kWideContinuation) continue;
@@ -241,7 +243,7 @@ static std::size_t textWidth(std::wstring_view s) {
   return w;
 }
 
-static std::wstring clipToWidth(std::wstring_view s, std::size_t maxW) {
+std::wstring clipToWidth(std::wstring_view s, std::size_t maxW) {
   std::wstring out;
   out.reserve(s.size());
   std::size_t w = 0;
@@ -260,6 +262,23 @@ static std::wstring clipToWidth(std::wstring_view s, std::size_t maxW) {
 }
 
 
+static void selectHighlightedCustomView(TuiState& state, Config& cfg) {
+  if (const auto* entry = highlightedCustomView(state)) {
+    cfg.customView = entry->id;
+    state.overrideView.reset();
+    state.statusLine.reset();
+  }
+}
+
+static std::optional<std::size_t> adjacentCustomView(const TuiState& state, std::size_t cursor, bool forward) {
+  const auto count = state.customViews.size();
+  for (std::size_t i = 0; i < count; ++i) {
+    cursor = forward ? (cursor + 1) % count : (cursor + count - 1) % count;
+    if (state.customViews[cursor].definition) return cursor;
+  }
+  return std::nullopt;
+}
+
 void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp) {
   switch (cmd) {
     case Command::Quit:
@@ -275,6 +294,9 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
       state.screen = Screen::Benchmarks;
       return;
     case Command::NavConfig:
+      if (state.screen != Screen::CustomPreview) {
+        state.customViewSel = static_cast<int>(selectedCustomView(state, cfg).value_or(0));
+      }
       state.screen = Screen::Config;
       return;
     case Command::NavMinimal:
@@ -284,7 +306,17 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
       state.screen = Screen::Processes;
       return;
     case Command::Back:
-      state.screen = Screen::Timelines;
+      state.screen = state.screen == Screen::CustomPreview ? Screen::Config : Screen::Timelines;
+      return;
+    case Command::ViewCustom:
+      if (state.screen == Screen::Config && state.configCol == 2) {
+        if (!highlightedCustomView(state)) return;
+        state.screen = Screen::CustomPreview;
+      } else {
+        state.screen = Screen::Custom;
+        state.cycledCustomView.reset();
+      }
+      state.customScroll = 0;
       return;
     default:
       break;
@@ -321,17 +353,36 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
   }
 
   if (state.screen == Screen::Config) {
+    if (cmd == Command::Left || cmd == Command::Right || cmd == Command::NextConfigColumn) {
+      if (cmd == Command::NextConfigColumn) state.configCol = (state.configCol + 1) % 3;
+      else state.configCol = std::clamp(state.configCol + (cmd == Command::Left ? -1 : 1), 0, 2);
+      return;
+    }
+    if (cmd == Command::Defaults) {
+      cfg = Config{};
+      state.customViewSel = 0;
+      state.overrideView.reset();
+      state.statusLine.reset();
+      return;
+    }
+    if (cmd == Command::Save) {
+      cfg.save();
+      state.statusLine = "Config saved to " + Config::path();
+      return;
+    }
+    if (state.configCol == 2) {
+      const int count = static_cast<int>(state.customViews.size());
+      if (count == 0) return;
+      if (cmd == Command::Up || cmd == Command::Down) {
+        state.customViewSel = std::clamp(state.customViewSel + (cmd == Command::Up ? -1 : 1), 0, count - 1);
+      }
+      if (cmd == Command::Activate || cmd == Command::Toggle) {
+        selectHighlightedCustomView(state, cfg);
+      }
+      return;
+    }
     if (cmd == Command::Up) state.configSel = std::max(0, state.configSel - 1);
     if (cmd == Command::Down) state.configSel = std::min(configItemCount() - 1, state.configSel + 1);
-
-    if (cmd == Command::Left) {
-      state.configCol = 0;
-      return;
-    }
-    if (cmd == Command::Right) {
-      state.configCol = 1;
-      return;
-    }
 
     if (cmd == Command::Toggle) {
       if (state.configSel >= 0 && state.configSel < configToggleCount()) {
@@ -368,17 +419,6 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
       return;
     }
 
-    if (cmd == Command::Defaults) {
-      cfg = Config{};
-      return;
-    }
-
-    if (cmd == Command::Save) {
-      cfg.save();
-      state.statusLine = "Config saved to " + Config::path();
-      return;
-    }
-
     if (cmd == Command::Activate) {
       // Enter only activates the action row to avoid accidental toggles.
       return;
@@ -397,7 +437,45 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     return;
   }
 
-  if (state.screen == Screen::Timelines || state.screen == Screen::Minimal) {
+  if (state.screen == Screen::CustomPreview) {
+    if (cmd == Command::Activate) {
+      selectHighlightedCustomView(state, cfg);
+      state.screen = Screen::Config;
+      return;
+    }
+    if (cmd == Command::Left || cmd == Command::Right || cmd == Command::CycleCustomViews) {
+      if (const auto next = adjacentCustomView(state, static_cast<std::size_t>(state.customViewSel),
+                                               cmd != Command::Left)) {
+        state.customViewSel = static_cast<int>(*next);
+        state.customScroll = 0;
+      }
+      return;
+    }
+  }
+  if (isCustomDashboard(state.screen) && (cmd == Command::Up || cmd == Command::Down ||
+      cmd == Command::CustomPageUp || cmd == Command::CustomPageDown)) {
+    const int limit = maxCustomScroll(state, cfg, vp);
+    const int page = std::max(1, vp.height - 4);
+    const int delta = cmd == Command::Up ? -1 : cmd == Command::Down ? 1
+        : cmd == Command::CustomPageUp ? -page : page;
+    state.customScroll = std::clamp(std::min(state.customScroll, limit) + delta, 0, limit);
+    return;
+  }
+
+  if (state.screen == Screen::Timelines || state.screen == Screen::Minimal || isCustomDashboard(state.screen)) {
+    if (cmd == Command::CycleCustomViews) {
+      auto next = selectedCustomView(state, cfg);
+      if (state.screen == Screen::Custom) {
+        if (state.cycledCustomView) next = adjacentCustomView(state, *state.cycledCustomView, true);
+        else if (!state.overrideView && next) next = adjacentCustomView(state, *next, true);
+      }
+      if (next) {
+        state.screen = Screen::Custom;
+        state.cycledCustomView = next;
+        state.customScroll = 0;
+      }
+      return;
+    }
     if (cmd == Command::ViewTimelines) {
       state.screen = Screen::Timelines;
       state.timelineView = TimelineView::Timelines;
@@ -708,7 +786,7 @@ static void drawCenteredSectionLine(Frame& out, int y, const std::string& title,
   drawText(out, start, y, widenAscii(title), st);
 }
 
-static void drawScrollingBars(
+void drawScrollingBars(
     Frame& out,
     int topY,
     int leftX,
@@ -718,10 +796,13 @@ static void drawScrollingBars(
     double maxV,
     int sampleWindow,
     TimelineAgg agg,
-    TimelineGraphStyle graphStyle = TimelineGraphStyle::Block) {
+    TimelineGraphStyle graphStyle,
+    bool preserveGaps) {
   if (height <= 0 || width <= 0) return;
 
-  const auto vals = tl.values();
+  auto vals = tl.values();
+  const auto window = static_cast<std::size_t>(std::max(sampleWindow, width));
+  if (preserveGaps && vals.size() > window) vals.erase(vals.begin(), vals.end() - static_cast<std::ptrdiff_t>(window));
   const int colsToDraw = width;
   const int available = static_cast<int>(vals.size());
 
@@ -740,6 +821,7 @@ static void drawScrollingBars(
 
   if (available <= 0 || maxV <= 0.0) return;
 
+  const double gap = preserveGaps ? std::numeric_limits<double>::quiet_NaN() : 0.0;
   // Helper to compute value for a column, handling bucketing and aggregation.
   auto computeColumnValue = [&](int col, int cols, int totalSamples) -> double {
     const int missing = totalSamples - available;
@@ -750,24 +832,24 @@ static void drawScrollingBars(
       const int count = std::min(cols, available);
       const int xOffset = cols - count;
       const int idx = col - xOffset;
-      if (idx < 0 || idx >= available) return 0.0;
+      if (idx < 0 || idx >= available) return gap;
       const int sampleIdx = std::max(0, available - count) + idx;
-      if (sampleIdx < 0 || sampleIdx >= available) return 0.0;
+      if (sampleIdx < 0 || sampleIdx >= available) return gap;
       double v = vals[static_cast<std::size_t>(sampleIdx)];
-      if (!std::isfinite(v)) v = 0.0;
+      if (!std::isfinite(v)) return gap;
       return std::clamp(v, 0.0, maxV);
     }
 
     const int start = static_cast<int>((static_cast<long long>(col) * totalSamples) / cols);
     const int end = static_cast<int>((static_cast<long long>(col + 1) * totalSamples) / cols);
-    if (start >= end) return 0.0;
+    if (start >= end) return gap;
 
     int dataStart = start - missing;
     int dataEnd = end - missing;
-    if (dataEnd <= 0 || dataStart >= available) return 0.0;
+    if (dataEnd <= 0 || dataStart >= available) return gap;
     dataStart = std::max(0, dataStart);
     dataEnd = std::min(available, dataEnd);
-    if (dataStart >= dataEnd) return 0.0;
+    if (dataStart >= dataEnd) return gap;
 
     double v = 0.0;
     if (agg == TimelineAgg::Avg) {
@@ -779,7 +861,7 @@ static void drawScrollingBars(
         sum += s;
         ++n;
       }
-      v = (n > 0) ? (sum / static_cast<double>(n)) : 0.0;
+      v = (n > 0) ? (sum / static_cast<double>(n)) : gap;
     } else {
       double maxBucket = -std::numeric_limits<double>::infinity();
       for (int j = dataStart; j < dataEnd; ++j) {
@@ -787,15 +869,21 @@ static void drawScrollingBars(
         if (!std::isfinite(s)) continue;
         maxBucket = std::max(maxBucket, s);
       }
-      if (!std::isfinite(maxBucket)) maxBucket = 0.0;
+      if (!std::isfinite(maxBucket)) maxBucket = gap;
       v = maxBucket;
     }
-    if (!std::isfinite(v)) v = 0.0;
+    if (!std::isfinite(v)) return gap;
     return std::clamp(v, 0.0, maxV);
   };
 
   const int cols = colsToDraw;
   const int totalSamples = std::max(available, std::max(sampleWindow, width));
+  const auto drawBaseline = [&](int x, double value) {
+    const int y = topY + height - 1;
+    if (preserveGaps && value >= 0.0 && y >= 0 && y < out.height) {
+      out.at(x, y) = Cell{L'\u00B7', static_cast<std::uint16_t>(Style::Section)};
+    }
+  };
 
   if (graphStyle == TimelineGraphStyle::Braille) {
     // Braille characters give 2x4 resolution per cell (2 columns × 4 rows of dots).
@@ -818,8 +906,10 @@ static void drawScrollingBars(
       if (x < 0 || x >= out.width) continue;
 
       double v = computeColumnValue(i, cols, totalSamples);
+      if (!std::isfinite(v)) continue;
       const int dotHeight = static_cast<int>(std::round((v / maxV) * static_cast<double>(totalDotsV)));
       const int clampedDotH = std::clamp(dotHeight, 0, totalDotsV);
+      if (clampedDotH == 0) drawBaseline(x, v);
 
       // Fill from bottom up.
       for (int cellY = 0; cellY < height; ++cellY) {
@@ -862,8 +952,10 @@ static void drawScrollingBars(
       if (x < 0 || x >= out.width) continue;
 
       double v = computeColumnValue(i, cols, totalSamples);
+      if (!std::isfinite(v)) continue;
       const int halfH = static_cast<int>(std::round((v / maxV) * static_cast<double>(halfRows)));
       const int clampedHalfH = std::clamp(halfH, 0, halfRows);
+      if (clampedHalfH == 0) drawBaseline(x, v);
 
       // Fill from bottom up in half-cell increments.
       int remainingHalves = clampedHalfH;
@@ -891,8 +983,10 @@ static void drawScrollingBars(
     if (x < 0 || x >= out.width) continue;
 
     double v = computeColumnValue(i, cols, totalSamples);
+    if (!std::isfinite(v)) continue;
     const int barH = static_cast<int>(std::round((v / maxV) * static_cast<double>(height)));
     const int clampedH = std::clamp(barH, 0, height);
+    if (clampedH == 0) drawBaseline(x, v);
 
     for (int r = 0; r < clampedH; ++r) {
       const int y = topY + (height - 1 - r);
@@ -930,7 +1024,7 @@ static void drawHorizontalBar(Frame& out, int y, int leftX, int width, double va
   }
 }
 
-static void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, double value, double maxV) {
+void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, double value, double maxV, bool segmented) {
   if (width <= 0) return;
   if (y < 0 || y >= out.height) return;
   if (!std::isfinite(value) || maxV <= 0.0) return;
@@ -942,7 +1036,7 @@ static void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, do
     const int xx = leftX + x;
     if (xx < 0 || xx >= out.width) continue;
     auto& c = out.at(xx, y);
-    c.ch = 0x2588;  // full block
+    c.ch = segmented ? L'\u258C' : L'\u2588';
     c.style = static_cast<std::uint16_t>(Style::Default);
   }
 }
@@ -1552,11 +1646,14 @@ static void renderHelp(Frame& out, int bodyTop) {
       "  Benchmarks Run AI and bandwidth benchmarks",
       "  Config     Toggle timelines and view sampling settings",
       "  Minimal    Condensed live metrics view",
+      "  4 Custom   Open the dashboard selected in Config > Custom View",
+      "  5 Cycle    Switch to the next custom dashboard",
       "  Processes  Per-process CPU/GPU usage (when available)",
       "  Help       This help screen",
       "",
       "Options:",
       "  --debug      Run with synthetic/fake timelines",
+      "  --view FILE  Preview a custom JSON dashboard",
       "  --help, -h   Show help and exit",
       "  --version    Print version and exit",
       "  --lang TAG   UI language (en, zh-CN). Also reads AI_Z_LANG / LANG",
@@ -2058,7 +2155,12 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
     const int y = out.height - 1;
     drawBodyLine(out, y, L"", Style::Default);
 
-    const std::wstring_view footer = i18n::tr(i18n::MsgId::FooterNav);
+    auto footer = i18n::tr(i18n::MsgId::FooterNav);
+    if ((state.screen == Screen::Timelines || state.screen == Screen::Minimal || isCustomDashboard(state.screen)) &&
+        textWidth(footer) > static_cast<std::size_t>(out.width)) {
+      footer = i18n::tr(i18n::MsgId::FooterNavCompact);
+      if (textWidth(footer) > static_cast<std::size_t>(out.width)) footer = i18n::tr(i18n::MsgId::FooterNavShort);
+    }
     std::vector<Style> st;
     // Default white for everything; we'll selectively apply blue to label letters.
     st.resize(footer.size(), Style::Default);
@@ -2171,6 +2273,8 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
       const std::wstring_view view1 = i18n::tr(i18n::MsgId::FooterViewTimelines);
       const std::wstring_view view2 = i18n::tr(i18n::MsgId::FooterViewBars);
       const std::wstring_view view3 = i18n::tr(i18n::MsgId::FooterViewMinimal);
+      const std::wstring_view view4 = i18n::tr(i18n::MsgId::FooterViewCustom);
+      const std::wstring_view cycle = i18n::tr(i18n::MsgId::FooterCycleCustom);
 
       const std::size_t pos1 = footer.find(view1);
       if (pos1 != std::wstring_view::npos) {
@@ -2194,6 +2298,18 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
           st[k] = (state.screen == Screen::Minimal) ? Style::FooterActive : Style::FooterBlock;
         }
       }
+
+      const std::size_t pos4 = footer.find(view4);
+      if (pos4 != std::wstring_view::npos) {
+        for (std::size_t k = pos4; k < pos4 + view4.size() && k < st.size(); ++k) {
+          st[k] = (state.screen == Screen::Custom) ? Style::FooterActive : Style::FooterBlock;
+        }
+
+        const auto cyclePos = footer.find(cycle);
+        if (cyclePos != std::wstring_view::npos) {
+          std::fill_n(st.begin() + cyclePos, cycle.size(), Style::FooterBlock);
+        }
+      }
     }
 
     drawTextStyled(out, 0, y, footer, st);
@@ -2211,12 +2327,31 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
       // Minimal uses the same top stats rows as Timelines, but no graphs.
       renderMinimal(out, bodyTop, state);
       break;
+    case Screen::Custom:
+    case Screen::CustomPreview:
+      renderCustomView(out, state, cfg);
+      break;
     case Screen::Help:
       renderHelp(out, bodyTop);
       break;
     case Screen::Config:
       {
-        const std::wstring hint = L"Space:Toggle  Tab/←/→:Column  S:Save  R:Reset to Defaults";
+        const auto cols = {
+          i18n::tr(i18n::MsgId::ConfigSectionTimelines),
+          i18n::tr(i18n::MsgId::ConfigSectionBars),
+          i18n::tr(i18n::MsgId::CustomConfigTitle),
+        };
+        int x = 0;
+        int column = 0;
+        for (const auto label : cols) {
+          drawText(out, x, 0, std::wstring(label), state.configCol == column++ ? Style::FooterActive : Style::FooterBlock);
+          x += static_cast<int>(textWidth(label)) + 2;
+        }
+        if (state.configCol == 2) {
+          renderCustomViewPicker(out, bodyTop, state, cfg);
+          break;
+        }
+        const std::wstring hint = L"Space:Toggle  Tab/\u2190/\u2192:Section  S:Save  D:Reset to Defaults";
         std::vector<Style> hintStyles(hint.size(), Style::Section);
 
         const std::size_t togglePos = hint.find(L"Toggle");

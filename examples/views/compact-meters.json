@@ -1,0 +1,38 @@
+{
+  "$schema": "./view.schema.json",
+  "version": 1,
+  "title": "Compact Meters",
+  "layout": {
+    "type": "column",
+    "children": [
+      { "type": "value", "label": "Processor", "metric": "cpu.name" },
+      {
+        "type": "column",
+        "title": "Per-core load",
+        "children": [
+          {
+            "type": "repeat",
+            "source": "cpu.cores",
+            "maxColumns": 2,
+            "minItemWidth": 36,
+            "item": {
+              "type": "row",
+              "stackBelow": 20,
+              "children": [
+                { "type": "value", "label": "Core", "metric": "cpu.core.id" },
+                { "type": "bar", "label": "Load", "metric": "cpu.core.usage", "style": "segmented" }
+              ]
+            }
+          }
+        ]
+      },
+      { "type": "bar", "label": "All CPUs", "metric": "cpu.usage" },
+      { "type": "bar", "label": "RAM", "metric": "ram.usage" },
+      { "type": "text", "text": "Primary GPU" },
+      { "type": "value", "label": "Device", "metric": "gpu.name" },
+      { "type": "bar", "label": "GPU", "metric": "gpu.usage" },
+      { "type": "bar", "label": "VRAM", "metric": "gpu.vram.usage" },
+      { "type": "value", "label": "Temperature", "metric": "gpu.temperature" }
+    ]
+  }
+}

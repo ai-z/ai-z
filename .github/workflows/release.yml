@@ -65,6 +65,8 @@ jobs:
             throw "Expected ai-z.exe at $exe"
           }
           Copy-Item $exe $stage
+          Get-ChildItem (Split-Path $exe) -Filter "*.dll" | Copy-Item -Destination $stage
+          Copy-Item "build-release/vcpkg_installed/x64-windows/share/curl/copyright" (Join-Path $stage "LICENSE-libcurl")
 
           Copy-Item -Force LICENSE (Join-Path $stage "LICENSE")
           Copy-Item -Force README.md (Join-Path $stage "README.md")
@@ -156,6 +158,8 @@ jobs:
             opencl-headers \
             ocl-icd-opencl-dev \
             libvulkan-dev \
+            libcurl4-openssl-dev \
+            nlohmann-json3-dev \
             dpkg-dev
 
       - name: Setup vcpkg

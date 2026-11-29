@@ -1,0 +1,30 @@
+{
+  "$schema": "./view.schema.json",
+  "version": 1,
+  "title": "System Overview",
+  "layout": {
+    "type": "column",
+    "children": [
+      { "type": "timeline", "label": "CPU history", "metric": "cpu.usage", "style": "braille" },
+      {
+        "type": "row",
+        "stackBelow": 80,
+        "children": [
+          {
+            "type": "column",
+            "title": "Memory and I/O",
+            "children": [
+              { "type": "value", "label": "RAM used / total", "metric": "ram.summary" },
+              { "type": "bar", "label": "RAM", "metric": "ram.usage" },
+              { "type": "value", "label": "Disk read", "metric": "disk.read" },
+              { "type": "value", "label": "Disk write", "metric": "disk.write" },
+              { "type": "timeline", "label": "Network receive", "metric": "network.rx", "style": "braille", "height": 3 },
+              { "type": "timeline", "label": "Network transmit", "metric": "network.tx", "style": "braille", "height": 3 }
+            ]
+          },
+          { "type": "processTable", "label": "Top processes", "sortBy": "cpu", "rows": 12 }
+        ]
+      }
+    ]
+  }
+}

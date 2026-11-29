@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI-Z custom view (draft v1)",
+  "type": "object",
+  "required": ["version", "title", "layout"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "title": { "$ref": "#/$defs/label" },
+    "layout": { "$ref": "#/$defs/node" }
+  },
+  "$defs": {
+    "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "percentMetric": {
+      "enum": ["cpu.usage", "cpu.hottestCore", "cpu.core.usage", "ram.usage", "gpu.usage", "gpu.vram.usage"]
+    },
+    "timelineMetric": {
+      "enum": [
+        "cpu.usage", "cpu.hottestCore", "ram.usage", "gpu.usage", "gpu.power",
+        "disk.read", "disk.write", "network.rx", "network.tx"
+      ]
+    },
+    "valueMetric": {
+      "anyOf": [
+        { "$ref": "#/$defs/percentMetric" },
+        { "$ref": "#/$defs/timelineMetric" },
+        {
+          "enum": [
+            "cpu.name", "cpu.temperature", "cpu.core.id", "ram.summary", "gpu.index",
+            "gpu.name", "gpu.temperature", "gpu.clock", "gpu.vram.used", "gpu.vram.total"
+          ]
+        }
+      ]
+    },
+    "children": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "node": {
+      "oneOf": [
+        { "$ref": "#/$defs/row" },
+        { "$ref": "#/$defs/column" },
+        { "$ref": "#/$defs/repeat" },
+        { "$ref": "#/$defs/timeline" },
+        { "$ref": "#/$defs/bar" },
+        { "$ref": "#/$defs/value" },
+        { "$ref": "#/$defs/text" },
+        { "$ref": "#/$defs/processTable" }
+      ]
+    },
+    "row": {
+      "type": "object",
+      "required": ["type", "children"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "row" },
+        "title": { "$ref": "#/$defs/label" },
+        "stackBelow": { "type": "integer", "minimum": 20, "maximum": 240, "default": 60 },
+        "children": { "$ref": "#/$defs/children" }
+      }
+    },
+    "column": {
+      "type": "object",
+      "required": ["type", "children"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "column" },
+        "title": { "$ref": "#/$defs/label" },
+        "children": { "$ref": "#/$defs/children" }
+      }
+    },
+    "repeat": {
+      "type": "object",
+      "required": ["type", "source", "item"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "repeat" },
+        "source": { "enum": ["gpus", "cpu.cores"] },
+        "maxColumns": { "type": "integer", "minimum": 1, "maximum": 8, "default": 1 },
+        "minItemWidth": { "type": "integer", "minimum": 12, "maximum": 120, "default": 24 },
+        "item": { "$ref": "#/$defs/node" }
+      }
+    },
+    "timeline": {
+      "type": "object",
+      "required": ["type", "label", "metric"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "timeline" },
+        "label": { "$ref": "#/$defs/label" },
+        "metric": { "$ref": "#/$defs/timelineMetric" },
+        "style": { "enum": ["block", "braille", "smooth"] },
+        "height": { "type": "integer", "minimum": 2, "maximum": 24, "default": 5 }
+      }
+    },
+    "bar": {
+      "type": "object",
+      "required": ["type", "label", "metric"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "bar" },
+        "label": { "$ref": "#/$defs/label" },
+        "metric": { "$ref": "#/$defs/percentMetric" },
+        "style": { "enum": ["solid", "segmented"], "default": "solid" }
+      }
+    },
+    "value": {
+      "type": "object",
+      "required": ["type", "label", "metric"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "value" },
+        "label": { "$ref": "#/$defs/label" },
+        "metric": { "$ref": "#/$defs/valueMetric" }
+      }
+    },
+    "text": {
+      "type": "object",
+      "required": ["type", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "text" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 240 }
+      }
+    },
+    "processTable": {
+      "type": "object",
+      "required": ["type", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "processTable" },
+        "label": { "$ref": "#/$defs/label" },
+        "sortBy": { "enum": ["cpu", "ram"], "default": "cpu" },
+        "rows": { "type": "integer", "minimum": 1, "maximum": 32, "default": 8 }
+      }
+    }
+  }
+}

@@ -13,6 +13,7 @@
 
 #include <cstdlib>
 #include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <optional>
 #include <string_view>
@@ -44,11 +45,12 @@ static void printHelp(std::ostream& os) {
   os << "AI-Z performance timelines (CPU/GPU/Disk/PCIe) and benchmarks\n"
         "\n"
         "Usage:\n"
-        "  ai-z [--debug] [--help|-h] [--version] [--hardware] [--bench-report] [--lang <tag>]\n"
+        "  ai-z [--debug] [--view FILE] [--help|-h] [--version] [--hardware] [--bench-report] [--lang <tag>]\n"
         "  ai-z --snapshot [--format json] [--snapshot-loop [MS]]\n"
         "\n"
         "Options:\n"
         "  --debug      Run with synthetic/fake timelines\n"
+        "  --view FILE  Open a custom dashboard from a JSON file without changing the saved selection\n"
         "  --help, -h   Show this help and exit\n"
         "  --version    Print version and exit\n"
         "  --hardware   Print hardware info and exit (no TUI)\n"
@@ -251,6 +253,13 @@ int App::run(int argc, char** argv) {
 
   initUiLanguage(argc, argv);
 
+  const auto view = flagValue(argc, argv, "--view");
+  if ((hasFlag(argc, argv, "--view") || view) &&
+      (!view || view->empty() || (hasFlag(argc, argv, "--view") && view->starts_with("--")))) {
+    std::cerr << "Error: --view requires a JSON file path.\n";
+    return 1;
+  }
+
   // Set the terminal/window title while the TUI is running.
   setTerminalTitle(kAppDisplayName);
 
@@ -270,7 +279,7 @@ int App::run(int argc, char** argv) {
     std::cerr.flush();
   }
   
-  return ui->run(config, debugMode);
+  return ui->run(config, debugMode, view ? std::filesystem::path(std::string(*view)) : std::filesystem::path{});
 }
 
 }  // namespace aiz

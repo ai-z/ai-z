@@ -1,0 +1,25 @@
+{
+  "$schema": "./view.schema.json",
+  "version": 1,
+  "title": "GPU Fleet",
+  "layout": {
+    "type": "repeat",
+    "source": "gpus",
+    "maxColumns": 2,
+    "minItemWidth": 38,
+    "item": {
+      "type": "column",
+      "title": "GPU",
+      "children": [
+        { "type": "value", "label": "Adapter", "metric": "gpu.index" },
+        { "type": "value", "label": "Device", "metric": "gpu.name" },
+        { "type": "bar", "label": "Load", "metric": "gpu.usage" },
+        { "type": "timeline", "label": "Load history", "metric": "gpu.usage", "style": "braille", "height": 3 },
+        { "type": "bar", "label": "VRAM", "metric": "gpu.vram.usage" },
+        { "type": "timeline", "label": "Power", "metric": "gpu.power", "style": "braille", "height": 3 },
+        { "type": "value", "label": "Temperature", "metric": "gpu.temperature" },
+        { "type": "value", "label": "Clock", "metric": "gpu.clock" }
+      ]
+    }
+  }
+}

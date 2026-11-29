@@ -49,6 +49,8 @@ jobs:
             throw "Expected ai-z.exe at $exe"
           }
           Copy-Item $exe $stage
+          Get-ChildItem (Split-Path $exe) -Filter "*.dll" | Copy-Item -Destination $stage
+          Copy-Item "build-ci/vcpkg_installed/x64-windows/share/curl/copyright" (Join-Path $stage "LICENSE-libcurl")
 
           $zip = Join-Path $PWD "ai-z-windows-${{ github.sha }}.zip"
           if (Test-Path $zip) { Remove-Item -Force $zip }

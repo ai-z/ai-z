@@ -35,11 +35,35 @@ bool isZhCnTag(const std::string& tag) {
 constexpr std::wstring_view en(MsgId id) {
   switch (id) {
     case MsgId::FooterNav:
-      return L"ESCMainF1HelpF2HardwareF3BenchmarkF4ConfigF5ProcessesF10Quit View: 1Timelines 2H. Bars 3Minimal";
+      return L"ESCMainF1HelpF2HardwareF3BenchmarkF4ConfigF5ProcessesF10Quit View: 1Timelines 2H. Bars 3Minimal 4Custom 5Cycle";
+    case MsgId::FooterNavCompact: return L"ESCMain F4Config 1Timelines 2H. Bars 3Minimal 4Custom 5Cycle";
+    case MsgId::FooterNavShort: return L"ESC 1 2 3 4Custom 5Cycle";
 
     case MsgId::FooterViewTimelines: return L"Timelines";
     case MsgId::FooterViewBars: return L"H. Bars";
     case MsgId::FooterViewMinimal: return L"Minimal";
+    case MsgId::FooterViewCustom: return L"Custom";
+    case MsgId::FooterCycleCustom: return L"Cycle";
+    case MsgId::CustomConfigTitle: return L"Custom View";
+    case MsgId::CustomActiveColumn: return L"Active";
+    case MsgId::CustomViewColumn: return L"View";
+    case MsgId::CustomSourceColumn: return L"Source";
+    case MsgId::CustomBundled: return L"Bundled";
+    case MsgId::CustomUser: return L"User";
+    case MsgId::CustomPickerHint: return L"4: Browse Previews  I: Import View  Enter: Select  S: Save";
+    case MsgId::CustomPreviewTitle: return L"Preview";
+    case MsgId::CustomPreviewHint: return L"\u2190/\u2192/5 Browse  Enter Select  Esc Back  PgUp/PgDn Scroll";
+    case MsgId::CustomImportTitle: return L"Import View: HTTPS URL or local JSON path";
+    case MsgId::CustomImportHint: return L"Paste a direct JSON URL or file path  |  Enter: Import  Esc: Cancel";
+    case MsgId::CustomImportPending: return L"Importing view...";
+    case MsgId::CustomImportDone: return L"View imported. Press 4 to preview or S to save the selection.";
+    case MsgId::CustomConfigHint: return L"F4 > Custom View: Choose a dashboard";
+    case MsgId::CustomScrollHint: return L"Up/Down, PgUp/PgDn: Scroll  |  F4 > Custom View";
+    case MsgId::CustomFallback: return L"Saved view unavailable; using a bundled view";
+    case MsgId::CustomNoViews: return L"No valid custom views";
+    case MsgId::CustomNoGpus: return L"No GPUs detected";
+    case MsgId::CustomUnavailable: return L"N/A";
+    case MsgId::CustomProcessName: return L"Process";
 
     case MsgId::ScreenHelpTitle: return L"Help";
     case MsgId::ScreenConfigTitle: return L"Config";
@@ -101,11 +125,35 @@ constexpr std::wstring_view en(MsgId id) {
 constexpr std::wstring_view zhCN(MsgId id) {
   switch (id) {
     case MsgId::FooterNav:
-      return L"ESCMainF1帮助F2硬件F3基准F4配置F5进程F10退出 视图: 1时间线 2柱状 3简洁";
+      return L"ESCMainF1帮助F2硬件F3基准F4配置F5进程F10退出 视图: 1时间线 2柱状 3简洁 4自定义 5轮换";
+    case MsgId::FooterNavCompact: return L"ESCMain F4配置 1时间线 2柱状 3简洁 4自定义 5轮换";
+    case MsgId::FooterNavShort: return L"ESC 1 2 3 4自定义 5轮换";
 
     case MsgId::FooterViewTimelines: return L"时间线";
     case MsgId::FooterViewBars: return L"柱状";
     case MsgId::FooterViewMinimal: return L"简洁";
+    case MsgId::FooterViewCustom: return L"自定义";
+    case MsgId::FooterCycleCustom: return L"轮换";
+    case MsgId::CustomConfigTitle: return L"自定义视图";
+    case MsgId::CustomActiveColumn: return L"当前";
+    case MsgId::CustomViewColumn: return L"视图";
+    case MsgId::CustomSourceColumn: return L"来源";
+    case MsgId::CustomBundled: return L"内置";
+    case MsgId::CustomUser: return L"用户";
+    case MsgId::CustomPickerHint: return L"4: 浏览预览  I: 导入视图  回车: 选择  S: 保存";
+    case MsgId::CustomPreviewTitle: return L"预览";
+    case MsgId::CustomPreviewHint: return L"\u2190/\u2192/5 浏览  回车 选择  Esc 返回  PgUp/PgDn 滚动";
+    case MsgId::CustomImportTitle: return L"导入视图：HTTPS URL 或本地 JSON 路径";
+    case MsgId::CustomImportHint: return L"粘贴 JSON 链接或文件路径  |  回车: 导入  Esc: 取消";
+    case MsgId::CustomImportPending: return L"正在导入视图...";
+    case MsgId::CustomImportDone: return L"视图已导入。按 4 预览，或按 S 保存选择。";
+    case MsgId::CustomConfigHint: return L"F4 > 自定义视图: 选择面板";
+    case MsgId::CustomScrollHint: return L"上/下、PgUp/PgDn: 滚动  |  F4 > 自定义视图";
+    case MsgId::CustomFallback: return L"保存的视图不可用；正在使用内置视图";
+    case MsgId::CustomNoViews: return L"没有有效的自定义视图";
+    case MsgId::CustomNoGpus: return L"未检测到 GPU";
+    case MsgId::CustomUnavailable: return L"不可用";
+    case MsgId::CustomProcessName: return L"进程";
 
     case MsgId::ScreenHelpTitle: return L"帮助";
     case MsgId::ScreenConfigTitle: return L"配置";

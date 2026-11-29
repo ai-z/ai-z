@@ -83,3 +83,18 @@ TEST_CASE("Config::load parses basic toggles and backward-compat keys") {
   // Synonym parsing.
   REQUIRE(cfg.timelineAgg == aiz::TimelineAgg::Avg);
 }
+
+TEST_CASE("Config saves the selected custom view without changing built-in settings") {
+  const fs::path temp = makeTempDir();
+  setEnvVar("XDG_CONFIG_HOME", temp.string());
+  aiz::Config cfg;
+  cfg.customView = "user:custom=dashboard.json";
+  cfg.showCpu = false;
+  cfg.save();
+  const auto loaded = aiz::Config::load();
+  REQUIRE(loaded.customView == cfg.customView);
+  REQUIRE(!loaded.showCpu);
+  fs::remove(temp / "ai-z" / "config.ini");
+  fs::remove(temp / "ai-z");
+  fs::remove(temp);
+}

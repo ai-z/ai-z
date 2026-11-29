@@ -268,9 +268,27 @@ endif()
 
 # TUI sources and FTXUI (only for CLI build)
 if (AI_Z_BUILD_CLI)
+  find_package(nlohmann_json 3.10 CONFIG REQUIRED)
+  find_package(CURL 7.61 REQUIRED)
+  set(AI_Z_VIEW_PRESETS compute-grid gpu-fleet system-overview compact-meters)
+  set(AI_Z_EMBEDDED_VIEWS "")
+  foreach(preset IN LISTS AI_Z_VIEW_PRESETS)
+    set(preset_file "${CMAKE_CURRENT_SOURCE_DIR}/examples/views/${preset}.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${preset_file}")
+    file(READ "${preset_file}" preset_json)
+    string(APPEND AI_Z_EMBEDDED_VIEWS
+      "  {\"builtin:${preset}\", R\"AIZVIEW(${preset_json})AIZVIEW\"},\n")
+  endforeach()
+  configure_file(src/aiz/tui/view_presets.inc.in "${AI_Z_GENERATED_DIR}/view_presets.inc" @ONLY)
+
+  add_library(aiz-custom-view STATIC src/aiz/tui/custom_view.cpp src/aiz/tui/custom_view_import.cpp)
+  target_include_directories(aiz-custom-view PUBLIC include PRIVATE "${AI_Z_GENERATED_DIR}")
+  target_link_libraries(aiz-custom-view PRIVATE nlohmann_json::nlohmann_json CURL::libcurl)
+  target_link_libraries(ai-z PRIVATE aiz-custom-view)
   target_sources(ai-z PRIVATE
     src/aiz/tui/ftxui_ui.cpp
     src/aiz/tui/tui_core.cpp
+    src/aiz/tui/tui_custom_view.cpp
     # Shared helpers
     src/aiz/tui/ncurses_probe.cpp
     src/aiz/tui/ncurses_telemetry.cpp

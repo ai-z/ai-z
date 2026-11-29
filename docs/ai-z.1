@@ -28,8 +28,10 @@ Print help and exit.
 Print version and exit.
 .TP
 .BR \-\-debug
-.TP
 Run with synthetic/fake timelines (useful for debugging the timeline renderer).
+.TP
+.BI \-\-view " FILE"
+Preview a custom JSON dashboard without changing the saved selection.
 .SH KEYS
 .TP
 .B F1
@@ -66,6 +68,14 @@ Processes
 or
 .B Q
 Quit
+.TP
+.B 4
+Open the Custom dashboard. Choose a preset under Config > Custom View.
+In the picker, press 4 to preview, then use Left/Right to browse, Enter to select, or Esc to return.
+Press I in the picker to import a local JSON file or a direct HTTPS link to one.
+.TP
+.B 5
+Cycle through available custom dashboards without changing the saved selection.
 .SH BENCHMARKS
 Some benchmarks depend on optional GPU backends (e.g. CUDA, Vulkan, OpenCL).
 If a backend was not built in, or if the required runtime libraries/drivers are missing on the system,
@@ -81,6 +91,9 @@ by the current GPU/driver (results may be labeled as emulated).
 Configuration file (or
 .BR $XDG_CONFIG_HOME/ai-z/config.ini
 if set).
+.TP
+.I ~/.config/ai-z/views/
+User-defined custom views (JSON files), located next to config.ini.
 .SH SEE ALSO
 Project website:
 .I https://www.ai-z.org

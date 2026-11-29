@@ -7,7 +7,7 @@ namespace aiz {
 
 class FtxuiUi : public Ui {
 public:
-  int run(Config& cfg, bool debugMode) override;
+  int run(Config& cfg, bool debugMode, const std::filesystem::path& viewFile = {}) override;
 };
 
 }  // namespace aiz
