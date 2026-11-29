@@ -42,5 +42,6 @@ unsigned int linuxGpuCount();
 // Reads best-effort telemetry for the GPU with the given index in enumerateLinuxGpus().
 // Returns nullopt if sysfs data is unavailable.
 std::optional<LinuxGpuTelemetry> readLinuxGpuTelemetry(unsigned int index);
+std::optional<LinuxGpuTelemetry> readLinuxGpuTelemetry(const std::vector<LinuxGpuDevice>& gpus, unsigned int index);
 
 }  // namespace aiz

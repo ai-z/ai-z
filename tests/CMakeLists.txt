@@ -71,7 +71,7 @@ add_executable(ai-z-tests
 target_link_libraries(ai-z-tests PRIVATE aiz-core)
 
 if (AI_Z_PLATFORM_LINUX)
-  target_sources(ai-z-tests PRIVATE test_cpu_usage.cpp)
+  target_sources(ai-z-tests PRIVATE test_cpu_usage.cpp test_intel_pcie.cpp)
 endif()
 if (AI_Z_BUILD_CLI)
   target_link_libraries(ai-z-tests PRIVATE aiz-custom-view)

@@ -1,5 +1,27 @@
 #include <aiz/metrics/intel_level_zero.h>
 
+#include <utility>
+
+namespace aiz {
+
+std::optional<IntelLevelZeroPcieRate> IntelLevelZeroPcieRateSampler::sample(
+    std::optional<IntelLevelZeroPcieCounters> counters) {
+  const auto previous = std::exchange(previous_, counters);
+  if (!previous || !counters || counters->timestampUs <= previous->timestampUs ||
+      counters->rxBytes < previous->rxBytes || counters->txBytes < previous->txBytes) {
+    return std::nullopt;
+  }
+  // Match AI-Z's existing PCIe display units (1024^2 bytes per displayed MB).
+  const double scale = 1'000'000.0 / (1024.0 * 1024.0) /
+                       static_cast<double>(counters->timestampUs - previous->timestampUs);
+  return IntelLevelZeroPcieRate{
+      static_cast<double>(counters->rxBytes - previous->rxBytes) * scale,
+      static_cast<double>(counters->txBytes - previous->txBytes) * scale,
+  };
+}
+
+}  // namespace aiz
+
 #if defined(AI_Z_HAS_LEVEL_ZERO_SYSMAN)
 
 #include <aiz/platform/dynlib.h>
@@ -22,6 +44,7 @@ struct SysmanApi {
   decltype(&zesDriverGet) driverGet = nullptr;
   decltype(&zesDeviceGet) deviceGet = nullptr;
   decltype(&zesDevicePciGetProperties) devicePciGetProperties = nullptr;
+  decltype(&zesDevicePciGetStats) devicePciGetStats = nullptr;
   decltype(&zesDeviceEnumMemoryModules) deviceEnumMemoryModules = nullptr;
   decltype(&zesMemoryGetProperties) memoryGetProperties = nullptr;
   decltype(&zesMemoryGetState) memoryGetState = nullptr;
@@ -29,6 +52,8 @@ struct SysmanApi {
 
 struct SysmanDevice {
   std::string pciSlotName;
+  zes_device_handle_t handle;
+  bool hasPcieBandwidthCounters;
   std::vector<zes_mem_handle_t> memoryModules;
 };
 
@@ -62,12 +87,15 @@ void initialize(SysmanState& state) {
   if (!loadSymbol(*state.library, "zesInit", state.api.init) ||
       !loadSymbol(*state.library, "zesDriverGet", state.api.driverGet) ||
       !loadSymbol(*state.library, "zesDeviceGet", state.api.deviceGet) ||
-      !loadSymbol(*state.library, "zesDevicePciGetProperties", state.api.devicePciGetProperties) ||
-      !loadSymbol(*state.library, "zesDeviceEnumMemoryModules", state.api.deviceEnumMemoryModules) ||
-      !loadSymbol(*state.library, "zesMemoryGetProperties", state.api.memoryGetProperties) ||
-      !loadSymbol(*state.library, "zesMemoryGetState", state.api.memoryGetState)) {
+      !loadSymbol(*state.library, "zesDevicePciGetProperties", state.api.devicePciGetProperties)) {
     return;
   }
+
+  loadSymbol(*state.library, "zesDevicePciGetStats", state.api.devicePciGetStats);
+  const bool hasMemoryApi =
+      loadSymbol(*state.library, "zesDeviceEnumMemoryModules", state.api.deviceEnumMemoryModules) &&
+      loadSymbol(*state.library, "zesMemoryGetProperties", state.api.memoryGetProperties) &&
+      loadSymbol(*state.library, "zesMemoryGetState", state.api.memoryGetState);
 
   if (state.api.init(0) != ZE_RESULT_SUCCESS) return;
 
@@ -87,15 +115,20 @@ void initialize(SysmanState& state) {
       pci.stype = ZES_STRUCTURE_TYPE_PCI_PROPERTIES;
       if (state.api.devicePciGetProperties(device, &pci) != ZE_RESULT_SUCCESS) continue;
 
-      std::uint32_t memoryCount = 0;
-      if (state.api.deviceEnumMemoryModules(device, &memoryCount, nullptr) != ZE_RESULT_SUCCESS || memoryCount == 0) {
-        continue;
+      SysmanDevice found{formatPciAddress(pci.address), device, pci.haveBandwidthCounters != 0, {}};
+      if (hasMemoryApi) {
+        std::uint32_t memoryCount = 0;
+        if (state.api.deviceEnumMemoryModules(device, &memoryCount, nullptr) == ZE_RESULT_SUCCESS &&
+            memoryCount != 0) {
+          found.memoryModules.resize(memoryCount);
+          if (state.api.deviceEnumMemoryModules(device, &memoryCount, found.memoryModules.data()) == ZE_RESULT_SUCCESS) {
+            found.memoryModules.resize(memoryCount);
+          } else {
+            found.memoryModules.clear();
+          }
+        }
       }
-      std::vector<zes_mem_handle_t> memoryModules(memoryCount);
-      if (state.api.deviceEnumMemoryModules(device, &memoryCount, memoryModules.data()) != ZE_RESULT_SUCCESS) continue;
-      memoryModules.resize(memoryCount);
-
-      state.devices.push_back(SysmanDevice{formatPciAddress(pci.address), std::move(memoryModules)});
+      state.devices.push_back(std::move(found));
     }
   }
 
@@ -149,6 +182,21 @@ std::optional<IntelLevelZeroMemory> readIntelLevelZeroMemoryForPci(const std::st
   return std::nullopt;
 }
 
+IntelLevelZeroPcieReading readIntelLevelZeroPcieForPci(const std::string& pciSlotName) {
+  const auto& state = sysmanState();
+  if (!state.available || !state.api.devicePciGetStats) return {};
+
+  for (const auto& device : state.devices) {
+    if (device.pciSlotName != pciSlotName || !device.hasPcieBandwidthCounters) continue;
+    zes_pci_stats_t stats{};
+    const auto result = state.api.devicePciGetStats(device.handle, &stats);
+    if (result == ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS) return {std::nullopt, true};
+    if (result != ZE_RESULT_SUCCESS) return {};
+    return {IntelLevelZeroPcieCounters{stats.rxCounter, stats.txCounter, stats.timestamp}};
+  }
+  return {};
+}
+
 }  // namespace aiz
 
 #else
@@ -157,6 +205,10 @@ namespace aiz {
 
 std::optional<IntelLevelZeroMemory> readIntelLevelZeroMemoryForPci(const std::string&) {
   return std::nullopt;
+}
+
+IntelLevelZeroPcieReading readIntelLevelZeroPcieForPci(const std::string&) {
+  return {};
 }
 
 }  // namespace aiz

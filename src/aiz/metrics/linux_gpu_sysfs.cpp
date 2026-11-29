@@ -353,7 +353,10 @@ unsigned int linuxGpuCount() {
 }
 
 std::optional<LinuxGpuTelemetry> readLinuxGpuTelemetry(unsigned int index) {
-  const auto gpus = enumerateLinuxGpus();
+  return readLinuxGpuTelemetry(enumerateLinuxGpus(), index);
+}
+
+std::optional<LinuxGpuTelemetry> readLinuxGpuTelemetry(const std::vector<LinuxGpuDevice>& gpus, unsigned int index) {
   if (index >= gpus.size()) return std::nullopt;
 
   const fs::path devPath(gpus[index].sysfsDevicePath);
@@ -401,6 +404,9 @@ namespace aiz {
 std::vector<LinuxGpuDevice> enumerateLinuxGpus() { return {}; }
 unsigned int linuxGpuCount() { return 0; }
 std::optional<LinuxGpuTelemetry> readLinuxGpuTelemetry(unsigned int) { return std::nullopt; }
+std::optional<LinuxGpuTelemetry> readLinuxGpuTelemetry(const std::vector<LinuxGpuDevice>&, unsigned int) {
+  return std::nullopt;
+}
 
 }  // namespace aiz
 

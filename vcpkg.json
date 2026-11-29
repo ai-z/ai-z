@@ -20,7 +20,7 @@
     },
     {
       "name": "level-zero",
-      "platform": "windows"
+      "platform": "windows | (linux & x64)"
     }
   ]
 }
