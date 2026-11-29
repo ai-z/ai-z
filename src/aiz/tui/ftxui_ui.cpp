@@ -100,13 +100,18 @@ static void updateCustomHistory(TuiState& state, std::size_t capacity) {
   pushSample(history.networkRx, latest.netRx);
   pushSample(history.networkTx, latest.netTx);
   const auto gpuCount = std::min(state.customGpuCount, latest.gpus.size());
-  while (history.gpuUsage.size() < gpuCount) {
-    history.gpuUsage.emplace_back(capacity);
-    history.gpuPower.emplace_back(capacity);
-  }
+  if (history.gpus.size() < gpuCount) history.gpus.resize(gpuCount);
   for (std::size_t i = 0; i < gpuCount; ++i) {
-    push(history.gpuUsage[i], latest.gpus[i].utilPct);
-    push(history.gpuPower[i], latest.gpus[i].watts);
+    auto& series = history.gpus[i];
+    const auto& gpu = latest.gpus[i];
+    push(series.usage, gpu.utilPct);
+    push(series.power, gpu.watts);
+    push(series.memoryActivity, gpu.memActivityPct);
+    push(series.encoderUsage, gpu.encoderUtilPct);
+    push(series.decoderUsage, gpu.decoderUtilPct);
+    push(series.memoryClock, gpu.memClockMHz);
+    push(series.pcieRx, gpu.pcieRxMBps);
+    push(series.pcieTx, gpu.pcieTxMBps);
   }
 }
 
@@ -1038,11 +1043,20 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         gt.watts = dbgGpuW.next();
         gt.tempC = dbgGpuTemp.next();
         gt.gpuClockMHz = static_cast<unsigned int>(1500 + util * 5);
-        gt.memClockMHz = 8000u;
+        gt.memClockMHz = static_cast<unsigned int>(gpuMemClock->value);
+        gt.encoderUtilPct = gpuEnc->value;
+        gt.decoderUtilPct = gpuDec->value;
+        gt.pcieRxMBps = pcieRx->value;
+        gt.pcieTxMBps = pcieTx->value;
         gpuTel[0] = gt;
         for (unsigned int i = 1; i < gpuCount; ++i) {
           auto device = gt;
           device.utilPct = std::clamp(util + (i % 2 == 0 ? 11.0 : -14.0) * i, 0.0, 100.0);
+          device.memUtilPct = *device.utilPct * 0.8;
+          device.encoderUtilPct = *device.utilPct * 0.3;
+          device.decoderUtilPct = *device.utilPct * 0.2;
+          device.pcieRxMBps = *gt.pcieRxMBps / (i + 1);
+          device.pcieTxMBps = *gt.pcieTxMBps / (i + 1);
           device.watts = *gt.watts * (1.0 - 0.15 * i);
           device.tempC = *gt.tempC + i * 2.0;
           device.vramUsedGiB = *gt.vramUsedGiB * (1.0 - 0.12 * i);
@@ -1144,6 +1158,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           const auto& gt = *gpuTel[i];
           if (gt.utilPct) gs.utilPct = *gt.utilPct;
           gs.memUtilPct = gt.memUtilPct;
+          // Other backends can put VRAM occupancy rather than controller activity in memUtilPct.
+          if (debugMode || gt.source == "nvml") gs.memActivityPct = gt.memUtilPct;
           gs.vramUsedGiB = gt.vramUsedGiB;
           gs.vramTotalGiB = gt.vramTotalGiB;
           gs.watts = gt.watts;
@@ -1153,6 +1169,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           gs.memClockMHz = gt.memClockMHz;
           gs.encoderUtilPct = gt.encoderUtilPct;
           gs.decoderUtilPct = gt.decoderUtilPct;
+          gs.pcieRxMBps = gt.pcieRxMBps;
+          gs.pcieTxMBps = gt.pcieTxMBps;
           if (gt.pcieLinkWidth) gs.pcieLinkWidth = static_cast<int>(*gt.pcieLinkWidth);
           if (gt.pcieLinkGen) gs.pcieLinkGen = static_cast<int>(*gt.pcieLinkGen);
           gs.pcieLinkNote = gt.pcieLinkNote;

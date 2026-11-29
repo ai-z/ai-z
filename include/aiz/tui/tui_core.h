@@ -88,6 +88,17 @@ struct KeyEvent {
   Command cmd = Command::None;
 };
 
+struct CustomGpuHistory {
+  Timeline usage{240};
+  Timeline power{240};
+  Timeline memoryActivity{240};
+  Timeline encoderUsage{240};
+  Timeline decoderUsage{240};
+  Timeline memoryClock{240};
+  Timeline pcieRx{240};
+  Timeline pcieTx{240};
+};
+
 struct CustomViewHistory {
   Timeline cpu{240};
   Timeline hottestCore{240};
@@ -96,8 +107,7 @@ struct CustomViewHistory {
   Timeline diskWrite{240};
   Timeline networkRx{240};
   Timeline networkTx{240};
-  std::vector<Timeline> gpuUsage;
-  std::vector<Timeline> gpuPower;
+  std::vector<CustomGpuHistory> gpus;
 };
 
 struct TuiState {

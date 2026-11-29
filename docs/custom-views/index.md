@@ -28,6 +28,8 @@ Save this as `dashboard.json`:
 
 Run `ai-z --view dashboard.json` to preview without importing it. Add `--debug` to use simulated telemetry. To share the view, send the JSON file or host it at a direct HTTPS URL.
 
+The GPU Fleet preset includes memory activity (`gpu.memory.activity`, distinct from VRAM occupancy), encoder and decoder load (`gpu.encoder.usage`, `gpu.decoder.usage`), memory clock (`gpu.memory.clock`, MHz), and NVIDIA PCIe throughput (`gpu.pcie.rx`, `gpu.pcie.tx`, MB/s). All six support `value` and `timeline`; the three percentages also support `bar`. Inside a `gpus` repeat each widget reads its own adapter. Unsupported readings show `N/A`.
+
 ## Presets and schema
 
 - [Compute Grid](../../examples/views/compute-grid.json): CPU, RAM, GPU, and power timelines.

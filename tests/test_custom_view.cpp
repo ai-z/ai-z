@@ -35,6 +35,8 @@ TEST_CASE("Custom JSON rejects invalid widget bindings and structural errors") {
   invalid(R"({"version":2,"title":"Test","layout":{"type":"text","text":"Hello"}})", "$.version");
   invalid(R"({"version":1,"title":"Test","layout":{"type":"bar","metric":"gpu.power","label":"Power"}})",
           "$.layout.metric");
+  invalid(R"({"version":1,"title":"Test","layout":{"type":"bar","metric":"gpu.pcie.rx","label":"PCIe RX"}})",
+          "$.layout.metric");
   invalid(R"({"version":1,"title":"Test","layout":{"type":"value","metric":"cpu.core.id","label":"Core"}})",
           "matching repeat");
   invalid(R"({"version":1,"version":2,"title":"Test","layout":{"type":"text","text":"Hello"}})", "duplicate");
@@ -204,4 +206,53 @@ TEST_CASE("A custom dashboard reflows and distinguishes zero from absent history
   aiz::renderFrame(frame, narrow, state, cfg, true);
   REQUIRE(shows(frame, L"Power and thermals"));
   REQUIRE(shows(frame, L"GPU temperature: N/A"));
+}
+
+TEST_CASE("Custom GPU metrics show per-adapter readings and PCIe history") {
+  aiz::Config cfg;
+  aiz::TuiState state;
+  std::string error;
+  state.overrideView = aiz::parseCustomView(R"({
+    "version": 1, "title": "GPU metrics",
+    "layout": {"type": "repeat", "source": "gpus", "maxColumns": 2, "minItemWidth": 35,
+      "item": {"type": "column", "children": [
+        {"type": "bar", "label": "Memory activity", "metric": "gpu.memory.activity"},
+        {"type": "bar", "label": "Encoder", "metric": "gpu.encoder.usage"},
+        {"type": "bar", "label": "Decoder", "metric": "gpu.decoder.usage"},
+        {"type": "value", "label": "Memory clock", "metric": "gpu.memory.clock"},
+        {"type": "timeline", "label": "PCIe RX", "metric": "gpu.pcie.rx", "height": 2},
+        {"type": "value", "label": "PCIe TX", "metric": "gpu.pcie.tx"}
+      ]}
+    }
+  })", error);
+  REQUIRE(state.overrideView.has_value());
+
+  state.customGpuCount = 2;
+  state.latest.gpus.resize(2);
+  auto& first = state.latest.gpus[0];
+  first.memActivityPct = 12.0;
+  first.encoderUtilPct = 26.0;
+  first.decoderUtilPct = 0.0;
+  first.memClockMHz = 8751;
+  first.pcieRxMBps = 0.0;
+  first.pcieTxMBps = 73.5;
+  auto& second = state.latest.gpus[1];
+  second.memUtilPct = 72.0;  // A backend with only VRAM occupancy.
+  second.pcieTxMBps = 21.0;
+  state.customHistory.gpus.resize(2);
+  state.customHistory.gpus[0].pcieRx.push(154.5);
+  state.customHistory.gpus[0].pcieRx.push(0.0);
+
+  aiz::Frame frame;
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
+  aiz::renderFrame(frame, {100, 24}, state, cfg, true);
+  REQUIRE(shows(frame, L"Memory activity: 12.0%"));
+  REQUIRE(shows(frame, L"Memory activity: N/A"));
+  REQUIRE(shows(frame, L"Encoder: 26.0%"));
+  REQUIRE(shows(frame, L"Decoder: 0.0%"));
+  REQUIRE(shows(frame, L"Memory clock: 8751.0 MHz"));
+  REQUIRE(shows(frame, L"PCIe RX: 0.0 MB/s / 154.5 MB/s"));
+  REQUIRE(shows(frame, L"PCIe RX: N/A"));
+  REQUIRE(shows(frame, L"PCIe TX: 73.5 MB/s"));
+  REQUIRE(shows(frame, L"PCIe TX: 21.0 MB/s"));
 }

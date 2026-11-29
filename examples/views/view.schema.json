@@ -13,11 +13,16 @@
   "$defs": {
     "label": { "type": "string", "minLength": 1, "maxLength": 80 },
     "percentMetric": {
-      "enum": ["cpu.usage", "cpu.hottestCore", "cpu.core.usage", "ram.usage", "gpu.usage", "gpu.vram.usage"]
+      "enum": [
+        "cpu.usage", "cpu.hottestCore", "cpu.core.usage", "ram.usage", "gpu.usage", "gpu.vram.usage",
+        "gpu.memory.activity", "gpu.encoder.usage", "gpu.decoder.usage"
+      ]
     },
     "timelineMetric": {
       "enum": [
         "cpu.usage", "cpu.hottestCore", "ram.usage", "gpu.usage", "gpu.power",
+        "gpu.memory.activity", "gpu.encoder.usage", "gpu.decoder.usage",
+        "gpu.memory.clock", "gpu.pcie.rx", "gpu.pcie.tx",
         "disk.read", "disk.write", "network.rx", "network.tx"
       ]
     },

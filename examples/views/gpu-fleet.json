@@ -16,9 +16,15 @@
         { "type": "bar", "label": "Load", "metric": "gpu.usage" },
         { "type": "timeline", "label": "Load history", "metric": "gpu.usage", "style": "braille", "height": 3 },
         { "type": "bar", "label": "VRAM", "metric": "gpu.vram.usage" },
+        { "type": "bar", "label": "Memory activity", "metric": "gpu.memory.activity" },
+        { "type": "bar", "label": "Encoder", "metric": "gpu.encoder.usage" },
+        { "type": "bar", "label": "Decoder", "metric": "gpu.decoder.usage" },
         { "type": "timeline", "label": "Power", "metric": "gpu.power", "style": "braille", "height": 3 },
         { "type": "value", "label": "Temperature", "metric": "gpu.temperature" },
-        { "type": "value", "label": "Clock", "metric": "gpu.clock" }
+        { "type": "value", "label": "Clock", "metric": "gpu.clock" },
+        { "type": "value", "label": "Memory clock", "metric": "gpu.memory.clock" },
+        { "type": "value", "label": "PCIe RX", "metric": "gpu.pcie.rx" },
+        { "type": "value", "label": "PCIe TX", "metric": "gpu.pcie.tx" }
       ]
     }
   }

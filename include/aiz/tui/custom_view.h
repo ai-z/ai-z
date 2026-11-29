@@ -21,7 +21,8 @@ enum class ViewRepeat { None, Gpus, CpuCores };
 enum class ViewMetric {
   CpuUsage, CpuHottestCore, CpuCoreUsage, CpuCoreId, CpuName, CpuTemperature,
   RamUsage, RamSummary, GpuUsage, GpuPower, GpuVramUsage, GpuVramUsed, GpuVramTotal,
-  GpuIndex, GpuName, GpuTemperature, GpuClock, DiskRead, DiskWrite, NetworkRx, NetworkTx,
+  GpuIndex, GpuName, GpuTemperature, GpuClock, GpuMemoryActivity, GpuEncoderUsage,
+  GpuDecoderUsage, GpuMemoryClock, GpuPcieRx, GpuPcieTx, DiskRead, DiskWrite, NetworkRx, NetworkTx,
 };
 
 struct ViewNode {
