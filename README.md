@@ -63,24 +63,6 @@ On Intel Arc/Iris GPUs, metrics are queried via Intel Graphics Control Library (
 
 Press `2` to open Bar View and see an htop-style usage meter for each logical CPU, including SMT threads. Use `PgUp` and `PgDn` when the meters span multiple pages. The **CPU usage** toggle in the **H. Bars** settings controls both the per-CPU meters and the aggregate CPU bar.
 
-## Custom dashboards
-
-Press `4` to open **Custom**. In **Config** (`F4`), press `Tab` until **Custom View** is selected, then use the arrow keys and `Enter` to choose a dashboard. `S` saves the choice. The bundled presets are Compute Grid, GPU Fleet, System Overview, and Compact Meters. If a dashboard is taller than the terminal, use the arrows or `PgUp`/`PgDn` to scroll.
-
-To browse without choosing first, press `4` in **Custom View** to preview the highlighted dashboard. Use `Left`/`Right` to flip through previews, `Esc` to return to the picker without changing your selection, or `Enter` to select the previewed view.
-
-From a monitoring screen, press `5` to cycle through available custom dashboards without changing the saved selection. Press `4` to return to the selected dashboard.
-
-Press `I` in **Custom View** to import. Paste a local file path or a direct HTTPS link to the JSON (for GitHub, use the file's **Raw** link), then press `Enter`. AI-Z validates the definition, saves a local copy, and selects it. It won't contact the URL again when you open the dashboard.
-
-Copy a [sample JSON file](examples/views/) into `views/` next to `config.ini` (`~/.config/ai-z/views/` by default on Linux, `%APPDATA%\ai-z\views\` on Windows). The picker reloads when you open Config. Use the [JSON schema](examples/views/view.schema.json) in an editor, or preview any file without changing your saved choice:
-
-```bash
-./build/ai-z --debug --view examples/views/gpu-fleet.json
-```
-
-Omit `--debug` for real telemetry. Outside a GPU repeat, `gpu.*` metrics refer to the first adapter. Unsupported readings are shown as `N/A`.
-
 ## Build
 
 ### Linux
@@ -106,7 +88,7 @@ cmake --build build -j
 Prereqs:
 
 ```bash
-sudo apt-get install -y build-essential cmake dpkg-dev libcurl4-openssl-dev nlohmann-json3-dev
+sudo apt-get install -y build-essential cmake dpkg-dev
 ```
 
 Build + package:
