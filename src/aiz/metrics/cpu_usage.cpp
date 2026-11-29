@@ -31,39 +31,19 @@ std::optional<Sample> CpuUsageCollector::sample() {
   return Sample{busy, "%", ""};
 }
 
+std::optional<Sample> maxCpuCoreUsage(std::span<const CpuCoreUsage> cores) {
+  std::optional<Sample> hottest;
+  for (const auto& core : cores) {
+    if (core.busyPct && (!hottest || *core.busyPct > hottest->value)) {
+      hottest = Sample{*core.busyPct, "%", ""};
+    }
+  }
+
+  return hottest;
+}
+
 std::optional<Sample> CpuMaxCoreUsageCollector::sample() {
-  const auto perCore = platform::readPerCoreCpuTimes();
-  if (!perCore) return std::nullopt;
-
-  std::vector<std::uint64_t> idle;
-  std::vector<std::uint64_t> total;
-  idle.reserve(perCore->size());
-  total.reserve(perCore->size());
-  for (const auto& t : *perCore) {
-    idle.push_back(t.idle);
-    total.push_back(t.total);
-  }
-
-  if (!hasPrev_ || prevIdle_.size() != idle.size() || prevTotal_.size() != total.size()) {
-    hasPrev_ = true;
-    prevIdle_ = std::move(idle);
-    prevTotal_ = std::move(total);
-    return Sample{0.0, "%", "warming"};
-  }
-
-  double maxBusy = 0.0;
-  for (std::size_t i = 0; i < idle.size(); ++i) {
-    const std::uint64_t idleDelta = idle[i] - prevIdle_[i];
-    const std::uint64_t totalDelta = total[i] - prevTotal_[i];
-    if (totalDelta == 0) continue;
-    const double busy = 100.0 * (1.0 - (static_cast<double>(idleDelta) / static_cast<double>(totalDelta)));
-    if (busy > maxBusy) maxBusy = busy;
-  }
-
-  prevIdle_ = std::move(idle);
-  prevTotal_ = std::move(total);
-
-  return Sample{maxBusy, "%", ""};
+  return maxCpuCoreUsage(cores_.sample());
 }
 
 }  // namespace aiz

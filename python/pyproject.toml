@@ -54,4 +54,21 @@ skip = "*-musllinux*"
 manylinux-x86_64-image = "manylinux2014"
 
 [tool.cibuildwheel.linux]
-before-all = "yum install -y pybind11-devel || pip install pybind11"
+# manylinux2014's CentOS mirrors are retired. The build backend supplies CMake
+# and pybind11 in each build environment; only the Khronos headers are external.
+before-all = '''
+set -eu
+tmpdir="$(mktemp -d)"
+trap 'rm -rf -- "$tmpdir"' EXIT
+mkdir -p "$tmpdir/opencl" "$tmpdir/vulkan" /usr/local/include
+
+curl -fsSL --retry 3 -o "$tmpdir/opencl.tar.gz" \
+  https://codeload.github.com/KhronosGroup/OpenCL-Headers/tar.gz/refs/tags/v2024.10.24
+tar -xzf "$tmpdir/opencl.tar.gz" --strip-components=1 -C "$tmpdir/opencl"
+cp -R "$tmpdir/opencl/CL" /usr/local/include/
+
+curl -fsSL --retry 3 -o "$tmpdir/vulkan.tar.gz" \
+  https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/refs/tags/vulkan-sdk-1.3.296.0
+tar -xzf "$tmpdir/vulkan.tar.gz" --strip-components=1 -C "$tmpdir/vulkan"
+cp -R "$tmpdir/vulkan/include/vulkan" "$tmpdir/vulkan/include/vk_video" /usr/local/include/
+'''

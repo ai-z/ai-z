@@ -50,6 +50,7 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::TimelinesTitle: return L"Timelines";
     case MsgId::TimelinesNoneEnabled:
       return L"No timelines enabled. Use Config (F4 / C) to enable.";
+    case MsgId::CpuMetersUnavailable: return L"Per-CPU usage unavailable";
 
     case MsgId::ConfigTitle: return L"Config";
     case MsgId::ConfigSectionTimelines: return L"Timelines";
@@ -115,6 +116,7 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::TimelinesTitle: return L"时间线";
     case MsgId::TimelinesNoneEnabled:
       return L"未启用任何时间线。请在配置（F4 / C）中启用。";
+    case MsgId::CpuMetersUnavailable: return L"每个逻辑处理器的使用率不可用";
 
     case MsgId::ConfigTitle: return L"配置";
     case MsgId::ConfigSectionTimelines: return L"时间线";

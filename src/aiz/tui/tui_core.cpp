@@ -95,6 +95,55 @@ static constexpr int configGraphStyleRowIndex() {
   return configToggleCount() + 6;
 }
 
+static constexpr int kTimelineHeaderRows = 1;
+static constexpr int kTimelineFooterRows = 1;
+static constexpr int kCpuMeterGap = 2;
+
+struct CpuBarsLayout {
+  int columns = 0;
+  int labelWidth = 0;
+  bool showGroup = false;
+  std::size_t perPage = 0;
+  std::size_t pageCount = 0;
+  std::size_t page = 0;
+};
+
+static std::string cpuMeterLabel(const CpuCoreUsage& cpu, bool showGroup) {
+  return (showGroup ? std::to_string(cpu.group) + "," : "") + std::to_string(cpu.index);
+}
+
+static CpuBarsLayout cpuBarsLayout(const TuiState& state, const Viewport& vp) {
+  const auto& cores = state.latest.cpuCores;
+  if (cores.empty()) return {};
+
+  const int bodyRows = vp.height - kTimelineHeaderRows - kTimelineFooterRows;
+  const int budget = std::min(bodyRows - 3, std::max(2, bodyRows / 3));
+  if (budget <= 0) return {};
+
+  CpuBarsLayout layout;
+  layout.showGroup = std::any_of(cores.begin(), cores.end(), [](const auto& cpu) { return cpu.group != 0; });
+  for (const auto& cpu : cores) {
+    layout.labelWidth = std::max(layout.labelWidth, static_cast<int>(cpuMeterLabel(cpu, layout.showGroup).size()));
+  }
+  if (vp.width < layout.labelWidth + 8) return {};
+
+  const int minColumnWidth = std::max(18, layout.labelWidth + 13);
+  const int maxColumns = std::max(1, (vp.width + kCpuMeterGap) / (minColumnWidth + kCpuMeterGap));
+  layout.columns = static_cast<int>(std::min(cores.size(), static_cast<std::size_t>(maxColumns)));
+  const auto fullCapacity = static_cast<std::size_t>(layout.columns) * budget;
+  if (cores.size() <= fullCapacity) {
+    layout.perPage = cores.size();
+    layout.pageCount = 1;
+  } else if (budget > 1) {
+    layout.perPage = static_cast<std::size_t>(layout.columns) * (budget - 1);  // Leave one row for paging.
+    layout.pageCount = (cores.size() - 1) / layout.perPage + 1;
+    layout.page = std::min(state.cpuBarsPage, layout.pageCount - 1);
+  } else {
+    return {};
+  }
+  return layout;
+}
+
 void Frame::resize(int w, int h) {
   width = std::max(0, w);
   height = std::max(0, h);
@@ -211,7 +260,7 @@ static std::wstring clipToWidth(std::wstring_view s, std::size_t maxW) {
 }
 
 
-void applyCommand(TuiState& state, Config& cfg, Command cmd) {
+void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp) {
   switch (cmd) {
     case Command::Quit:
       // handled by backend
@@ -362,6 +411,15 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd) {
     if (cmd == Command::ViewMinimal) {
       state.screen = Screen::Minimal;
       return;
+    }
+    if (state.screen == Screen::Timelines && state.timelineView == TimelineView::Bars && cfg.showCpuBars &&
+        (cmd == Command::CpuBarsPageUp || cmd == Command::CpuBarsPageDown)) {
+      const auto layout = cpuBarsLayout(state, vp);
+      if (layout.pageCount > 0) {
+        state.cpuBarsPage = (cmd == Command::CpuBarsPageUp)
+            ? layout.page - (layout.page > 0)
+            : std::min(layout.page + 1, layout.pageCount - 1);
+      }
     }
     return;
   }
@@ -959,6 +1017,51 @@ static void drawBarLineWithDots(
   }
 }
 
+static int drawCpuMeters(Frame& out, int top, const TuiState& state, const Config& cfg) {
+  const auto& cores = state.latest.cpuCores;
+  if (cores.empty()) {
+    if (out.height - top - kTimelineFooterRows < 5) return 0;
+    drawText(out, 0, top, std::wstring(i18n::tr(i18n::MsgId::CpuMetersUnavailable)), Style::Value);
+    return 1;
+  }
+
+  const auto layout = cpuBarsLayout(state, {out.width, out.height});
+  if (layout.pageCount == 0) return 0;
+  const auto start = layout.page * layout.perPage;
+  const auto end = std::min(start + layout.perPage, cores.size());
+  const auto columns = static_cast<std::size_t>(layout.columns);
+  const int columnWidth = (out.width - (layout.columns - 1) * kCpuMeterGap) / layout.columns;
+  const int barWidth = columnWidth - layout.labelWidth - 7;
+
+  for (std::size_t i = start; i < end; ++i) {
+    const auto& cpu = cores[i];
+    const int x = static_cast<int>((i - start) % columns) * (columnWidth + kCpuMeterGap);
+    const int y = top + static_cast<int>((i - start) / columns);
+    const auto label = fit(cpuMeterLabel(cpu, layout.showGroup), layout.labelWidth, Align::Right);
+    drawText(out, x, y, widenAscii(label + " ["), metricNameStyle(cfg));
+
+    int filled = 0;
+    std::string value = "--";
+    if (cpu.busyPct) {
+      filled = static_cast<int>(std::round(*cpu.busyPct * barWidth / 100.0));
+      value = fmt0(*cpu.busyPct) + "%";
+    }
+    const int barX = x + layout.labelWidth + 2;
+    drawText(out, barX, y, std::wstring(filled, L'|'), Style::Hot);
+    drawText(out, barX + barWidth, y, widenAscii(fit(value, 4, Align::Right) + "]"), Style::Default);
+  }
+
+  const int rows = static_cast<int>((end - start + columns - 1) / columns);
+  if (layout.pageCount == 1) return rows;
+  const int pageRows = static_cast<int>(layout.perPage / columns);
+  const std::string range = "CPU " + std::to_string(start + 1) + "-" + std::to_string(end) +
+      "/" + std::to_string(cores.size());
+  const std::string hint = range + "  PgUp/PgDn";
+  drawText(out, 0, top + pageRows,
+           widenAscii(hint.size() <= static_cast<std::size_t>(out.width) ? hint : range), Style::Value);
+  return pageRows + 1;
+}
+
 static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, const Config& cfg) {
   const bool barView = (state.timelineView == TimelineView::Bars);
 
@@ -1027,13 +1130,13 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
     }
     addStat("TEMP:", temperatureRange);
 
-    return 1;
+    return kTimelineHeaderRows;
   };
 
   const int headerRows = renderStatsHeader(out);
 
   const int top = headerRows;
-  const int bottomReserved = 1;
+  const int bottomReserved = kTimelineFooterRows;
   const int usable = std::max(0, (out.height - bottomReserved) - top);
 
   struct Panel {
@@ -1127,6 +1230,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
   const int perPanel = std::max(labelRows + minGraphRows, usable / std::max(1, n));
 
   int y = top;
+  if (barView && showCpu) y += drawCpuMeters(out, y, state, cfg);
   int barStartCol = 0;
   if (barView) {
     std::size_t maxTitle = 0;
@@ -1165,6 +1269,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
 
     const int remainingPanels = n - i;
     const int remainingUsable = std::max(0, (out.height - bottomReserved) - y);
+    if (remainingUsable == 0) break;
     const int height = barView ? 1 : ((remainingPanels == 1) ? std::max(0, remainingUsable) : std::min(perPanel, remainingUsable));
     if (height <= 0) break;
 
