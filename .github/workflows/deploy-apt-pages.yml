@@ -44,6 +44,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download APT repo artifact
+        id: apt
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID_INPUT: ${{ inputs.run_id }}
@@ -137,6 +138,17 @@ jobs:
             exit 1
           fi
 
+          run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}")"
+          if ! source_sha="$(jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.path == ".github/workflows/publish-apt-pages.yml" and .conclusion == "success")
+            | select(.head_repository.full_name == $repo)
+            | .head_sha | select(test("^[0-9a-f]{40}$"))
+          ' <<< "$run_json")"; then
+            echo "ERROR: Expected a successful APT build from $GITHUB_REPOSITORY." >&2
+            exit 1
+          fi
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+
           echo "Fetching artifacts for run: $RUN_ID"
           json="$(gh api -H 'Accept: application/vnd.github+json' \
             "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts")"
@@ -170,6 +182,16 @@ jobs:
           echo "Published directory contents:" 
           find public -maxdepth 4 -type d -print | sed -n '1,120p'
 
+      - name: Checkout documentation for the APT build
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.apt.outputs.source_sha }}
+          path: release-source
+          persist-credentials: false
+          sparse-checkout: |
+            docs/custom-views
+            examples/views
+
       - name: Build homepage and documentation
         run: |
           set -euo pipefail
@@ -177,15 +199,34 @@ jobs:
           python3 -m pip install --disable-pip-version-check --no-cache-dir markdown
 
           python3 - <<'PY'
+          from email import message_from_string
+          from html import escape
           from pathlib import Path
           import shutil
           import markdown
 
-          def write_page(source, destination, title, root):
+          release_source = Path('release-source')
+          guide = Path('docs/custom-views/index.md')
+          has_guide = (release_source / guide).is_file()
+
+          def apt_version():
+              versions = set()
+              for index in Path('public/dists/stable/main').glob('binary-*/Packages'):
+                  for paragraph in index.read_text(encoding='utf-8').split('\n\n'):
+                      package = message_from_string(paragraph)
+                      if package['Package'] == 'ai-z' and package['Version']:
+                          versions.add(package['Version'].strip())
+              if len(versions) != 1:
+                  raise SystemExit('Expected one AI-Z version in the stable APT package indexes')
+              return versions.pop()
+
+          def write_page(source, destination, title, root, version=None):
               body = markdown.markdown(
                   Path(source).read_text(encoding='utf-8'),
                   extensions=['fenced_code', 'tables', 'toc'],
               )
+              docs_link = f' | <a href="{root}docs/custom-views/">Custom Views</a>' if has_guide else ''
+              version_label = f'<p>AI-Z release <strong>{escape(version)}</strong></p>' if version else ''
 
               html = f"""<!doctype html>
           <html lang=\"en\">
@@ -207,7 +248,8 @@ jobs:
           </head>
           <body>
             <main>
-              <nav aria-label=\"Site\"><a href=\"{root or './'}\">AI-Z</a> | <a href=\"{root}docs/custom-views/\">Custom Views</a></nav>
+              <nav aria-label=\"Site\"><a href=\"{root or './'}\">AI-Z</a>{docs_link}</nav>
+              {version_label}
               {body}
             </main>
           </body>
@@ -236,13 +278,16 @@ jobs:
               shutil.copytree('screenshots', 'public/screenshots', dirs_exist_ok=True)
               print("Copied screenshots/ to public/screenshots/")
 
-          for asset in Path('examples/views').glob('*.json'):
-              target = Path('public') / asset
-              target.parent.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(asset, target)
+          if has_guide:
+              for asset in (release_source / 'examples/views').glob('*.json'):
+                  target = Path('public') / asset.relative_to(release_source)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copyfile(asset, target)
+
+              write_page(release_source / guide, Path('public') / guide.with_suffix('.html'),
+                         'Custom views | AI-Z', '../../', apt_version())
 
           write_page('README.md', 'public/index.html', 'AI-Z', '')
-          write_page('docs/custom-views/index.md', 'public/docs/custom-views/index.html', 'Custom views | AI-Z', '../../')
           PY
 
       - name: Configure Pages
