@@ -1,6 +1,8 @@
 #pragma once
 
 #include <aiz/config/config.h>
+#include <aiz/metrics/process_list.h>
+#include <aiz/tui/custom_view.h>
 
 #include <cstdint>
 #include <memory>
@@ -20,12 +22,18 @@ class IBenchmark;
 enum class Screen {
   Timelines,
   Minimal,
+  Custom,
+  CustomPreview,
   Help,
   Benchmarks,
   Config,
   Hardware,
   Processes,
 };
+
+constexpr bool isCustomDashboard(Screen screen) {
+  return screen == Screen::Custom || screen == Screen::CustomPreview;
+}
 
 enum class TimelineView {
   Timelines,
@@ -48,6 +56,7 @@ enum class Command {
   Down,
   Left,
   Right,
+  NextConfigColumn,
   Activate,
   Toggle,
   Save,
@@ -67,12 +76,28 @@ enum class Command {
   ViewTimelines,
   ViewBars,
   ViewMinimal,
+  ViewCustom,
+  CycleCustomViews,
+  CustomPageUp,
+  CustomPageDown,
   CpuBarsPageUp,
   CpuBarsPageDown,
 };
 
 struct KeyEvent {
   Command cmd = Command::None;
+};
+
+struct CustomViewHistory {
+  Timeline cpu{240};
+  Timeline hottestCore{240};
+  Timeline ram{240};
+  Timeline diskRead{240};
+  Timeline diskWrite{240};
+  Timeline networkRx{240};
+  Timeline networkTx{240};
+  std::vector<Timeline> gpuUsage;
+  std::vector<Timeline> gpuPower;
 };
 
 struct TuiState {
@@ -91,7 +116,22 @@ struct TuiState {
   // Simple per-screen cursors.
   int benchmarksSel = 0;
   int configSel = 0;
-  int configCol = 0;  // 0 = Timelines, 1 = H. Bars
+  int configCol = 0;  // Timelines, H. Bars, Custom View
+  int customViewSel = 0;
+  bool customImportEditing = false;
+  bool customImportPending = false;
+  bool customImportDone = false;
+  int customImportCursor = 0;
+  std::string customImportSource;
+  std::string customImportError;
+  int customScroll = 0;
+  std::vector<ViewEntry> customViews;
+  std::optional<std::size_t> cycledCustomView;
+  std::optional<ViewDefinition> overrideView;
+  CustomViewHistory customHistory;
+  std::size_t customGpuCount = 0;
+  std::vector<CpuProcessInfo> customCpuProcesses;
+  std::vector<CpuProcessInfo> customRamProcesses;
 
   // Benchmarks screen.
   std::vector<std::unique_ptr<IBenchmark>> benches;

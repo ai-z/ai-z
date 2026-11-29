@@ -1,0 +1,71 @@
+#pragma once
+
+#include <aiz/config/config.h>
+
+#include <atomic>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace aiz {
+
+inline constexpr std::size_t kMaxCustomViewBytes = 128 * 1024;
+inline constexpr std::size_t kMaxUserCustomViews = 128;
+inline constexpr std::size_t kMaxCustomViewImportSource = 8192;
+
+enum class ViewWidget { Row, Column, Repeat, Timeline, Bar, Value, Text, ProcessTable };
+enum class ViewRepeat { None, Gpus, CpuCores };
+enum class ViewMetric {
+  CpuUsage, CpuHottestCore, CpuCoreUsage, CpuCoreId, CpuName, CpuTemperature,
+  RamUsage, RamSummary, GpuUsage, GpuPower, GpuVramUsage, GpuVramUsed, GpuVramTotal,
+  GpuIndex, GpuName, GpuTemperature, GpuClock, DiskRead, DiskWrite, NetworkRx, NetworkTx,
+};
+
+struct ViewNode {
+  ViewWidget type = ViewWidget::Text;
+  std::string label;
+  std::vector<ViewNode> children;
+  ViewMetric metric = ViewMetric::CpuUsage;
+  ViewRepeat repeat = ViewRepeat::None;
+  std::optional<TimelineGraphStyle> graphStyle;
+  int height = 5;
+  int stackBelow = 60;
+  int maxColumns = 1;
+  int minItemWidth = 24;
+  int processRows = 8;
+  bool segmented = false;
+  bool sortByRam = false;
+};
+
+struct ViewDefinition {
+  std::string title;
+  ViewNode layout;
+  int cpuProcessRows = 0;
+  int ramProcessRows = 0;
+};
+
+struct ViewEntry {
+  std::string id;
+  std::string title;
+  std::optional<ViewDefinition> definition;
+  std::string error;
+  bool bundled = false;
+};
+
+struct ViewImportResult {
+  std::optional<ViewEntry> entry;
+  std::string error;
+};
+
+std::optional<ViewDefinition> parseCustomView(std::string_view text, std::string& error);
+std::optional<ViewDefinition> loadCustomView(const std::filesystem::path& path, std::string& error,
+                                            std::string* source = nullptr);
+std::vector<ViewEntry> loadCustomViews(const std::filesystem::path& userDirectory);
+ViewImportResult importCustomView(std::string_view source, const std::filesystem::path& userDirectory,
+                                  const std::atomic<bool>& cancel);
+bool isPercentViewMetric(ViewMetric metric);
+
+}  // namespace aiz

@@ -1,0 +1,39 @@
+{
+  "$schema": "./view.schema.json",
+  "version": 1,
+  "title": "Compute Grid",
+  "layout": {
+    "type": "column",
+    "children": [
+      {
+        "type": "row",
+        "children": [
+          { "type": "timeline", "label": "CPU", "metric": "cpu.usage", "style": "block" },
+          { "type": "timeline", "label": "Hottest core", "metric": "cpu.hottestCore", "style": "block" }
+        ]
+      },
+      {
+        "type": "row",
+        "children": [
+          { "type": "timeline", "label": "Memory", "metric": "ram.usage", "style": "block" },
+          { "type": "timeline", "label": "GPU", "metric": "gpu.usage", "style": "block" }
+        ]
+      },
+      {
+        "type": "row",
+        "title": "Power and thermals",
+        "children": [
+          { "type": "timeline", "label": "GPU power", "metric": "gpu.power", "style": "block", "height": 3 },
+          {
+            "type": "column",
+            "children": [
+              { "type": "value", "label": "CPU temperature", "metric": "cpu.temperature" },
+              { "type": "value", "label": "GPU temperature", "metric": "gpu.temperature" },
+              { "type": "bar", "label": "VRAM", "metric": "gpu.vram.usage", "style": "segmented" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

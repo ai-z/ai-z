@@ -1,0 +1,25 @@
+#pragma once
+
+#include <aiz/tui/tui_core.h>
+
+namespace aiz {
+
+void drawText(Frame& frame, int x, int y, const std::wstring& text, Style style);
+std::size_t textWidth(std::wstring_view text);
+std::wstring clipToWidth(std::wstring_view text, std::size_t width);
+
+void drawScrollingBars(Frame& frame, int topY, int leftX, int height, int width, const Timeline& history,
+                       double maxValue, int sampleWindow, TimelineAgg agg, TimelineGraphStyle graphStyle,
+                       bool preserveGaps = false);
+void drawHorizontalBarNoClear(Frame& frame, int y, int leftX, int width, double value, double maxValue,
+                              bool segmented = false);
+
+std::optional<std::size_t> selectedCustomView(const TuiState& state, const Config& cfg);
+std::optional<std::size_t> configuredCustomView(const TuiState& state, const Config& cfg);
+const ViewEntry* highlightedCustomView(const TuiState& state);
+const ViewDefinition* activeCustomView(const TuiState& state, const Config& cfg);
+int maxCustomScroll(const TuiState& state, const Config& cfg, const Viewport& vp);
+void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg);
+void renderCustomViewPicker(Frame& frame, int bodyTop, const TuiState& state, const Config& cfg);
+
+}  // namespace aiz

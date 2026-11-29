@@ -74,9 +74,12 @@ if (AI_Z_PLATFORM_LINUX)
   target_sources(ai-z-tests PRIVATE test_cpu_usage.cpp)
 endif()
 if (AI_Z_BUILD_CLI)
+  target_link_libraries(ai-z-tests PRIVATE aiz-custom-view)
   target_sources(ai-z-tests PRIVATE
     test_cpu_bars.cpp
+    test_custom_view.cpp
     ../src/aiz/tui/tui_core.cpp
+    ../src/aiz/tui/tui_custom_view.cpp
   )
 endif()
 

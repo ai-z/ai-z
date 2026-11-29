@@ -5,6 +5,8 @@
 
 namespace aiz {
 
+inline constexpr char kDefaultCustomView[] = "builtin:compute-grid";
+
 enum class TimelineAgg {
   Max,  // max in bucket (preserves spikes)
   Avg,  // average in bucket
@@ -77,6 +79,7 @@ struct Config {
 
   // UI colors
   MetricNameColor metricNameColor = MetricNameColor::Cyan;
+  std::string customView = kDefaultCustomView;
 
   static Config load();
   static std::string path();

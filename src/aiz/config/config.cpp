@@ -182,6 +182,7 @@ Config Config::load() {
     else if (key == "timelineAgg") cfg.timelineAgg = parseTimelineAgg(val, cfg.timelineAgg);
     else if (key == "timelineGraphStyle") cfg.timelineGraphStyle = parseTimelineGraphStyle(val, cfg.timelineGraphStyle);
     else if (key == "metricNameColor") cfg.metricNameColor = parseMetricNameColor(val, cfg.metricNameColor);
+    else if (key == "customView" && !val.empty()) cfg.customView = val;
   }
 
   return cfg;
@@ -239,6 +240,7 @@ void Config::save() const {
   out << "timelineAgg=" << timelineAggToString(timelineAgg) << "\n";
   out << "timelineGraphStyle=" << timelineGraphStyleToString(timelineGraphStyle) << "\n";
   out << "metricNameColor=" << metricNameColorToString(metricNameColor) << "\n";
+  out << "customView=" << customView << "\n";
 }
 
 }  // namespace aiz
