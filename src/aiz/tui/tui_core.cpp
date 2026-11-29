@@ -1289,9 +1289,9 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
   panels.push_back(Panel{gpuPrefix(0) + " Enc", showGpuEnc, &state.latest.gpuEnc, &state.gpuEncTl, nullptr, 100.0, false, gpuContext(0), "%"});
   panels.push_back(Panel{gpuPrefix(0) + " Dec", showGpuDec, &state.latest.gpuDec, &state.gpuDecTl, nullptr, 100.0, false, gpuContext(0), "%"});
 
-  // PCIe split RX/TX (tweak restored).
   double pcieMax = 32'000.0;
-  if (!state.latest.gpus.empty()) {
+  const bool aggregatePcie = state.latest.gpus.size() > 1;
+  if (state.latest.gpus.size() == 1) {
     const auto& gt0 = state.latest.gpus[0];
     if (gt0.pcieLinkGen && gt0.pcieLinkWidth) {
       if (const auto cap = estimatePcieLinkCapMiBps(*gt0.pcieLinkGen, *gt0.pcieLinkWidth)) {
@@ -1299,8 +1299,10 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
       }
     }
   }
-  panels.push_back(Panel{gpuPrefix(0) + " PCIe RX", showPcieRx, &state.latest.pcieRx, &state.pcieRxTl, nullptr, pcieMax, false, gpuContext(0), "MB/s"});
-  panels.push_back(Panel{gpuPrefix(0) + " PCIe TX", showPcieTx, &state.latest.pcieTx, &state.pcieTxTl, nullptr, pcieMax, false, gpuContext(0), "MB/s"});
+  const std::string pciePrefix = aggregatePcie ? "Total" : gpuPrefix(0);
+  const std::string pcieContext = aggregatePcie ? "" : gpuContext(0);
+  panels.push_back(Panel{pciePrefix + " PCIe RX", showPcieRx, &state.latest.pcieRx, &state.pcieRxTl, nullptr, pcieMax, false, pcieContext, "MB/s"});
+  panels.push_back(Panel{pciePrefix + " PCIe TX", showPcieTx, &state.latest.pcieTx, &state.pcieTxTl, nullptr, pcieMax, false, pcieContext, "MB/s"});
 
   // Disk/network last.
   panels.push_back(Panel{"Disk Read", showDiskRead, &state.latest.diskRead, &state.diskReadTl, nullptr, 5000.0, false, state.diskDevice, "MB/s"});
@@ -1550,9 +1552,15 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
     } else if (!gt.pcieLinkNote.empty()) {
       linkStr = "-- (" + gt.pcieLinkNote + ")";
     }
-    const std::string pcieStr = linkStr
-        + " RX: " + fmtSampleOrDashSpaced(state.latest.pcieRx)
-        + " TX: " + fmtSampleOrDashSpaced(state.latest.pcieTx);
+    const auto formatRate = [](const std::optional<double>& rate, const std::optional<Sample>& systemRate) {
+      if (rate) return fmt1(*rate) + " MB/s";
+      // Windows PDH reports system-wide rates, not per-device readings.
+      if (systemRate && systemRate->label == "pdh") return fmtSampleOrDashSpaced(systemRate);
+      return std::string("--");
+    };
+    const std::string pcieStr = gt.pciePermissionDenied ? linkStr + " RX/TX: permission denied" :
+        linkStr + " RX: " + formatRate(gt.pcieRxMBps, state.latest.pcieRx)
+                + " TX: " + formatRate(gt.pcieTxMBps, state.latest.pcieTx);
     addLabelTight("PCIE:");
     addValueField(pcieStr, 40, Align::Left);
   }

@@ -7,9 +7,6 @@
 #include <aiz/metrics/cpu_usage.h>
 #include <aiz/metrics/disk_bandwidth.h>
 #include <aiz/metrics/network_bandwidth.h>
-#if defined(AI_Z_PLATFORM_LINUX)
-#include <aiz/metrics/linux_gpu_sysfs.h>
-#endif
 #include <aiz/metrics/nvidia_nvml.h>
 #include <aiz/metrics/process_list.h>
 #include <aiz/metrics/ram_usage.h>
@@ -42,6 +39,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #if defined(AI_Z_PLATFORM_WINDOWS)
@@ -585,36 +583,44 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
 
   unsigned int gpuCount = debugMode ? 4 : 1;
   bool detectedGpu = debugMode;
-  bool hasNvml = false;
+  unsigned int nvmlCount = 0;
+  std::vector<LinuxGpuDevice> linuxGpus;
   if (!debugMode) {
-    const auto n = nvmlGpuCount();
-    if (n && *n > 0) {
-      gpuCount = *n;
-      hasNvml = true;
-      detectedGpu = true;
-    } else {
+    nvmlCount = nvmlGpuCount().value_or(0);
 #if defined(AI_Z_PLATFORM_LINUX)
-      const unsigned int nSys = linuxGpuCount();
-      if (nSys > 0) {
-        gpuCount = nSys;
-        detectedGpu = true;
-      }
-#elif defined(_WIN32)
-      const unsigned int nSys = ncurses::probeGpuCountFast();
-      if (nSys > 0) {
-        gpuCount = nSys;
-        detectedGpu = true;
-      }
-#endif
+    linuxGpus = enumerateLinuxGpus();
+    if (nvmlCount > 0) {
+      // Keep NVML indices intact; Intel adapters are not represented in NVML.
+      std::erase_if(linuxGpus, [](const auto& device) { return device.vendor != GpuVendor::Intel; });
     }
+#endif
+    const unsigned int count = nvmlCount + static_cast<unsigned int>(linuxGpus.size());
+    if (count > 0) {
+      gpuCount = count;
+      detectedGpu = true;
+    }
+#if defined(_WIN32)
+    if (!detectedGpu) {
+      if (const unsigned int nSys = ncurses::probeGpuCountFast(); nSys > 0) {
+        gpuCount = nSys;
+        detectedGpu = true;
+      }
+    }
+#endif
   }
 
   // Device names
   const std::string cpuNameFast = ncurses::probeCpuNameFast();
-  std::vector<std::string> gpuNamesInit = ncurses::probeGpuNamesFast(gpuCount, hasNvml);
+  const unsigned int benchmarkGpuCount = nvmlCount > 0 ? nvmlCount : gpuCount;
+  std::vector<std::string> gpuNamesInit = ncurses::probeGpuNamesFast(benchmarkGpuCount, nvmlCount > 0);
   if (!ncurses::hasRealDeviceNames(gpuNamesInit)) {
-    std::vector<std::string> cudaNames = ncurses::probeGpuNamesCudaFast(gpuCount);
+    std::vector<std::string> cudaNames = ncurses::probeGpuNamesCudaFast(benchmarkGpuCount);
     if (ncurses::hasRealDeviceNames(cudaNames)) gpuNamesInit = std::move(cudaNames);
+  }
+  if (nvmlCount > 0) {
+    for (const auto& device : linuxGpus) {
+      gpuNamesInit.push_back(device.pciSlotName.empty() ? "Intel GPU" : "Intel GPU (" + device.pciSlotName + ")");
+    }
   }
 
   if (!cpuNameFast.empty()) state.cpuDevice = cpuNameFast;
@@ -626,14 +632,14 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   }
   if (detectedGpu || ncurses::hasRealDeviceNames(state.gpuDeviceNames)) state.customGpuCount = gpuCount;
 
-  ncurses::GpuTelemetrySampler gpuSampler(gpuCount, hasNvml);
+  ncurses::GpuTelemetrySampler gpuSampler(gpuCount, nvmlCount, std::move(linuxGpus));
   const bool disableGpuSampler = windowsEnvFlagSet("AI_Z_DISABLE_GPU_SAMPLER");
   if (!debugMode && !disableGpuSampler) {
     gpuSampler.start();
   }
 
 #if defined(_WIN32)
-  if (!debugMode && !hasNvml && !ncurses::GpuTelemetrySampler::isPcieThroughputSupported()) {
+  if (!debugMode && nvmlCount == 0 && !ncurses::GpuTelemetrySampler::isPcieThroughputSupported()) {
     cfg.showPcieRx = false;
     cfg.showPcieTx = false;
   }
@@ -692,7 +698,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     state.hardwareDirty = false;
     applyTimelineDevicesFromHw(state, hwCache);
     hwReady = true;
-    ncurses::rebuildBenchRows(state, hwCache, gpuCount);
+    ncurses::rebuildBenchRows(state, hwCache, benchmarkGpuCount);
     benchReady = true;
   };
 
@@ -1074,7 +1080,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         ram = readRamUsage();
         if (ram) ramPct = Sample{ram->usedPct, "%", "os"};
 
-        std::optional<NvmlPcieThroughput> pcie;
+        std::optional<ncurses::GpuPcieThroughput> pcie;
         gpuSampler.snapshot(gpuTel, pcie);
 
         for (unsigned int i = 0; i < gpuCount; ++i) {
@@ -1096,8 +1102,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         }
 
         if (pcie) {
-          pcieRx = Sample{pcie->rxMBps, "MB/s", "nvml"};
-          pcieTx = Sample{pcie->txMBps, "MB/s", "nvml"};
+          pcieRx = Sample{pcie->rxMBps, "MB/s", pcie->source};
+          pcieTx = Sample{pcie->txMBps, "MB/s", pcie->source};
         }
       }
       
@@ -1171,6 +1177,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           gs.decoderUtilPct = gt.decoderUtilPct;
           gs.pcieRxMBps = gt.pcieRxMBps;
           gs.pcieTxMBps = gt.pcieTxMBps;
+          gs.pciePermissionDenied = gt.pciePermissionDenied;
           if (gt.pcieLinkWidth) gs.pcieLinkWidth = static_cast<int>(*gt.pcieLinkWidth);
           if (gt.pcieLinkGen) gs.pcieLinkGen = static_cast<int>(*gt.pcieLinkGen);
           gs.pcieLinkNote = gt.pcieLinkNote;
@@ -1291,7 +1298,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         state.hardwareLines = hwLines;
         state.hardwareDirty = false;
         hwReady = true;
-        ncurses::rebuildBenchRows(state, hwCache, gpuCount);
+        ncurses::rebuildBenchRows(state, hwCache, benchmarkGpuCount);
         benchReady = true;
 
         if (!hwCache.cpuName.empty() && hwCache.cpuName != "--" && hwCache.cpuName != "unknown") {

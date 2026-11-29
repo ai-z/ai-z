@@ -28,7 +28,15 @@ Save this as `dashboard.json`:
 
 Run `ai-z --view dashboard.json` to preview without importing it. Add `--debug` to use simulated telemetry. To share the view, send the JSON file or host it at a direct HTTPS URL.
 
-The GPU Fleet preset includes memory activity (`gpu.memory.activity`, distinct from VRAM occupancy), encoder and decoder load (`gpu.encoder.usage`, `gpu.decoder.usage`), memory clock (`gpu.memory.clock`, MHz), and NVIDIA PCIe throughput (`gpu.pcie.rx`, `gpu.pcie.tx`, MB/s). All six support `value` and `timeline`; the three percentages also support `bar`. Inside a `gpus` repeat each widget reads its own adapter. Unsupported readings show `N/A`.
+The GPU Fleet preset includes memory activity (`gpu.memory.activity`, distinct from VRAM occupancy), encoder and decoder load (`gpu.encoder.usage`, `gpu.decoder.usage`), memory clock (`gpu.memory.clock`, MHz), and live PCIe throughput (`gpu.pcie.rx`, `gpu.pcie.tx`, MB/s). All six support `value` and `timeline`; the three percentages also support `bar`. Inside a `gpus` repeat each widget reads its own adapter. Unsupported readings show `N/A`.
+
+Live PCIe throughput is available on supported NVIDIA GPUs via NVML and on supported Intel GPUs on Linux via Level Zero Sysman. Intel support requires a build with Level Zero headers (`libze-dev` on Ubuntu without vcpkg) and an installed Intel Level Zero driver. On systems where Intel's counters are root-only (such as the Arc Pro B60 with the Xe driver), run a trusted AI-Z build explicitly with `sudo`. From the repository root, for example:
+
+```sh
+sudo ./build/ai-z --view examples/views/gpu-fleet.json
+```
+
+No separate service or `xpu-smi` installation is required. AI-Z does not elevate itself; if the counters cannot be read, the widgets show `N/A`.
 
 ## Presets and schema
 

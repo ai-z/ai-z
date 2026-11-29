@@ -39,6 +39,7 @@ struct GpuTelemetrySnapshot {
 
   std::optional<double> pcieRxMBps;
   std::optional<double> pcieTxMBps;
+  bool pciePermissionDenied = false;
 
   // Short reason when PCIe link fields are unavailable (e.g. "ADLX missing").
   std::string pcieLinkNote;
