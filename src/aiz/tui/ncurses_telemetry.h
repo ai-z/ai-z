@@ -34,6 +34,8 @@ struct GpuTelemetry {
   std::optional<unsigned int> memClockMHz;
   std::optional<double> encoderUtilPct;
   std::optional<double> decoderUtilPct;
+  std::optional<double> pcieRxMBps;
+  std::optional<double> pcieTxMBps;
   std::optional<unsigned int> pcieLinkWidth;
   std::optional<unsigned int> pcieLinkGen;
   // Short reason when PCIe link fields are unavailable (e.g. "ADLX missing").

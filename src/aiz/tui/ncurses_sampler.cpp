@@ -194,10 +194,23 @@ void GpuTelemetrySampler::run() {
   while (!stop_.load()) {
     std::vector<std::optional<GpuTelemetry>> nextGpu;
     nextGpu.resize(gpuCount_);
+    std::optional<NvmlPcieThroughput> nextPcie;
 
     for (unsigned int i = 0; i < gpuCount_; ++i) {
       if (hasNvml_) {
-        nextGpu[static_cast<std::size_t>(i)] = readGpuTelemetryPreferNvml(i);
+        auto& gpu = nextGpu[i];
+        gpu = readGpuTelemetryPreferNvml(i);
+        if (const auto pcie = readNvmlPcieThroughputForGpu(i)) {
+          if (!gpu) {
+            gpu.emplace();
+            gpu->source = "nvml";
+          }
+          gpu->pcieRxMBps = pcie->rxMBps;
+          gpu->pcieTxMBps = pcie->txMBps;
+          if (!nextPcie) nextPcie.emplace();
+          nextPcie->rxMBps += pcie->rxMBps;
+          nextPcie->txMBps += pcie->txMBps;
+        }
       } else {
 #if defined(AI_Z_PLATFORM_LINUX)
         // Avoid NVML wrapper overhead on non-NVIDIA systems.
@@ -218,7 +231,6 @@ void GpuTelemetrySampler::run() {
       }
     }
 
-    std::optional<NvmlPcieThroughput> nextPcie = hasNvml_ ? readNvmlPcieThroughput() : std::nullopt;
   #if defined(_WIN32)
     if (!nextPcie) nextPcie = readWindowsPcieThroughput();
   #endif

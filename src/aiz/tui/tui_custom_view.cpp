@@ -100,6 +100,12 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
           ? text(state.gpuDeviceNames[binding.gpu]) : Reading{};
     case ViewMetric::GpuTemperature: return gpu ? number(gpu->tempC, degreesC) : Reading{};
     case ViewMetric::GpuClock: return gpu ? number(gpu->gpuClockMHz, "MHz") : Reading{};
+    case ViewMetric::GpuMemoryActivity: return gpu ? number(gpu->memActivityPct, "%") : Reading{};
+    case ViewMetric::GpuEncoderUsage: return gpu ? number(gpu->encoderUtilPct, "%") : Reading{};
+    case ViewMetric::GpuDecoderUsage: return gpu ? number(gpu->decoderUtilPct, "%") : Reading{};
+    case ViewMetric::GpuMemoryClock: return gpu ? number(gpu->memClockMHz, "MHz") : Reading{};
+    case ViewMetric::GpuPcieRx: return gpu ? number(gpu->pcieRxMBps, "MB/s") : Reading{};
+    case ViewMetric::GpuPcieTx: return gpu ? number(gpu->pcieTxMBps, "MB/s") : Reading{};
     case ViewMetric::DiskRead: return sample(latest.diskRead);
     case ViewMetric::DiskWrite: return sample(latest.diskWrite);
     case ViewMetric::NetworkRx: return sample(latest.netRx);
@@ -110,14 +116,20 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
 
 const Timeline* timelineFor(const TuiState& state, ViewMetric metric, Binding binding) {
   const auto& history = state.customHistory;
+  const auto* gpu = binding.gpu < state.customGpuCount && binding.gpu < history.gpus.size()
+      ? &history.gpus[binding.gpu] : nullptr;
   switch (metric) {
     case ViewMetric::CpuUsage: return &history.cpu;
     case ViewMetric::CpuHottestCore: return &history.hottestCore;
     case ViewMetric::RamUsage: return &history.ram;
-    case ViewMetric::GpuUsage:
-      return binding.gpu < history.gpuUsage.size() ? &history.gpuUsage[binding.gpu] : nullptr;
-    case ViewMetric::GpuPower:
-      return binding.gpu < history.gpuPower.size() ? &history.gpuPower[binding.gpu] : nullptr;
+    case ViewMetric::GpuUsage: return gpu ? &gpu->usage : nullptr;
+    case ViewMetric::GpuPower: return gpu ? &gpu->power : nullptr;
+    case ViewMetric::GpuMemoryActivity: return gpu ? &gpu->memoryActivity : nullptr;
+    case ViewMetric::GpuEncoderUsage: return gpu ? &gpu->encoderUsage : nullptr;
+    case ViewMetric::GpuDecoderUsage: return gpu ? &gpu->decoderUsage : nullptr;
+    case ViewMetric::GpuMemoryClock: return gpu ? &gpu->memoryClock : nullptr;
+    case ViewMetric::GpuPcieRx: return gpu ? &gpu->pcieRx : nullptr;
+    case ViewMetric::GpuPcieTx: return gpu ? &gpu->pcieTx : nullptr;
     case ViewMetric::DiskRead: return &history.diskRead;
     case ViewMetric::DiskWrite: return &history.diskWrite;
     case ViewMetric::NetworkRx: return &history.networkRx;
