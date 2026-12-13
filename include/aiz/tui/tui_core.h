@@ -95,8 +95,16 @@ struct CustomGpuHistory {
   Timeline encoderUsage{240};
   Timeline decoderUsage{240};
   Timeline memoryClock{240};
+  Timeline hotspotC{240};
+  Timeline memoryTempC{240};
+  Timeline voltageMv{240};
+  Timeline fanRpm{240};
+  Timeline fanPct{240};
+  Timeline gttUsedGiB{240};
+  Timeline videoActivityPct{240};
   Timeline pcieRx{240};
   Timeline pcieTx{240};
+  Timeline pcieTotal{240};
 };
 
 struct CustomViewHistory {
@@ -171,6 +179,7 @@ struct TuiState {
     std::uint64_t ramBytes = 0;
     std::optional<double> gpuUtilPct;
     std::optional<double> vramUsedGiB;
+    std::optional<double> gttUsedGiB;
     std::optional<int> gpuIndex;
   };
   std::vector<ProcessEntry> processes;

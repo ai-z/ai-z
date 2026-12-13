@@ -10,6 +10,7 @@
 #include <aiz/version.h>
 
 // Metrics - vendor-agnostic sampling APIs
+#include <aiz/metrics/gpu_sensors.h>
 #include <aiz/metrics/gpu_sampler.h>      // Unified GPU telemetry (all vendors)
 #include <aiz/metrics/cpu_usage.h>        // CPU usage collectors
 #include <aiz/metrics/ram_usage.h>        // RAM usage sampling

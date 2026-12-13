@@ -4,6 +4,7 @@
 
 #if defined(AI_Z_PLATFORM_LINUX)
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/select.h>
 #include <sys/types.h>
@@ -49,11 +50,6 @@ struct OptTelemetryMsg {
   char pstate[16]{};
 };
 
-struct OptBdfMsg {
-  std::uint8_t has = 0;
-  char bdf[32]{};
-};
-
 static bool readExact(int fd, void* out, std::size_t n) {
   std::uint8_t* p = reinterpret_cast<std::uint8_t*>(out);
   std::size_t got = 0;
@@ -97,6 +93,14 @@ static std::optional<MsgT> callWithTimeout(Fn&& fn, std::chrono::milliseconds ti
 
   if (pid == 0) {
     ::close(fds[0]);
+    // The legacy library logs deprecation notices on every init. Keep them
+    // out of the TUI and machine-readable output of the parent process.
+    const int sink = ::open("/dev/null", O_WRONLY);
+    if (sink >= 0) {
+      if (fds[1] != STDOUT_FILENO) ::dup2(sink, STDOUT_FILENO);
+      if (fds[1] != STDERR_FILENO) ::dup2(sink, STDERR_FILENO);
+      if (sink > STDERR_FILENO) ::close(sink);
+    }
     MsgT msg{};
     fn(msg);
     (void)writeExact(fds[1], &msg, sizeof(MsgT));
@@ -183,6 +187,8 @@ static RocmSmiApi* rocmApi(std::string* errOut = nullptr) {
       "librocm_smi64.so.1",
       "librocm_smi64.so",
       "librocm_smi64.so.6",
+      "/opt/rocm/lib/librocm_smi64.so.1",
+      "/opt/rocm/lib/librocm_smi64.so",
   };
 
   api.lib = platform::loadLibrary(candidates, &err);
@@ -244,7 +250,7 @@ static std::optional<std::string> bdfFromRocmPciId(std::uint64_t id) {
   return std::string(buf);
 }
 
-static std::optional<LinuxGpuTelemetry> readTelemetryForIndex(unsigned int index) {
+static std::optional<LinuxGpuTelemetry> readTelemetry(unsigned int index, const std::string& pciBusId = {}) {
   const auto msg = callWithTimeout<OptTelemetryMsg>([&](OptTelemetryMsg& m) {
     std::string err;
     auto* api = rocmApi(&err);
@@ -253,7 +259,23 @@ static std::optional<LinuxGpuTelemetry> readTelemetryForIndex(unsigned int index
     if (api->rsmi_init(0) != RSMI_STATUS_SUCCESS) return;
 
     std::uint32_t count = 0;
-    if (api->rsmi_num_monitor_devices(&count) != RSMI_STATUS_SUCCESS || index >= count) {
+    if (api->rsmi_num_monitor_devices(&count) != RSMI_STATUS_SUCCESS) {
+      api->rsmi_shut_down();
+      return;
+    }
+    // Resolve the PCI address in this same session, so reordering cannot
+    // associate a reading with another GPU. Only one timed probe per sample.
+    if (!pciBusId.empty()) {
+      index = count;
+      for (unsigned int i = 0; api->rsmi_dev_pci_id_get && i < count; ++i) {
+        std::uint64_t id = 0;
+        if (api->rsmi_dev_pci_id_get(i, &id) == RSMI_STATUS_SUCCESS && bdfFromRocmPciId(id) == pciBusId) {
+          index = i;
+          break;
+        }
+      }
+    }
+    if (index >= count) {
       api->rsmi_shut_down();
       return;
     }
@@ -261,26 +283,26 @@ static std::optional<LinuxGpuTelemetry> readTelemetryForIndex(unsigned int index
     m.ok = 1;
 
     std::uint32_t util = 0;
-    if (api->rsmi_dev_busy_percent_get(index, &util) == RSMI_STATUS_SUCCESS) {
+    if (api->rsmi_dev_busy_percent_get(index, &util) == RSMI_STATUS_SUCCESS && util <= 100) {
       m.hasUtil = 1;
       m.utilPct = static_cast<double>(util);
     }
 
     std::uint64_t used = 0;
-    if (api->rsmi_dev_memory_usage_get(index, RSMI_MEM_TYPE_VRAM, &used) == RSMI_STATUS_SUCCESS) {
+    if (api->rsmi_dev_memory_usage_get(index, RSMI_MEM_TYPE_VRAM, &used) == RSMI_STATUS_SUCCESS && used != UINT64_MAX) {
       m.hasVramUsed = 1;
       m.vramUsedGiB = static_cast<double>(used) / (1024.0 * 1024.0 * 1024.0);
     }
 
     std::uint64_t total = 0;
-    if (api->rsmi_dev_memory_total_get(index, RSMI_MEM_TYPE_VRAM, &total) == RSMI_STATUS_SUCCESS) {
+    if (api->rsmi_dev_memory_total_get(index, RSMI_MEM_TYPE_VRAM, &total) == RSMI_STATUS_SUCCESS && total != UINT64_MAX) {
       m.hasVramTotal = 1;
       m.vramTotalGiB = static_cast<double>(total) / (1024.0 * 1024.0 * 1024.0);
     }
 
     if (api->rsmi_dev_power_ave_get) {
       std::uint64_t powerUw = 0;
-      if (api->rsmi_dev_power_ave_get(index, 0, &powerUw) == RSMI_STATUS_SUCCESS) {
+      if (api->rsmi_dev_power_ave_get(index, 0, &powerUw) == RSMI_STATUS_SUCCESS && powerUw != UINT64_MAX) {
         m.hasWatts = 1;
         m.watts = static_cast<double>(powerUw) / 1'000'000.0;
       }
@@ -324,37 +346,6 @@ static std::optional<LinuxGpuTelemetry> readTelemetryForIndex(unsigned int index
   return t;
 }
 
-static std::optional<std::string> bdfForIndex(unsigned int index) {
-  const auto msg = callWithTimeout<OptBdfMsg>([&](OptBdfMsg& m) {
-    std::string err;
-    auto* api = rocmApi(&err);
-    if (!api || !api->rsmi_dev_pci_id_get) return;
-
-    if (api->rsmi_init(0) != RSMI_STATUS_SUCCESS) return;
-
-    std::uint32_t count = 0;
-    if (api->rsmi_num_monitor_devices(&count) != RSMI_STATUS_SUCCESS || index >= count) {
-      api->rsmi_shut_down();
-      return;
-    }
-
-    std::uint64_t id = 0;
-    if (api->rsmi_dev_pci_id_get(index, &id) != RSMI_STATUS_SUCCESS) {
-      api->rsmi_shut_down();
-      return;
-    }
-
-    api->rsmi_shut_down();
-    if (const auto bdf = bdfFromRocmPciId(id)) {
-      m.has = 1;
-      std::snprintf(m.bdf, sizeof(m.bdf), "%s", bdf->c_str());
-    }
-  }, kRocmSmiCallTimeout);
-
-  if (!msg || !msg->has) return std::nullopt;
-  return std::string(msg->bdf);
-}
-
 }  // namespace
 
 std::optional<unsigned int> rocmSmiGpuCount() {
@@ -382,7 +373,7 @@ std::optional<unsigned int> rocmSmiGpuCount() {
 
 std::optional<LinuxGpuTelemetry> readRocmSmiTelemetryForIndex(unsigned int index) {
 #if defined(AI_Z_PLATFORM_LINUX)
-  return readTelemetryForIndex(index);
+  return readTelemetry(index);
 #else
   (void)index;
   return std::nullopt;
@@ -392,17 +383,7 @@ std::optional<LinuxGpuTelemetry> readRocmSmiTelemetryForIndex(unsigned int index
 std::optional<LinuxGpuTelemetry> readRocmSmiTelemetryForPciBusId(const std::string& pciBusId) {
 #if defined(AI_Z_PLATFORM_LINUX)
   if (pciBusId.empty()) return std::nullopt;
-  const auto count = rocmSmiGpuCount();
-  if (!count || *count == 0) return std::nullopt;
-
-  for (unsigned int i = 0; i < *count; ++i) {
-    const auto bdf = bdfForIndex(i);
-    if (!bdf) continue;
-    if (*bdf == pciBusId) {
-      return readTelemetryForIndex(i);
-    }
-  }
-  return std::nullopt;
+  return readTelemetry(0, pciBusId);
 #else
   (void)pciBusId;
   return std::nullopt;

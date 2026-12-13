@@ -234,5 +234,29 @@ def test_rocm_functions():
     assert count is None or isinstance(count, int)
 
 
+def test_gpu_sensor_fields():
+    import aiz
+
+    empty = aiz.GpuTelemetry()
+    for key in ("gpu_clock_mhz", "mem_clock_mhz", "memory_activity_pct",
+                "hotspot_c", "memory_temp_c", "power_limit_watts", "fan_rpm",
+                "fan_pct", "voltage_mv", "throttled", "video_activity_pct",
+                "gtt_used_gib", "gtt_total_gib", "ecc_correctable",
+                "ecc_uncorrectable", "ecc_deferred", "pcie_link_gen",
+                "pcie_link_width", "pcie_capacity_gbps", "pcie_total_gbps",
+                "pcie_rx_mbps", "pcie_tx_mbps"):
+        assert getattr(empty, key) is None
+
+    for index, gpu in enumerate(aiz.sample_all_gpus()):
+        assert gpu.index == index
+        assert gpu.name
+        for value in (gpu.memory_activity_pct, gpu.fan_pct, gpu.video_activity_pct):
+            assert value is None or 0 <= value <= 100
+        if gpu.pcie_status == "No traffic counters":
+            assert gpu.pcie_rx_mbps is None and gpu.pcie_total_gbps is None
+        if gpu.throttled is not None:
+            assert isinstance(gpu.throttled, bool)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

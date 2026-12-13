@@ -21,6 +21,8 @@
 #include <aiz/dyn/cuda.h>
 #include <aiz/metrics/nvidia_nvml.h>
 #include <aiz/metrics/npu_info.h>
+#include "../metrics/amd_smi.h"
+#include "../metrics/gpu_inventory.h"
 
 namespace aiz {
 
@@ -143,9 +145,8 @@ static std::optional<unsigned int> cudaCoresPerSm(unsigned int major, unsigned i
   }
 }
 
-static std::vector<std::string> probePerGpuLinesNvidia() {
-  const auto n = nvmlGpuCount();
-  if (!n || *n == 0) return {};
+static std::vector<std::string> probePerGpuLinesNvidia(unsigned int count) {
+  if (!count) return {};
 
   auto fmtGFromGiB = [](double gib) -> std::string {
     const long rounded = static_cast<long>(std::llround(gib));
@@ -171,9 +172,9 @@ static std::vector<std::string> probePerGpuLinesNvidia() {
   //  SM: 8.6
   const std::string indent = " ";
   std::vector<std::string> lines;
-  lines.reserve(static_cast<std::size_t>(*n) * 3);
+  lines.reserve(static_cast<std::size_t>(count) * 3);
 
-  for (unsigned int gpuIndex = 0; gpuIndex < *n; ++gpuIndex) {
+  for (unsigned int gpuIndex = 0; gpuIndex < count; ++gpuIndex) {
     const std::string name = readNvmlGpuNameForGpu(gpuIndex).value_or(std::string(kUnknown));
 
     {
@@ -275,6 +276,35 @@ static std::vector<std::string> probePerGpuLinesNvidia() {
   return lines;
 }
 
+// Read static board information without starting a PCIe measurement. Keep the
+// same indices used by the sampler even if DRM and NVML enumerate differently.
+static void appendDrmGpuDetails(HardwareInfo& info, const GpuInventory& inventory) {
+  if (std::none_of(inventory.drm.begin(), inventory.drm.end(),
+                   [](const auto& d) { return d.vendor == GpuVendor::Amd; })) return;
+  for (unsigned i = inventory.nvmlCount; i < inventory.size(); ++i) {
+    const auto& dev = *inventory.device(i);
+    auto name = dev.name;
+    if (name.empty() && dev.vendor == GpuVendor::Amd) name = readAmdSmi(dev.pciSlotName).name;
+    if (name.empty() || name == "N/A") name = i == 0 ? info.gpuName : dev.driver + " (" + dev.drmCard + ")";
+    if (i == 0) {
+      info.gpuName = name;
+      if (!dev.driver.empty() && info.gpuDriver == kUnknown) info.gpuDriver = dev.driver;
+    }
+    auto& lines = info.perGpuLines;
+    lines.push_back("GPU" + std::to_string(i) + ": " + name);
+    if (!dev.pciSlotName.empty()) lines.push_back(" PCI address: " + dev.pciSlotName);
+    if (!dev.driver.empty()) lines.push_back(" Driver: " + dev.driver);
+    std::uint64_t bytes = 0;
+    std::ifstream memory(std::filesystem::path(dev.sysfsDevicePath) / "mem_info_vram_total");
+    if (memory >> bytes && bytes && bytes != UINT64_MAX) {
+      std::ostringstream size;
+      size << std::fixed << std::setprecision(1) << static_cast<double>(bytes) / (1ULL << 30) << " GiB";
+      lines.push_back(" Memory: " + size.str());
+      if (i == 0) info.vramSummary = size.str();
+    }
+  }
+}
+
 static std::string probeKernelVersion() {
   return runCommand("uname -r 2>/dev/null").value_or(kUnknown);
 }
@@ -317,9 +347,8 @@ static std::string probeVramSummary() {
 }
 
 static std::string probeRocmVersion() {
-  // Common location on Linux.
-  {
-    std::ifstream in("/opt/rocm/.info/version");
+  for (const char* path : {"/opt/rocm/.info/version", "/opt/rocm/core/.info/version"}) {
+    std::ifstream in(path);
     if (in.is_open()) {
       std::string v;
       std::getline(in, v);
@@ -1113,10 +1142,12 @@ HardwareInfo HardwareInfo::probe() {
   info.ramSummary = probeRamSummary();
   info.gpuName = probeGpuName();
   info.gpuDriver = probeGpuDriver();
-  info.perGpuLines = probePerGpuLinesNvidia();
+  const auto inventory = detectGpus();
+  info.perGpuLines = probePerGpuLinesNvidia(inventory.nvmlCount);
   info.perNicLines = probePerNicLinesLinux();
   info.perDiskLines = probePerDiskLinesLinux();
   info.vramSummary = probeVramSummary();
+  appendDrmGpuDetails(info, inventory);
   info.cudaVersion = probeCudaVersion();
   info.nvmlVersion = probeNvmlVersion();
   info.rocmVersion = probeRocmVersion();

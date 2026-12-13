@@ -3,7 +3,10 @@
 #include <aiz/metrics/amd_rocm_smi.h>
 #include <aiz/metrics/intel_level_zero.h>
 
-#if defined(__linux__)
+#if defined(AI_Z_PLATFORM_LINUX)
+#include "amd_pcie.h"
+#include "amd_smi.h"
+#include <cstdio>
 #include <algorithm>
 #include <chrono>
 #include <cctype>
@@ -39,7 +42,7 @@ static std::optional<std::uint64_t> readU64(const fs::path& p) {
   try {
     std::size_t idx = 0;
     const std::uint64_t v = std::stoull(*s, &idx, 0);
-    (void)idx;
+    if (idx != s->size() || s->front() == '-') return std::nullopt;
     return v;
   } catch (...) {
     return std::nullopt;
@@ -126,12 +129,12 @@ static std::optional<fs::path> findHwmonDir(const fs::path& devPath) {
   return std::nullopt;
 }
 
-static void fillTempPowerFromHwmon(const fs::path& devPath, LinuxGpuTelemetry& t) {
+static void fillTempPowerFromHwmon(const fs::path& devPath, LinuxGpuTelemetry& t, bool readTemp = true) {
   const auto hw = findHwmonDir(devPath);
   if (!hw) return;
 
   // Temperature is typically millidegrees C.
-  if (!t.tempC) {
+  if (readTemp && !t.tempC) {
     if (const auto tempMilli = readU64(*hw / "temp1_input")) {
       t.tempC = static_cast<double>(*tempMilli) / 1000.0;
     } else {
@@ -172,27 +175,96 @@ static void fillTempPowerFromHwmon(const fs::path& devPath, LinuxGpuTelemetry& t
   }
 }
 
+static std::string amdProductName(const fs::path& path) {
+  if (const auto name = readTextFile(path / "product_name")) return *name;
+  const auto device = readU64(path / "device");
+  const auto revision = readU64(path / "revision");
+  if (!device || !revision) return {};
+  // Distributions ship the same device/revision database as libdrm.
+  std::ifstream ids("/usr/share/libdrm/amdgpu.ids");
+  for (std::string line; std::getline(ids, line);) {
+    unsigned id, rev;
+    int offset = 0;
+    if (std::sscanf(line.c_str(), "%x, %x, %n", &id, &rev, &offset) == 2 &&
+        offset > 0 && id == *device && rev == *revision) return line.substr(offset);
+  }
+  return {};
+}
+
+// Older amdgpu drivers may only expose the active DPM level. Discard
+// unmarked levels, including the maximum advertised frequency.
+static std::optional<unsigned int> activeDpmClock(const fs::path& file) {
+  std::ifstream in(file);
+  for (std::string line; std::getline(in, line);) {
+    if (line.find('*') == std::string::npos) continue;
+    std::istringstream row(line);
+    std::string level, unit, mark;
+    unsigned int mhz;
+    if (!(row >> level >> std::ws) || row.peek() == '-') continue;
+    if (row >> mhz >> unit >> mark && level.ends_with(':') && mark == "*" &&
+        (unit == "Mhz" || unit == "MHz" || unit == "mhz")) return mhz;
+  }
+  return std::nullopt;
+}
+
 static void fillAmdTelemetry(const fs::path& devPath, LinuxGpuTelemetry& t) {
-  t.source = "amdgpu-sysfs";
-
-  if (const auto u = readDouble(devPath / "gpu_busy_percent")) {
-    t.utilPct = *u;
+  if (t.source.empty()) t.source = "amdgpu-sysfs";
+  if (!t.utilPct) {
+    if (auto n = readU64(devPath / "gpu_busy_percent"); n && *n <= 100) t.utilPct = *n;
   }
-
-  // VRAM bytes.
-  if (const auto used = readU64(devPath / "mem_info_vram_used")) {
-    t.vramUsedGiB = static_cast<double>(*used) / (1024.0 * 1024.0 * 1024.0);
+  if (!t.memActivityPct) {
+    if (auto n = readU64(devPath / "mem_busy_percent"); n && *n <= 100) t.memActivityPct = *n;
   }
-  if (const auto total = readU64(devPath / "mem_info_vram_total")) {
-    t.vramTotalGiB = static_cast<double>(*total) / (1024.0 * 1024.0 * 1024.0);
-  }
+  const auto memory = [&](const char* file, std::optional<double>& value) {
+    if (!value) {
+      if (const auto n = readU64(devPath / file); n && *n != UINT64_MAX) value = static_cast<double>(*n) / (1ULL << 30);
+    }
+  };
+  memory("mem_info_vram_used", t.vramUsedGiB);
+  memory("mem_info_vram_total", t.vramTotalGiB);
+  memory("mem_info_gtt_used", t.gttUsedGiB);
+  memory("mem_info_gtt_total", t.gttTotalGiB);
+  if (t.pstate.empty()) t.pstate = readTextFile(devPath / "power_dpm_force_performance_level").value_or("");
 
-  // A simple perf level hint if present.
-  if (const auto ps = readTextFile(devPath / "power_dpm_force_performance_level")) {
-    t.pstate = *ps;
+  if (!t.eccCorrectable || !t.eccUncorrectable || !t.eccDeferred) {
+    std::ifstream errors(devPath / "ras/umc_err_count");
+    std::string key;
+    std::uint64_t count;
+    while (errors >> key >> count) {
+      if (count == UINT64_MAX) continue;
+      if (key == "ce:" && !t.eccCorrectable) t.eccCorrectable = count;
+      if (key == "ue:" && !t.eccUncorrectable) t.eccUncorrectable = count;
+      if (key == "de:" && !t.eccDeferred) t.eccDeferred = count;
+    }
   }
-
-  fillTempPowerFromHwmon(devPath, t);
+  if (const auto hw = findHwmonDir(devPath)) {
+    for (int i = 1; i <= 3; ++i) {
+      const auto stem = "temp" + std::to_string(i);
+      const auto label = readTextFile(*hw / (stem + "_label"));
+      auto* value = label == "junction" ? &t.hotspotC : label == "mem" ? &t.memoryTempC :
+                    label == "edge" || (!label && i == 1) ? &t.tempC : nullptr;
+      if (value && !*value) {
+        if (const auto n = readU64(*hw / (stem + "_input")); n && *n < 200000) *value = *n / 1000.0;
+      }
+    }
+    if (const auto n = readU64(*hw / "power1_cap")) t.powerLimitWatts = *n / 1e6;
+    if (!t.fanRpm) {
+      if (const auto n = readU64(*hw / "fan1_input"); n && *n < UINT32_MAX) t.fanRpm = *n;
+    }
+    const auto pwm = readU64(*hw / "pwm1");
+    const auto maxPwm = readU64(*hw / "pwm1_max");
+    if (pwm && maxPwm && *maxPwm && *pwm <= *maxPwm) t.fanPct = 100.0 * *pwm / *maxPwm;
+    if (!t.voltageMv && readTextFile(*hw / "in0_label") == "vddgfx") {
+      if (const auto n = readU64(*hw / "in0_input"); n && *n < UINT16_MAX) t.voltageMv = *n;
+    }
+    if (!t.gpuClockMHz) {
+      if (const auto n = readU64(*hw / "freq1_input"); n && *n / 1000000 < UINT32_MAX) t.gpuClockMHz = *n / 1000000;
+    }
+    if (!t.memClockMHz) {
+      if (const auto n = readU64(*hw / "freq2_input"); n && *n / 1000000 < UINT32_MAX) t.memClockMHz = *n / 1000000;
+    }
+  }
+  if (!t.watts) fillTempPowerFromHwmon(devPath, t, false);
 }
 
 struct XeIdleSample {
@@ -287,6 +359,40 @@ static void fillIntelTelemetry(const fs::path& devPath, const std::string& drive
 
 }  // namespace
 
+LinuxGpuTelemetry sampleAmdGpu(const LinuxGpuDevice& device, AmdPcieSampler* sampler) {
+  auto t = readAmdSmi(device.pciSlotName);
+  // Never borrow telemetry from another card when the BDF doesn't match.
+  if (!device.pciSlotName.empty() &&
+      (!t.utilPct || !t.vramUsedGiB || !t.vramTotalGiB || !t.watts || !t.tempC)) {
+    if (auto legacy = readRocmSmiTelemetryForPciBusId(device.pciSlotName)) fillMissingAmdSensors(t, *legacy);
+  }
+  if (t.name.empty() || t.name == "N/A") t.name = device.name;
+  fillAmdTelemetry(device.sysfsDevicePath, t);
+  AmdPcieSampler once;
+  const auto reading = (sampler ? *sampler : once).sample(device.sysfsDevicePath, &t, !sampler);
+  if (!t.gpuClockMHz) t.gpuClockMHz = activeDpmClock(fs::path(device.sysfsDevicePath) / "pp_dpm_sclk");
+  if (!t.memClockMHz) t.memClockMHz = activeDpmClock(fs::path(device.sysfsDevicePath) / "pp_dpm_mclk");
+  if (reading.link) {
+    t.pcieLinkGen = reading.link->generation;
+    t.pcieLinkWidth = reading.link->width;
+  }
+  if (reading.estimated) {
+    t.pcieRxMBps = reading.estimated->rxMBps;
+    t.pcieTxMBps = reading.estimated->txMBps;
+    t.pcieEstimated = true;
+    t.pcieCombinedGBps.reset();
+  } else if (reading.combinedGBps) {
+    t.pcieCombinedGBps = reading.combinedGBps;
+  } else {
+    t.pciePermissionDenied = reading.permissionDenied;
+    if (reading.permissionDenied) t.pcieTrafficNote = "Permission denied";
+    else if (reading.sampling) t.pcieTrafficNote = "Sampling";
+    else if (reading.readFailed) t.pcieTrafficNote = "Counter read failed";
+    else t.pcieTrafficNote = "No traffic counters";
+  }
+  return t;
+}
+
 std::vector<LinuxGpuDevice> enumerateLinuxGpus() {
   std::vector<LinuxGpuDevice> out;
 
@@ -328,6 +434,7 @@ std::vector<LinuxGpuDevice> enumerateLinuxGpus() {
     }
 
     d.driver = readDriverFromUevent(devPath).value_or(std::string{});
+    if (d.vendor == GpuVendor::Amd) d.name = amdProductName(devPath);
 
     out.push_back(std::move(d));
   }
@@ -364,24 +471,7 @@ std::optional<LinuxGpuTelemetry> readLinuxGpuTelemetry(const std::vector<LinuxGp
 
   // Vendor-specific probes (best-effort).
   if (gpus[index].vendor == GpuVendor::Amd || gpus[index].driver == "amdgpu") {
-    // Prefer ROCm SMI, then fall back to sysfs.
-    if (const auto rocm = readRocmSmiTelemetryForPciBusId(gpus[index].pciSlotName)) {
-      return rocm;
-    }
-
-    // Fallback: use ROCm SMI by AMD-index if PCI mapping isn't available.
-    unsigned int amdIndex = 0;
-    for (unsigned int i = 0; i < gpus.size(); ++i) {
-      if (gpus[i].vendor == GpuVendor::Amd || gpus[i].driver == "amdgpu") {
-        if (i == index) break;
-        ++amdIndex;
-      }
-    }
-    if (const auto rocm = readRocmSmiTelemetryForIndex(amdIndex)) {
-      return rocm;
-    }
-
-    fillAmdTelemetry(devPath, t);
+    return sampleAmdGpu(gpus[index], nullptr);
   } else if (gpus[index].vendor == GpuVendor::Intel || gpus[index].driver == "i915" || gpus[index].driver == "xe") {
     fillIntelTelemetry(devPath, gpus[index].driver, t);
   } else {

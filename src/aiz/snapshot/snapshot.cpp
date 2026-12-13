@@ -3,7 +3,7 @@
 
 #include <aiz/snapshot/snapshot.h>
 #include <aiz/snapshot/json_writer.h>
-#include <aiz/metrics/gpu_sampler.h>
+#include "gpu_snapshot.h"
 #include <aiz/metrics/cpu_usage.h>
 #include <aiz/metrics/ram_usage.h>
 #include <aiz/metrics/disk_bandwidth.h>
@@ -98,43 +98,67 @@ void signalHandler(int) {
 
 }  // namespace
 
+DeviceSnapshot gpuSnapshot(const GpuTelemetry& gpu) {
+  DeviceSnapshot dev;
+  dev.device_type = "gpu";
+  dev.device_name = gpu.name;
+  if (!gpu.source.empty()) dev.source = gpu.source;
+  if (!gpu.pciSlotName.empty()) dev.pci_slot = gpu.pciSlotName;
+  if (!gpu.pstate.empty()) dev.pstate = gpu.pstate;
+  if (gpu.memActivityPct) dev.memory_activity = formatPercent(*gpu.memActivityPct);
+  if (gpu.hotspotC) dev.hotspot_temp = formatCelsius(*gpu.hotspotC);
+  if (gpu.memoryTempC) dev.memory_temp = formatCelsius(*gpu.memoryTempC);
+  if (gpu.fanPct) dev.fan_speed = formatPercent(*gpu.fanPct);
+  if (gpu.fanRpm) dev.fan_rpm = std::to_string(*gpu.fanRpm) + " RPM";
+  if (gpu.powerLimitWatts) dev.power_limit = formatWatts(*gpu.powerLimitWatts);
+  if (gpu.voltageMv) dev.voltage = std::to_string(*gpu.voltageMv) + " mV";
+  if (gpu.throttled) dev.throttled = *gpu.throttled ? "yes" : "no";
+  if (gpu.videoActivityPct) dev.video_activity = formatPercent(*gpu.videoActivityPct);
+  if (gpu.encoderUtilPct) dev.encoder_util = formatPercent(*gpu.encoderUtilPct);
+  if (gpu.decoderUtilPct) dev.decoder_util = formatPercent(*gpu.decoderUtilPct);
+  if (gpu.gttUsedGiB) dev.gtt_used = formatGiB(*gpu.gttUsedGiB);
+  if (gpu.gttTotalGiB) dev.gtt_total = formatGiB(*gpu.gttTotalGiB);
+  if (gpu.eccCorrectable) dev.ecc_correctable = std::to_string(*gpu.eccCorrectable);
+  if (gpu.eccUncorrectable) dev.ecc_uncorrectable = std::to_string(*gpu.eccUncorrectable);
+  if (gpu.eccDeferred) dev.ecc_deferred = std::to_string(*gpu.eccDeferred);
+  if (gpu.pcieLinkGen) dev.pcie_gen = std::to_string(*gpu.pcieLinkGen);
+  if (gpu.pcieLinkWidth) dev.pcie_width = std::to_string(*gpu.pcieLinkWidth);
+  if (auto cap = gpu.pcieCapacityGBps()) dev.pcie_capacity = formatBandwidth(*cap, "GB/s");
+  if (gpu.pcieRxMBps) dev.pcie_rx = formatBandwidth(*gpu.pcieRxMBps, "MB/s");
+  if (gpu.pcieTxMBps) dev.pcie_tx = formatBandwidth(*gpu.pcieTxMBps, "MB/s");
+  if (auto total = gpu.pcieTotalGBps()) dev.pcie_total = formatBandwidth(*total, "GB/s");
+  if (auto status = gpu.pcieStatus(); !status.empty()) dev.pcie_status = status;
+
+  if (gpu.gpuClockMHz) {
+    dev.gpu_clock = formatMHz(*gpu.gpuClockMHz);
+  }
+  if (gpu.memClockMHz) {
+    dev.mem_clock = formatMHz(*gpu.memClockMHz);
+  }
+  if (gpu.tempC) {
+    dev.temp = formatCelsius(*gpu.tempC);
+  }
+  if (gpu.powerWatts) {
+    dev.power_draw = formatWatts(*gpu.powerWatts);
+  }
+  if (gpu.utilPct) {
+    dev.gpu_util = formatPercent(*gpu.utilPct);
+  }
+  if (gpu.vramUsedGiB) dev.vram_used = formatGiB(*gpu.vramUsedGiB);
+  if (gpu.vramTotalGiB) dev.vram_total = formatGiB(*gpu.vramTotalGiB);
+  if (gpu.vramUsedGiB && gpu.vramTotalGiB && *gpu.vramTotalGiB > 0) {
+    dev.vram_util = formatPercent(*gpu.vramUsedGiB / *gpu.vramTotalGiB * 100.0);
+    dev.mem_util = dev.vram_util;  // Legacy JSON name for VRAM occupancy.
+  }
+  return dev;
+}
+
 SystemSnapshot captureSystemSnapshot() {
   SystemSnapshot snapshot;
   snapshot.timestamp = getCurrentTimestamp();
 
   // Collect GPU telemetry
-  auto gpus = sampleAllGpuTelemetry();
-  for (const auto& gpu : gpus) {
-    DeviceSnapshot dev;
-    dev.device_type = "gpu";
-    dev.device_name = gpu.name;
-
-    if (gpu.gpuClockMHz) {
-      dev.gpu_clock = formatMHz(*gpu.gpuClockMHz);
-    }
-    if (gpu.memClockMHz) {
-      dev.mem_clock = formatMHz(*gpu.memClockMHz);
-    }
-    if (gpu.tempC) {
-      dev.temp = formatCelsius(*gpu.tempC);
-    }
-    if (gpu.powerWatts) {
-      dev.power_draw = formatWatts(*gpu.powerWatts);
-    }
-    if (gpu.utilPct) {
-      dev.gpu_util = formatPercent(*gpu.utilPct);
-    }
-    if (gpu.vramUsedGiB && gpu.vramTotalGiB) {
-      dev.vram_used = formatGiB(*gpu.vramUsedGiB);
-      dev.vram_total = formatGiB(*gpu.vramTotalGiB);
-      if (*gpu.vramTotalGiB > 0) {
-        double memPct = (*gpu.vramUsedGiB / *gpu.vramTotalGiB) * 100.0;
-        dev.mem_util = formatPercent(memPct);
-      }
-    }
-
-    snapshot.devices.push_back(std::move(dev));
-  }
+  for (const auto& gpu : sampleAllGpuTelemetry()) snapshot.devices.push_back(gpuSnapshot(gpu));
 
   // Collect CPU telemetry
   {
@@ -266,6 +290,33 @@ std::string snapshotToJson(const SystemSnapshot& snapshot) {
     devObj.addOptionalString("mem_util", dev.mem_util);
     devObj.addOptionalString("vram_used", dev.vram_used);
     devObj.addOptionalString("vram_total", dev.vram_total);
+
+    devObj.addOptionalString("pci_slot", dev.pci_slot);
+    devObj.addOptionalString("source", dev.source);
+    devObj.addOptionalString("vram_util", dev.vram_util);
+    devObj.addOptionalString("memory_activity", dev.memory_activity);
+    devObj.addOptionalString("hotspot_temp", dev.hotspot_temp);
+    devObj.addOptionalString("memory_temp", dev.memory_temp);
+    devObj.addOptionalString("fan_rpm", dev.fan_rpm);
+    devObj.addOptionalString("power_limit", dev.power_limit);
+    devObj.addOptionalString("voltage", dev.voltage);
+    devObj.addOptionalString("throttled", dev.throttled);
+    devObj.addOptionalString("video_activity", dev.video_activity);
+    devObj.addOptionalString("encoder_util", dev.encoder_util);
+    devObj.addOptionalString("decoder_util", dev.decoder_util);
+    devObj.addOptionalString("gtt_used", dev.gtt_used);
+    devObj.addOptionalString("gtt_total", dev.gtt_total);
+    devObj.addOptionalString("ecc_correctable", dev.ecc_correctable);
+    devObj.addOptionalString("ecc_uncorrectable", dev.ecc_uncorrectable);
+    devObj.addOptionalString("ecc_deferred", dev.ecc_deferred);
+    devObj.addOptionalString("pcie_gen", dev.pcie_gen);
+    devObj.addOptionalString("pcie_width", dev.pcie_width);
+    devObj.addOptionalString("pcie_capacity", dev.pcie_capacity);
+    devObj.addOptionalString("pcie_rx", dev.pcie_rx);
+    devObj.addOptionalString("pcie_tx", dev.pcie_tx);
+    devObj.addOptionalString("pcie_total", dev.pcie_total);
+    devObj.addOptionalString("pcie_status", dev.pcie_status);
+    devObj.addOptionalString("pstate", dev.pstate);
 
     // CPU fields
     devObj.addOptionalString("cpu_util", dev.cpu_util);

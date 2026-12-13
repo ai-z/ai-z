@@ -63,6 +63,10 @@
 #include "ncurses_telemetry.h"
 #include "ncurses_bench.h"
 #include "ncurses_sampler.h"
+#include "../metrics/gpu_inventory.h"
+#if defined(AI_Z_PLATFORM_LINUX)
+#include "../metrics/amd_process.h"
+#endif
 #include "ncurses_bootprobe.h"
 #include "ncurses_bench_rows.h"
 #include "tui_widgets.h"
@@ -108,8 +112,16 @@ static void updateCustomHistory(TuiState& state, std::size_t capacity) {
     push(series.encoderUsage, gpu.encoderUtilPct);
     push(series.decoderUsage, gpu.decoderUtilPct);
     push(series.memoryClock, gpu.memClockMHz);
+    push(series.hotspotC, gpu.hotspotC);
+    push(series.memoryTempC, gpu.memoryTempC);
+    push(series.voltageMv, gpu.voltageMv);
+    push(series.fanRpm, gpu.fanRpm);
+    push(series.fanPct, gpu.fanPct);
+    push(series.gttUsedGiB, gpu.gttUsedGiB);
+    push(series.videoActivityPct, gpu.videoActivityPct);
     push(series.pcieRx, gpu.pcieRxMBps);
     push(series.pcieTx, gpu.pcieTxMBps);
+    push(series.pcieTotal, gpu.pcieTotalGBps());
   }
 }
 
@@ -583,18 +595,11 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
 
   unsigned int gpuCount = debugMode ? 4 : 1;
   bool detectedGpu = debugMode;
-  unsigned int nvmlCount = 0;
-  std::vector<LinuxGpuDevice> linuxGpus;
+  const auto inventory = debugMode ? GpuInventory{0, {}} : detectGpus();
+  const auto nvmlCount = inventory.nvmlCount;
+  const auto& linuxGpus = inventory.drm;
   if (!debugMode) {
-    nvmlCount = nvmlGpuCount().value_or(0);
-#if defined(AI_Z_PLATFORM_LINUX)
-    linuxGpus = enumerateLinuxGpus();
-    if (nvmlCount > 0) {
-      // Keep NVML indices intact; Intel adapters are not represented in NVML.
-      std::erase_if(linuxGpus, [](const auto& device) { return device.vendor != GpuVendor::Intel; });
-    }
-#endif
-    const unsigned int count = nvmlCount + static_cast<unsigned int>(linuxGpus.size());
+    const unsigned int count = inventory.size();
     if (count > 0) {
       gpuCount = count;
       detectedGpu = true;
@@ -611,15 +616,18 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
 
   // Device names
   const std::string cpuNameFast = ncurses::probeCpuNameFast();
-  const unsigned int benchmarkGpuCount = nvmlCount > 0 ? nvmlCount : gpuCount;
-  std::vector<std::string> gpuNamesInit = ncurses::probeGpuNamesFast(benchmarkGpuCount, nvmlCount > 0);
+  const unsigned int probeGpuCount = nvmlCount > 0 ? nvmlCount : gpuCount;
+  std::vector<std::string> gpuNamesInit = ncurses::probeGpuNamesFast(probeGpuCount, nvmlCount > 0);
   if (!ncurses::hasRealDeviceNames(gpuNamesInit)) {
-    std::vector<std::string> cudaNames = ncurses::probeGpuNamesCudaFast(benchmarkGpuCount);
+    std::vector<std::string> cudaNames = ncurses::probeGpuNamesCudaFast(probeGpuCount);
     if (ncurses::hasRealDeviceNames(cudaNames)) gpuNamesInit = std::move(cudaNames);
   }
   if (nvmlCount > 0) {
     for (const auto& device : linuxGpus) {
-      gpuNamesInit.push_back(device.pciSlotName.empty() ? "Intel GPU" : "Intel GPU (" + device.pciSlotName + ")");
+      std::string name = device.name;
+      if (name.empty()) name = device.vendor == GpuVendor::Amd ? "AMD GPU" : "Intel GPU";
+      if (!device.pciSlotName.empty()) name += " (" + device.pciSlotName + ")";
+      gpuNamesInit.push_back(std::move(name));
     }
   }
 
@@ -632,7 +640,10 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   }
   if (detectedGpu || ncurses::hasRealDeviceNames(state.gpuDeviceNames)) state.customGpuCount = gpuCount;
 
-  ncurses::GpuTelemetrySampler gpuSampler(gpuCount, nvmlCount, std::move(linuxGpus));
+#if defined(AI_Z_PLATFORM_LINUX)
+  AmdProcessSampler amdProcesses(linuxGpus, nvmlCount);
+#endif
+  ncurses::GpuTelemetrySampler gpuSampler(gpuCount, nvmlCount, linuxGpus);
   const bool disableGpuSampler = windowsEnvFlagSet("AI_Z_DISABLE_GPU_SAMPLER");
   if (!debugMode && !disableGpuSampler) {
     gpuSampler.start();
@@ -698,7 +709,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     state.hardwareDirty = false;
     applyTimelineDevicesFromHw(state, hwCache);
     hwReady = true;
-    ncurses::rebuildBenchRows(state, hwCache, benchmarkGpuCount);
+    ncurses::rebuildBenchRows(state, hwCache, gpuCount, inventory);
     benchReady = true;
   };
 
@@ -990,11 +1001,13 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       }
       
       ++uiTick;
+      bool showProcesses = false;
       int cpuProcessRows = 0;
       int ramProcessRows = 0;
       {
         std::lock_guard lock(stateMutex);
         ncurses::benchJoinIfDone(benchThread, state);
+        showProcesses = state.screen == Screen::Processes;
         if (isCustomDashboard(state.screen)) {
           if (const auto* view = activeCustomView(state, cfg)) {
             cpuProcessRows = view->cpuProcessRows;
@@ -1052,6 +1065,21 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         gt.memClockMHz = static_cast<unsigned int>(gpuMemClock->value);
         gt.encoderUtilPct = gpuEnc->value;
         gt.decoderUtilPct = gpuDec->value;
+        gt.hotspotC = *gt.tempC + 12;
+        gt.memoryTempC = *gt.tempC + 6;
+        gt.powerLimitWatts = 300;
+        gt.voltageMv = static_cast<unsigned int>(650 + 4 * util);
+        gt.fanRpm = static_cast<unsigned int>(800 + 24 * util);
+        gt.fanPct = 20 + 0.6 * util;
+        gt.gttUsedGiB = 0.5 + util * 0.02;
+        gt.gttTotalGiB = 16;
+        gt.videoActivityPct = util * 0.4;
+        gt.throttled = *gt.tempC > 88;
+        gt.eccCorrectable = 0;
+        gt.eccUncorrectable = 0;
+        gt.eccDeferred = 0;
+        gt.pcieLinkGen = 4;
+        gt.pcieLinkWidth = 16;
         gt.pcieRxMBps = pcieRx->value;
         gt.pcieTxMBps = pcieTx->value;
         gpuTel[0] = gt;
@@ -1065,6 +1093,14 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           device.pcieTxMBps = *gt.pcieTxMBps / (i + 1);
           device.watts = *gt.watts * (1.0 - 0.15 * i);
           device.tempC = *gt.tempC + i * 2.0;
+          device.hotspotC = *device.tempC + 8;
+          device.memoryTempC = *device.tempC + 4;
+          // Exercise both video layouts in the simulated GPU Fleet.
+          if (i == 1) {
+            device.encoderUtilPct.reset();
+            device.decoderUtilPct.reset();
+          }
+          device.videoActivityPct = *device.utilPct * 0.4;
           device.vramUsedGiB = *gt.vramUsedGiB * (1.0 - 0.12 * i);
           device.gpuClockMHz = *gt.gpuClockMHz - i * 100;
           gpuSamples[i] = Sample{*device.utilPct, "%", "debug"};
@@ -1124,6 +1160,49 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         }
       }
 
+      // Read /proc outside the render lock. Keep a separate row per (PID, GPU).
+      std::vector<TuiState::ProcessEntry> procRows;
+#if defined(AI_Z_PLATFORM_LINUX)
+      if (!showProcesses) amdProcesses.reset();
+#endif
+      if (showProcesses) {
+        const auto processes = procSampler.sampleTop(std::numeric_limits<std::size_t>::max());
+        std::unordered_map<int, std::size_t> cpuRows;
+        for (const auto& p : processes) {
+          cpuRows.emplace(p.pid, procRows.size());
+          TuiState::ProcessEntry entry;
+          entry.pid = p.pid;
+          entry.name = p.name;
+          entry.cmdline = p.cmdline;
+          entry.cpuPct = p.cpuPct;
+          entry.ramBytes = p.ramBytes;
+          procRows.push_back(std::move(entry));
+        }
+        const auto attach = [&](int pid, unsigned int gpu, std::optional<double> load,
+                                std::optional<double> vram, std::optional<double> gtt) {
+          auto it = cpuRows.find(pid);
+          if (it == cpuRows.end()) return;
+          auto index = it->second;
+          if (procRows[index].gpuIndex) {
+            procRows.push_back(procRows[index]);
+            index = procRows.size() - 1;
+          }
+          auto& entry = procRows[index];
+          entry.gpuIndex = static_cast<int>(gpu);
+          entry.gpuUtilPct = load;
+          entry.vramUsedGiB = vram;
+          entry.gttUsedGiB = gtt;
+        };
+        for (const auto& gp : readNvmlProcessInfo()) {
+          attach(static_cast<int>(gp.pid), gp.gpuIndex, gp.gpuUtilPct,
+                 gp.vramUsedGiB > 0 ? std::optional{gp.vramUsedGiB} : std::nullopt, std::nullopt);
+        }
+#if defined(AI_Z_PLATFORM_LINUX)
+        for (const auto& gp : amdProcesses.sample(processes))
+          attach(gp.pid, gp.gpuIndex, gp.gpuUtilPct, gp.vramGiB, gp.gttGiB);
+#endif
+      }
+
       // Publish telemetry and histories together so rendering sees one sample.
       std::unique_lock stateLock(stateMutex);
       state.tick = uiTick;
@@ -1156,32 +1235,19 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       state.latest.gpus.reserve(gpuTel.size());
       for (std::size_t i = 0; i < gpuTel.size(); ++i) {
         GpuTelemetrySnapshot gs;
-        if (i < gpuSamples.size() && gpuSamples[i]) {
-          gs.utilPct = gpuSamples[i]->value;
-        }
         if (gpuTel[i]) {
           state.customGpuCount = gpuCount;
           const auto& gt = *gpuTel[i];
-          if (gt.utilPct) gs.utilPct = *gt.utilPct;
-          gs.memUtilPct = gt.memUtilPct;
-          // Other backends can put VRAM occupancy rather than controller activity in memUtilPct.
-          if (debugMode || gt.source == "nvml") gs.memActivityPct = gt.memUtilPct;
-          gs.vramUsedGiB = gt.vramUsedGiB;
-          gs.vramTotalGiB = gt.vramTotalGiB;
+          static_cast<GpuSensors&>(gs) = gt;
           gs.watts = gt.watts;
-          gs.tempC = gt.tempC;
-          gs.pstate = gt.pstate;
-          gs.gpuClockMHz = gt.gpuClockMHz;
-          gs.memClockMHz = gt.memClockMHz;
-          gs.encoderUtilPct = gt.encoderUtilPct;
-          gs.decoderUtilPct = gt.decoderUtilPct;
-          gs.pcieRxMBps = gt.pcieRxMBps;
-          gs.pcieTxMBps = gt.pcieTxMBps;
-          gs.pciePermissionDenied = gt.pciePermissionDenied;
-          if (gt.pcieLinkWidth) gs.pcieLinkWidth = static_cast<int>(*gt.pcieLinkWidth);
-          if (gt.pcieLinkGen) gs.pcieLinkGen = static_cast<int>(*gt.pcieLinkGen);
-          gs.pcieLinkNote = gt.pcieLinkNote;
+          gs.memUtilPct = gt.memUtilPct;
+          if (debugMode || gt.source == "nvml") gs.memActivityPct = gt.memUtilPct;
+          if (!gt.name.empty()) {
+            if (state.gpuDeviceNames.size() <= i) state.gpuDeviceNames.resize(i + 1);
+            state.gpuDeviceNames[i] = gt.name;
+          }
         }
+        if (!gs.utilPct && i < gpuSamples.size() && gpuSamples[i]) gs.utilPct = gpuSamples[i]->value;
         state.latest.gpus.push_back(std::move(gs));
       }
       updateCustomHistory(state, customHistorySamples);
@@ -1202,68 +1268,19 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       state.diskWriteTl.push(diskWrite ? diskWrite->value : 0.0);
       state.netRxTl.push(netRx ? netRx->value : 0.0);
       state.netTxTl.push(netTx ? netTx->value : 0.0);
-      state.pcieRxTl.push(pcieRx ? pcieRx->value : 0.0);
-      state.pcieTxTl.push(pcieTx ? pcieTx->value : 0.0);
+      state.pcieRxTl.push(pcieRx ? pcieRx->value : std::numeric_limits<double>::quiet_NaN());
+      state.pcieTxTl.push(pcieTx ? pcieTx->value : std::numeric_limits<double>::quiet_NaN());
       
       state.hardwareLines = hwLines;
       
       // Process list
-      if (state.screen == Screen::Processes) {
+      if (showProcesses && state.screen == Screen::Processes) {
         int rows = ftxui::Terminal::Size().dimy;
         const int availRows = std::max(0, rows - 4);
         const std::size_t maxCount = (availRows > 0) ? static_cast<std::size_t>(availRows) : 0u;
-        const std::size_t cpuCount = (maxCount > 0) ? (maxCount * 2) : 0u;
-        
-        std::vector<CpuProcessInfo> cpuTop = procSampler.sampleTop(cpuCount);
-        std::vector<NvmlProcessInfo> gpuTop = readNvmlProcessInfo();
-        
-        std::unordered_map<int, TuiState::ProcessEntry> merged;
-        merged.reserve(cpuTop.size() + gpuTop.size());
-        
-        for (const auto& p : cpuTop) {
-          TuiState::ProcessEntry entry;
-          entry.pid = p.pid;
-          entry.name = p.name;
-          entry.cmdline = p.cmdline;
-          entry.cpuPct = p.cpuPct;
-          entry.ramBytes = p.ramBytes;
-          merged.emplace(p.pid, std::move(entry));
-        }
-        
-        for (const auto& gp : gpuTop) {
-          const int pid = static_cast<int>(gp.pid);
-          if (!isUserProcess(pid)) continue;
-          auto it = merged.find(pid);
-          if (it == merged.end()) {
-            TuiState::ProcessEntry entry;
-            entry.pid = pid;
-            if (const auto id = readProcessIdentity(pid)) {
-              entry.name = id->name;
-              entry.cmdline = id->cmdline;
-              entry.ramBytes = id->ramBytes;
-            }
-            entry.gpuIndex = static_cast<int>(gp.gpuIndex);
-            if (gp.vramUsedGiB > 0.0) entry.vramUsedGiB = gp.vramUsedGiB;
-            if (gp.gpuUtilPct) entry.gpuUtilPct = gp.gpuUtilPct;
-            merged.emplace(pid, std::move(entry));
-          } else {
-            it->second.gpuIndex = static_cast<int>(gp.gpuIndex);
-            if (gp.vramUsedGiB > 0.0) it->second.vramUsedGiB = gp.vramUsedGiB;
-            if (gp.gpuUtilPct) it->second.gpuUtilPct = gp.gpuUtilPct;
-          }
-        }
-        
-        std::vector<TuiState::ProcessEntry> procRows;
-        procRows.reserve(merged.size());
-        for (auto& kv : merged) {
-          if (state.processesGpuOnly) {
-            const auto& e = kv.second;
-            const bool onGpu = e.gpuIndex.has_value() || e.gpuUtilPct.has_value() || e.vramUsedGiB.has_value();
-            if (!onGpu) continue;
-          }
-          procRows.push_back(std::move(kv.second));
-        }
-        
+        if (state.processesGpuOnly)
+          std::erase_if(procRows, [](const auto& row) { return !row.gpuIndex; });
+
         auto toLower = [](const std::string& s) {
           std::string out;
           out.reserve(s.size());
@@ -1298,7 +1315,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         state.hardwareLines = hwLines;
         state.hardwareDirty = false;
         hwReady = true;
-        ncurses::rebuildBenchRows(state, hwCache, benchmarkGpuCount);
+        ncurses::rebuildBenchRows(state, hwCache, gpuCount, inventory);
         benchReady = true;
 
         if (!hwCache.cpuName.empty() && hwCache.cpuName != "--" && hwCache.cpuName != "unknown") {

@@ -26,6 +26,33 @@ struct DeviceSnapshot {
   std::optional<std::string> vram_used;
   std::optional<std::string> vram_total;
 
+  std::optional<std::string> pci_slot;
+  std::optional<std::string> source;
+  std::optional<std::string> vram_util;
+  std::optional<std::string> memory_activity;
+  std::optional<std::string> hotspot_temp;
+  std::optional<std::string> memory_temp;
+  std::optional<std::string> fan_rpm;
+  std::optional<std::string> power_limit;
+  std::optional<std::string> voltage;
+  std::optional<std::string> throttled;
+  std::optional<std::string> video_activity;
+  std::optional<std::string> encoder_util;
+  std::optional<std::string> decoder_util;
+  std::optional<std::string> gtt_used;
+  std::optional<std::string> gtt_total;
+  std::optional<std::string> ecc_correctable;
+  std::optional<std::string> ecc_uncorrectable;
+  std::optional<std::string> ecc_deferred;
+  std::optional<std::string> pcie_gen;
+  std::optional<std::string> pcie_width;
+  std::optional<std::string> pcie_capacity;
+  std::optional<std::string> pcie_rx;
+  std::optional<std::string> pcie_tx;
+  std::optional<std::string> pcie_total;
+  std::optional<std::string> pcie_status;
+  std::optional<std::string> pstate;
+
   // CPU-specific
   std::optional<std::string> cpu_util;
   std::optional<std::string> core_count;

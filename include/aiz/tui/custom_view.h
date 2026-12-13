@@ -16,13 +16,16 @@ inline constexpr std::size_t kMaxCustomViewBytes = 128 * 1024;
 inline constexpr std::size_t kMaxUserCustomViews = 128;
 inline constexpr std::size_t kMaxCustomViewImportSource = 8192;
 
-enum class ViewWidget { Row, Column, Repeat, Timeline, Bar, Value, Text, ProcessTable };
+enum class ViewWidget { Row, Column, Repeat, Timeline, Bar, Value, Text, ProcessTable, GpuVideoBars };
 enum class ViewRepeat { None, Gpus, CpuCores };
 enum class ViewMetric {
   CpuUsage, CpuHottestCore, CpuCoreUsage, CpuCoreId, CpuName, CpuTemperature,
   RamUsage, RamSummary, GpuUsage, GpuPower, GpuVramUsage, GpuVramUsed, GpuVramTotal,
   GpuIndex, GpuName, GpuTemperature, GpuClock, GpuMemoryActivity, GpuEncoderUsage,
-  GpuDecoderUsage, GpuMemoryClock, GpuPcieRx, GpuPcieTx, DiskRead, DiskWrite, NetworkRx, NetworkTx,
+  GpuDecoderUsage, GpuMemoryClock, GpuPcieRx, GpuPcieTx,
+  GpuHotspot, GpuMemTemp, GpuPowerLimit, GpuVoltage, GpuFanRpm, GpuFanPct, GpuGttUsed,
+  GpuGttTotal, GpuVideo, GpuThrottled, GpuEccCorrected, GpuEccUncorrected, GpuEccDeferred,
+  GpuPcieLink, GpuPcieCapacity, GpuPcieTotal, GpuPcieStatus, DiskRead, DiskWrite, NetworkRx, NetworkTx,
 };
 
 struct ViewNode {

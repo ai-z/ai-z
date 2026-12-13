@@ -68,7 +68,7 @@ option(AI_Z_ENABLE_NVML "Enable NVIDIA NVML backend" ON)
 option(AI_Z_ENABLE_CUDA "Enable CUDA benchmarks/backends" ON)
 option(AI_Z_ENABLE_OPENCL "Enable OpenCL benchmarks/backends" ${AI_Z_ENABLE_OPENCL_DEFAULT})
 option(AI_Z_ENABLE_VULKAN "Enable Vulkan benchmarks/backends" ${AI_Z_ENABLE_VULKAN_DEFAULT})
-option(AI_Z_ENABLE_HIP "Enable HIP benchmarks/backends" OFF)
+option(AI_Z_ENABLE_HIP "Enable runtime-loaded HIP benchmarks when headers are available" ${AI_Z_PLATFORM_LINUX})
 option(AI_Z_ENABLE_LIBTORCH "Enable LibTorch (PyTorch C++ API) benchmark" OFF)
 option(AI_Z_ENABLE_LEVEL_ZERO "Enable Intel Level Zero backend" ON)
 option(AI_Z_ENABLE_SYCL "Enable SYCL/oneAPI backend" OFF)
@@ -121,6 +121,7 @@ set(AI_Z_CORE_SOURCES
   src/aiz/metrics/process_list.cpp
   src/aiz/metrics/npu_info.cpp
   src/aiz/bench/bench_stub.cpp
+  src/aiz/bench/gpu_benchmarks.cpp
   src/aiz/bench/report.cpp
   src/aiz/bench/pcie_bandwidth_cuda_pergpu.cpp
   src/aiz/bench/onnxruntime_bench.cpp
@@ -140,6 +141,9 @@ if (AI_Z_PLATFORM_LINUX)
     src/aiz/platform/linux/metrics/disk_linux.cpp
     src/aiz/platform/linux/metrics/network_linux.cpp
     src/aiz/metrics/amd_rocm_smi.cpp
+    src/aiz/metrics/amd_pcie.cpp
+    src/aiz/metrics/amd_smi.cpp
+    src/aiz/metrics/amd_process.cpp
     src/aiz/metrics/intel_level_zero.cpp
     src/aiz/metrics/linux_gpu_sysfs.cpp
     src/aiz/metrics/npu_intel_linux.cpp
@@ -189,6 +193,59 @@ target_compile_definitions(aiz-core PUBLIC
 
 if (AI_Z_PLATFORM_LINUX)
   target_link_libraries(aiz-core PUBLIC dl)
+  if (AI_Z_ENABLE_HIP)
+    find_path(AI_Z_HIP_INCLUDE_DIR hip/hip_runtime_api.h HINTS ENV ROCM_PATH /opt/rocm PATH_SUFFIXES include)
+    if (EXISTS "${AI_Z_HIP_INCLUDE_DIR}/hip/hiprtc.h")
+      file(STRINGS "${AI_Z_HIP_INCLUDE_DIR}/hip/hip_runtime_api.h" _hip_props REGEX "hipGetDevicePropertiesR0600")
+      if (_hip_props)
+        target_sources(aiz-core PRIVATE src/aiz/bench/gpu_hip.cpp)
+        target_include_directories(aiz-core SYSTEM PRIVATE "${AI_Z_HIP_INCLUDE_DIR}")
+        target_compile_definitions(aiz-core PRIVATE AI_Z_HAS_HIP)
+        message(STATUS "HIP and HIPRTC headers: ${AI_Z_HIP_INCLUDE_DIR} (runtime loaded)")
+      endif()
+    endif()
+  endif()
+  option(AI_Z_ENABLE_AMD_SMI "Use AMD SMI headers when installed" ON)
+  if (AI_Z_ENABLE_AMD_SMI)
+    find_path(AI_Z_AMD_SMI_INCLUDE_DIR amd_smi/amdsmi.h HINTS ENV ROCM_PATH /opt/rocm PATH_SUFFIXES include)
+    if (AI_Z_AMD_SMI_INCLUDE_DIR)
+      # AMD SMI has changed its structs and lookup API between releases.
+      # Probe the headers without linking a vendor library.
+      include(CheckCXXSourceCompiles)
+      include(CMakePushCheckState)
+      cmake_push_check_state(RESET)
+      set(CMAKE_REQUIRED_INCLUDES "${AI_Z_AMD_SMI_INCLUDE_DIR}")
+      check_cxx_source_compiles([=[
+        #include <amd_smi/amdsmi.h>
+        int main() {
+          amdsmi_gpu_metrics_t m{};
+          amdsmi_asic_info_t info{};
+          amdsmi_error_count_t errors{};
+          amdsmi_bdf_t bdf{};
+          amdsmi_processor_handle h{};
+          static_assert(AMDSMI_LIB_VERSION_MAJOR > 0);
+          (void)sizeof(amdsmi_get_processor_handle_from_bdf(bdf, &h));
+          (void)sizeof(amdsmi_get_gpu_metrics_info(h, &m));
+          (void)sizeof(amdsmi_get_gpu_asic_info(h, &info));
+          (void)sizeof(amdsmi_get_gpu_total_ecc_count(h, &errors));
+          (void)sizeof(amdsmi_get_gpu_memory_usage(h, AMDSMI_MEM_TYPE_GTT, nullptr));
+          (void)sizeof(amdsmi_get_gpu_memory_total(h, AMDSMI_MEM_TYPE_VRAM, nullptr));
+          (void)info.market_name;
+          (void)bdf.as_uint;
+          (void)m.current_socket_power;
+          (void)m.voltage_gfx;
+          (void)m.pcie_bandwidth_inst;
+          (void)m.common_header.content_revision;
+        }
+      ]=] AI_Z_AMD_SMI_COMPATIBLE)
+      cmake_pop_check_state()
+      if (AI_Z_AMD_SMI_COMPATIBLE)
+        target_include_directories(aiz-core SYSTEM PRIVATE "${AI_Z_AMD_SMI_INCLUDE_DIR}")
+        target_compile_definitions(aiz-core PRIVATE AI_Z_HAS_AMD_SMI)
+        message(STATUS "AMD SMI headers: ${AI_Z_AMD_SMI_INCLUDE_DIR} (runtime loaded)")
+      endif()
+    endif()
+  endif()
 elseif (AI_Z_PLATFORM_WINDOWS)
   target_link_libraries(aiz-core PUBLIC dxgi pdh setupapi iphlpapi psapi advapi32 shell32 ole32)
 endif()

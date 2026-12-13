@@ -3,6 +3,7 @@
 #include <aiz/metrics/nvidia_nvml.h>
 #if defined(AI_Z_PLATFORM_LINUX)
 #include <aiz/metrics/intel_level_zero.h>
+#include "../metrics/amd_pcie.h"
 #endif
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -190,6 +191,7 @@ void GpuTelemetrySampler::run() {
   const bool coInited = SUCCEEDED(hrCo);
 #elif defined(AI_Z_PLATFORM_LINUX)
   std::vector<IntelLevelZeroPcieRateSampler> intelPcie(linuxGpus_.size());
+  std::vector<AmdPcieSampler> amdPcie(linuxGpus_.size());
 #endif
 
   while (!stop_.load()) {
@@ -220,15 +222,18 @@ void GpuTelemetrySampler::run() {
         const unsigned int linuxIndex = i - nvmlCount_;
         if (linuxIndex >= linuxGpus_.size()) continue;
         const auto& device = linuxGpus_[linuxIndex];
-        if (const auto lt = readLinuxGpuTelemetry(linuxGpus_, linuxIndex)) {
+        const bool amd = device.vendor == GpuVendor::Amd || device.driver == "amdgpu";
+        const auto lt = amd ? std::optional{sampleAmdGpu(device, &amdPcie[linuxIndex])}
+                            : readLinuxGpuTelemetry(linuxGpus_, linuxIndex);
+        if (lt) {
           auto& t = gpu.emplace();
-          t.utilPct = lt->utilPct;
-          t.vramUsedGiB = lt->vramUsedGiB;
-          t.vramTotalGiB = lt->vramTotalGiB;
+          static_cast<GpuSensors&>(t) = *lt;
+          t.memUtilPct = lt->memActivityPct;
           t.watts = lt->watts;
-          t.tempC = lt->tempC;
-          t.pstate = lt->pstate;
           t.source = lt->source;
+          t.name = lt->name;
+          if (lt->pcieRxMBps && lt->pcieTxMBps)
+            publishPcie(t, *lt->pcieRxMBps, *lt->pcieTxMBps, "pcie_bw");
         }
         if (device.vendor == GpuVendor::Intel && !device.pciSlotName.empty()) {
           const auto reading = readIntelLevelZeroPcieForPci(device.pciSlotName);
