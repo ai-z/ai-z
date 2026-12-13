@@ -7,17 +7,6 @@ ai-z \- performance timelines (CPU/GPU/Disk/PCIe) and benchmarks
 .SH DESCRIPTION
 .B ai-z
 is a terminal UI (TUI) application that displays performance timelines and runs quick benchmarks.
-.TP
-.B F5
-or
-.B M
-Minimal
-.TP
-.B F6
-or
-.B P
-Processes
-
 Use function keys (or the listed letter shortcuts) to switch views.
 .SH OPTIONS
 .TP
@@ -32,11 +21,19 @@ Run with synthetic/fake timelines (useful for debugging the timeline renderer).
 .TP
 .BI \-\-view " FILE"
 Preview a custom JSON dashboard without changing the saved selection.
+.TP
+.BR \-\-snapshot
+Write a JSON snapshot. Missing readings are omitted. For GPU entries,
+memory_activity is controller load and vram_util is occupied memory.
+The legacy mem_util field also reports occupied memory.
+.TP
+.BR \-\-bench\-report
+Run the benchmarks and write an HTML report.
 .SH KEYS
 .TP
 .B F1
 or
-.B H
+.B ?
 Help
 .TP
 .B F2
@@ -56,13 +53,9 @@ Config display
 .TP
 .B F5
 or
-.B M
-Minimal
-.TP
-.B F6
-or
 .B P
-Processes
+Processes. Linux AMD GPUs can show per-process VRAM, GTT and engine activity
+when the driver supplies DRM client counters.
 .TP
 .B F10
 or
@@ -77,7 +70,11 @@ Press I in the picker to import a local JSON file or a direct HTTPS link to one.
 .B 5
 Cycle through available custom dashboards without changing the saved selection.
 .SH BENCHMARKS
-Some benchmarks depend on optional GPU backends (e.g. CUDA, Vulkan, OpenCL).
+On Linux, HIP benchmarks measure pinned host to GPU and GPU to host transfers,
+FP16, FP32 and FP64 fused multiply-adds, and INT4 and INT8 dot products.
+The transfer benchmark actively moves data and works without live PCIe counters.
+.PP
+Some benchmarks depend on optional GPU backends (e.g. CUDA, HIP, Vulkan, OpenCL).
 If a backend was not built in, or if the required runtime libraries/drivers are missing on the system,
 the benchmark may appear as unavailable.
 

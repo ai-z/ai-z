@@ -2,11 +2,9 @@
 
 #include <aiz/bench/bench.h>
 #include <aiz/bench/factory.h>
+#include "gpu_benchmarks.h"
+#include "../metrics/gpu_inventory.h"
 #include <aiz/hw/hardware_info.h>
-#include <aiz/metrics/nvidia_nvml.h>
-#if defined(AI_Z_PLATFORM_LINUX)
-#include <aiz/metrics/linux_gpu_sysfs.h>
-#endif
 
 #include <algorithm>
 #include <chrono>
@@ -113,7 +111,8 @@ std::vector<std::string> parseGpuNamesFromHw(const HardwareInfo& hw, unsigned in
   return names;
 }
 
-std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, unsigned int gpuCount) {
+std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, const GpuInventory& inventory) {
+  const auto gpuCount = inventory.size();
   std::vector<BenchRowInternal> rows;
 
   auto addHeader = [&](const std::string& title) {
@@ -128,18 +127,11 @@ std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, unsigned in
   const std::vector<std::string> gpuNames = parseGpuNamesFromHw(hw, gpuCount);
 
   for (unsigned int gi = 0; gi < gpuCount; ++gi) {
-    const std::string gpuName = (gi < gpuNames.size()) ? gpuNames[gi] : std::string("unknown");
+    std::string gpuName = (gi < gpuNames.size()) ? gpuNames[gi] : std::string("unknown");
+    const auto* device = inventory.device(gi);
+    if (device && !device->name.empty()) gpuName = device->name;
     addHeader("GPU" + std::to_string(gi) + " - " + gpuName);
-    addBench(makeGpuCudaPcieBandwidthBenchmark(gi));
-    addBench(makeGpuVulkanPcieBandwidthBenchmark(gi));
-    addBench(makeGpuOpenclPcieBandwidthBenchmark(gi));
-    addBench(makeGpuFp32BenchmarkVulkan(gi));
-    addBench(makeGpuFp32BenchmarkOpencl(gi));
-    addBench(makeGpuFp16Benchmark(gi));
-    addBench(makeGpuFp32Benchmark(gi));
-    addBench(makeGpuFp64Benchmark(gi));
-    addBench(makeGpuInt4Benchmark(gi));
-    addBench(makeGpuInt8Benchmark(gi));
+    for (auto& test : makeGpuBenchmarks(gi, device)) addBench(std::move(test));
   }
 
   if (gpuCount == 0) {
@@ -151,17 +143,6 @@ std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, unsigned in
   addBench(makeOrtCpuMemoryBandwidthBenchmark());
 
   return rows;
-}
-
-std::optional<unsigned int> detectGpuCount() {
-  if (const auto n = nvmlGpuCount()) {
-    if (*n > 0) return *n;
-  }
-#if defined(AI_Z_PLATFORM_LINUX)
-  const unsigned int nSys = linuxGpuCount();
-  if (nSys > 0) return nSys;
-#endif
-  return 0u;
 }
 
 std::optional<std::string> writeHtmlReport(const std::vector<BenchRowInternal>& rows,
@@ -231,9 +212,7 @@ std::optional<std::string> writeHtmlReport(const std::vector<BenchRowInternal>& 
 
 std::optional<BenchReport> runBenchmarksAndGenerateHtmlReport() {
   const HardwareInfo hw = HardwareInfo::probe();
-  const unsigned int gpuCount = detectGpuCount().value_or(0u);
-
-  std::vector<BenchRowInternal> rows = buildBenchRows(hw, gpuCount);
+  std::vector<BenchRowInternal> rows = buildBenchRows(hw, detectGpus());
 
   for (auto& row : rows) {
     if (row.isHeader) continue;

@@ -4,6 +4,8 @@
 
 namespace aiz {
 
+std::string pcieLinkText(const GpuTelemetrySnapshot& gpu);
+
 void drawText(Frame& frame, int x, int y, const std::wstring& text, Style style);
 std::size_t textWidth(std::wstring_view text);
 std::wstring clipToWidth(std::wstring_view text, std::size_t width);

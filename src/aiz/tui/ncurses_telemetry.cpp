@@ -3,9 +3,6 @@
 #include <aiz/metrics/nvidia_nvml.h>
 #include <aiz/metrics/amd_adlx.h>
 #include <aiz/metrics/intel_igcl.h>
-#if defined(AI_Z_PLATFORM_LINUX)
-#include <aiz/metrics/linux_gpu_sysfs.h>
-#endif
 #if defined(_WIN32)
 #include <aiz/metrics/windows_d3dkmt.h>
 #define WIN32_LEAN_AND_MEAN
@@ -833,20 +830,8 @@ std::optional<GpuTelemetry> readGpuTelemetryPreferNvml(unsigned int index) {
 
   if (any) return t;
 
-#if defined(AI_Z_PLATFORM_LINUX)
-  // AMD/Intel via Linux sysfs (best-effort).
-  if (const auto lt = readLinuxGpuTelemetry(index)) {
-    t.utilPct = lt->utilPct;
-    t.vramUsedGiB = lt->vramUsedGiB;
-    t.vramTotalGiB = lt->vramTotalGiB;
-    t.watts = lt->watts;
-    t.tempC = lt->tempC;
-    t.pstate = lt->pstate;
-    t.source = lt->source;
-    return t;
-  }
-#endif
-
+  // On Linux the caller samples DRM devices separately. A failed NVML
+  // index must never fall back to a different GPU at the same DRM index.
 #if defined(_WIN32)
   std::optional<DxgiMemInfo> memInfo = readDxgiMemInfo(index);
   const bool isAmd = memInfo && (memInfo->vendorId == 0x1002 || memInfo->vendorId == 0x1022);

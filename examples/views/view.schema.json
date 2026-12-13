@@ -15,14 +15,15 @@
     "percentMetric": {
       "enum": [
         "cpu.usage", "cpu.hottestCore", "cpu.core.usage", "ram.usage", "gpu.usage", "gpu.vram.usage",
-        "gpu.memory.activity", "gpu.encoder.usage", "gpu.decoder.usage"
+        "gpu.memory.activity", "gpu.encoder.usage", "gpu.decoder.usage", "gpu.fan.usage", "gpu.video.activity"
       ]
     },
     "timelineMetric": {
       "enum": [
         "cpu.usage", "cpu.hottestCore", "ram.usage", "gpu.usage", "gpu.power",
         "gpu.memory.activity", "gpu.encoder.usage", "gpu.decoder.usage",
-        "gpu.memory.clock", "gpu.pcie.rx", "gpu.pcie.tx",
+        "gpu.temperature.hotspot", "gpu.temperature.memory", "gpu.voltage", "gpu.fan.rpm", "gpu.fan.usage", "gpu.gtt.used", "gpu.video.activity",
+        "gpu.memory.clock", "gpu.pcie.rx", "gpu.pcie.tx", "gpu.pcie.total",
         "disk.read", "disk.write", "network.rx", "network.tx"
       ]
     },
@@ -33,6 +34,8 @@
         {
           "enum": [
             "cpu.name", "cpu.temperature", "cpu.core.id", "ram.summary", "gpu.index",
+            "gpu.power.limit", "gpu.gtt.total", "gpu.throttled", "gpu.ecc.correctable", "gpu.ecc.uncorrectable", "gpu.ecc.deferred",
+            "gpu.pcie.link", "gpu.pcie.capacity", "gpu.pcie.status",
             "gpu.name", "gpu.temperature", "gpu.clock", "gpu.vram.used", "gpu.vram.total"
           ]
         }
@@ -51,6 +54,7 @@
         { "$ref": "#/$defs/repeat" },
         { "$ref": "#/$defs/timeline" },
         { "$ref": "#/$defs/bar" },
+        { "$ref": "#/$defs/gpuVideoBars" },
         { "$ref": "#/$defs/value" },
         { "$ref": "#/$defs/text" },
         { "$ref": "#/$defs/processTable" }
@@ -110,6 +114,15 @@
         "label": { "$ref": "#/$defs/label" },
         "metric": { "$ref": "#/$defs/percentMetric" },
         "style": { "enum": ["solid", "segmented"], "default": "solid" }
+      }
+    },
+    "gpuVideoBars": {
+      "type": "object",
+      "description": "Show a single Video (VCN) bar for combined-only readings, otherwise show Encoder and Decoder.",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "gpuVideoBars" }
       }
     },
     "value": {

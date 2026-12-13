@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aiz/metrics/gpu_sensors.h>
 #include <optional>
 #include <string>
 #include <vector>
@@ -20,16 +21,13 @@ struct LinuxGpuDevice {
   std::string pciSlotName;         // e.g. "0000:03:00.0" (from PCI_SLOT_NAME)
   GpuVendor vendor = GpuVendor::Unknown;
   std::string driver;             // e.g. "amdgpu", "i915", "xe", "nvidia"
+  std::string name;
 };
 
-struct LinuxGpuTelemetry {
-  std::optional<double> utilPct;        // 0..100
-  std::optional<double> vramUsedGiB;
-  std::optional<double> vramTotalGiB;
+struct LinuxGpuTelemetry : GpuSensors {
   std::optional<double> watts;
-  std::optional<double> tempC;
-  std::string pstate;
-  std::string source;                  // e.g. "amdgpu-sysfs", "i915-sysfs"
+  std::string name;
+  std::string source;
 };
 
 // Returns a best-effort enumeration of GPUs on Linux via /sys/class/drm.

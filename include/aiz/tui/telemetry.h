@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aiz/metrics/cpu_usage.h>
+#include <aiz/metrics/gpu_sensors.h>
 
 #include <optional>
 #include <string>
@@ -8,41 +9,13 @@
 
 namespace aiz {
 
-struct GpuTelemetrySnapshot {
-  // Percent (0..100).
-  std::optional<double> utilPct;
+struct GpuTelemetrySnapshot : GpuSensors {
   std::optional<double> memUtilPct;
-  std::optional<double> memActivityPct;
-
-  // Absolute memory.
-  std::optional<double> vramUsedGiB;
-  std::optional<double> vramTotalGiB;
-
-  // Board sensors.
   std::optional<double> watts;
-  std::optional<double> tempC;
 
-  // Clocks (MHz) when available.
-  std::optional<unsigned int> gpuClockMHz;
-  std::optional<unsigned int> memClockMHz;
-
-  // Encoder/decoder utilization (0..100).
-  std::optional<double> encoderUtilPct;
-  std::optional<double> decoderUtilPct;
-
-  // Best-effort textual state.
-  std::string pstate;
-
-  // PCIe link info (if known).
-  std::optional<int> pcieLinkWidth;
-  std::optional<int> pcieLinkGen;
-
-  std::optional<double> pcieRxMBps;
-  std::optional<double> pcieTxMBps;
-  bool pciePermissionDenied = false;
-
-  // Short reason when PCIe link fields are unavailable (e.g. "ADLX missing").
-  std::string pcieLinkNote;
+  bool hasCombinedVideoOnly() const {
+    return videoActivityPct.has_value() && !encoderUtilPct && !decoderUtilPct;
+  }
 };
 
 struct TelemetrySnapshot {

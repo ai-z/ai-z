@@ -1,113 +1,71 @@
 // SPDX-License-Identifier: MIT
-// GPU sampler - unified single-shot GPU telemetry for Python bindings
-
 #include <aiz/metrics/gpu_sampler.h>
-#include <aiz/metrics/nvidia_nvml.h>
-#include <aiz/metrics/linux_gpu_sysfs.h>
-#include <aiz/metrics/amd_rocm_smi.h>
 
-#include <algorithm>
+#include "gpu_inventory.h"
 
 namespace aiz {
+namespace {
 
-unsigned int gpuCount() {
-    // Try NVML first
-    auto nvmlCount = nvmlGpuCount();
-    if (nvmlCount && *nvmlCount > 0) {
-        return *nvmlCount;
+GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
+  GpuTelemetry t;
+  t.index = index;
+  if (const auto* dev = inventory.device(index)) {
+    t.vendor = dev->vendor;
+    t.name = dev->name.empty() ? dev->driver + " (" + dev->drmCard + ")" : dev->name;
+    t.pciSlotName = dev->pciSlotName;
+    t.source = "sysfs";
+    if (const auto reading = readLinuxGpuTelemetry(inventory.drm, index - inventory.nvmlCount)) {
+      static_cast<GpuSensors&>(t) = *reading;
+      t.powerWatts = reading->watts;
+      t.source = reading->source;
+      if (!reading->name.empty()) t.name = reading->name;
     }
+    return t;
+  }
 
-    // Fall back to Linux sysfs enumeration
-    return linuxGpuCount();
+  t.vendor = GpuVendor::Nvidia;
+  t.source = "nvml";
+  t.name = readNvmlGpuNameForGpu(index).value_or("NVIDIA GPU");
+  if (auto nvml = readNvmlTelemetryForGpu(index)) {
+    t.utilPct = nvml->gpuUtilPct;
+    t.memActivityPct = nvml->memUtilPct;
+    t.vramUsedGiB = nvml->memUsedGiB;
+    t.vramTotalGiB = nvml->memTotalGiB;
+    t.powerWatts = nvml->powerWatts;
+    t.tempC = nvml->tempC;
+    t.pstate = nvml->pstate;
+    if (nvml->gpuClockMHz) t.gpuClockMHz = nvml->gpuClockMHz;
+    if (nvml->memClockMHz) t.memClockMHz = nvml->memClockMHz;
+    if (nvml->encoderUtilPct >= 0) t.encoderUtilPct = nvml->encoderUtilPct;
+    if (nvml->decoderUtilPct >= 0) t.decoderUtilPct = nvml->decoderUtilPct;
+  }
+  if (auto link = readNvmlPcieLinkForGpu(index)) {
+    t.pcieLinkGen = link->generation;
+    t.pcieLinkWidth = link->width;
+  }
+  if (auto rates = readNvmlPcieThroughputForGpu(index)) {
+    t.pcieRxMBps = rates->rxMBps;
+    t.pcieTxMBps = rates->txMBps;
+  }
+  return t;
 }
 
+}  // namespace
+
+unsigned int gpuCount() { return detectGpus().size(); }
+
 std::optional<GpuTelemetry> sampleGpuTelemetry(unsigned int index) {
-    // Try NVML first (for NVIDIA GPUs)
-    auto nvmlCount = nvmlGpuCount();
-    if (nvmlCount && index < *nvmlCount) {
-        auto nvml = readNvmlTelemetryForGpu(index);
-        if (nvml) {
-            GpuTelemetry t;
-            t.index = index;
-            t.vendor = GpuVendor::Nvidia;
-            t.source = "nvml";
-
-            // Get GPU name
-            auto name = readNvmlGpuNameForGpu(index);
-            t.name = name.value_or("NVIDIA GPU");
-
-            t.utilPct = nvml->gpuUtilPct;
-            t.vramUsedGiB = nvml->memUsedGiB;
-            t.vramTotalGiB = nvml->memTotalGiB;
-            t.powerWatts = nvml->powerWatts;
-            t.tempC = nvml->tempC;
-            t.pstate = nvml->pstate;
-
-            if (nvml->gpuClockMHz > 0) t.gpuClockMHz = nvml->gpuClockMHz;
-            if (nvml->memClockMHz > 0) t.memClockMHz = nvml->memClockMHz;
-
-            return t;
-        }
-    }
-
-    // Try Linux sysfs enumeration
-    auto gpus = enumerateLinuxGpus();
-    if (index >= gpus.size()) {
-        return std::nullopt;
-    }
-
-    const auto& dev = gpus[index];
-    GpuTelemetry t;
-    t.index = index;
-    t.vendor = dev.vendor;
-    t.name = dev.driver + " (" + dev.drmCard + ")";
-
-    // Try ROCm SMI for AMD GPUs
-    if (dev.vendor == GpuVendor::Amd && !dev.pciSlotName.empty()) {
-        auto rocm = readRocmSmiTelemetryForPciBusId(dev.pciSlotName);
-        if (rocm) {
-            t.source = "rocm-smi";
-            t.utilPct = rocm->utilPct;
-            t.vramUsedGiB = rocm->vramUsedGiB;
-            t.vramTotalGiB = rocm->vramTotalGiB;
-            t.powerWatts = rocm->watts;
-            t.tempC = rocm->tempC;
-            t.pstate = rocm->pstate;
-            return t;
-        }
-    }
-
-    // Fall back to sysfs
-    auto sysfs = readLinuxGpuTelemetry(index);
-    if (sysfs) {
-        t.source = sysfs->source;
-        t.utilPct = sysfs->utilPct;
-        t.vramUsedGiB = sysfs->vramUsedGiB;
-        t.vramTotalGiB = sysfs->vramTotalGiB;
-        t.powerWatts = sysfs->watts;
-        t.tempC = sysfs->tempC;
-        t.pstate = sysfs->pstate;
-        return t;
-    }
-
-    // Return partial info even if telemetry unavailable
-    t.source = "sysfs";
-    return t;
+  const auto inventory = detectGpus();
+  if (index >= inventory.size()) return std::nullopt;
+  return sample(inventory, index);
 }
 
 std::vector<GpuTelemetry> sampleAllGpuTelemetry() {
-    std::vector<GpuTelemetry> result;
-    unsigned int count = gpuCount();
-    result.reserve(count);
-
-    for (unsigned int i = 0; i < count; ++i) {
-        auto t = sampleGpuTelemetry(i);
-        if (t) {
-            result.push_back(std::move(*t));
-        }
-    }
-
-    return result;
+  const auto inventory = detectGpus();
+  std::vector<GpuTelemetry> result;
+  result.reserve(inventory.size());
+  for (unsigned int i = 0; i < inventory.size(); ++i) result.push_back(sample(inventory, i));
+  return result;
 }
 
 }  // namespace aiz

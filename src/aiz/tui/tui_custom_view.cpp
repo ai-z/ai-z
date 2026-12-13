@@ -104,8 +104,29 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
     case ViewMetric::GpuEncoderUsage: return gpu ? number(gpu->encoderUtilPct, "%") : Reading{};
     case ViewMetric::GpuDecoderUsage: return gpu ? number(gpu->decoderUtilPct, "%") : Reading{};
     case ViewMetric::GpuMemoryClock: return gpu ? number(gpu->memClockMHz, "MHz") : Reading{};
+    case ViewMetric::GpuHotspot: return gpu ? number(gpu->hotspotC, degreesC) : Reading{};
+    case ViewMetric::GpuMemTemp: return gpu ? number(gpu->memoryTempC, degreesC) : Reading{};
+    case ViewMetric::GpuPowerLimit: return gpu ? number(gpu->powerLimitWatts, "W") : Reading{};
+    case ViewMetric::GpuVoltage: return gpu ? number(gpu->voltageMv, "mV") : Reading{};
+    case ViewMetric::GpuFanRpm: return gpu ? number(gpu->fanRpm, "RPM") : Reading{};
+    case ViewMetric::GpuFanPct: return gpu ? number(gpu->fanPct, "%") : Reading{};
+    case ViewMetric::GpuGttUsed: return gpu ? number(gpu->gttUsedGiB, "GiB") : Reading{};
+    case ViewMetric::GpuGttTotal: return gpu ? number(gpu->gttTotalGiB, "GiB") : Reading{};
+    case ViewMetric::GpuVideo: return gpu ? number(gpu->videoActivityPct, "%") : Reading{};
+    case ViewMetric::GpuThrottled:
+      return gpu && gpu->throttled ? text(*gpu->throttled ? "Yes" : "No") : Reading{};
+    case ViewMetric::GpuEccCorrected:
+      return gpu && gpu->eccCorrectable ? text(std::to_string(*gpu->eccCorrectable)) : Reading{};
+    case ViewMetric::GpuEccUncorrected:
+      return gpu && gpu->eccUncorrectable ? text(std::to_string(*gpu->eccUncorrectable)) : Reading{};
+    case ViewMetric::GpuEccDeferred:
+      return gpu && gpu->eccDeferred ? text(std::to_string(*gpu->eccDeferred)) : Reading{};
     case ViewMetric::GpuPcieRx: return gpu ? number(gpu->pcieRxMBps, "MB/s") : Reading{};
     case ViewMetric::GpuPcieTx: return gpu ? number(gpu->pcieTxMBps, "MB/s") : Reading{};
+    case ViewMetric::GpuPcieLink: return gpu ? text(pcieLinkText(*gpu)) : Reading{};
+    case ViewMetric::GpuPcieCapacity: return gpu ? number(gpu->pcieCapacityGBps(), "GB/s") : Reading{};
+    case ViewMetric::GpuPcieTotal: return gpu ? number(gpu->pcieTotalGBps(), "GB/s") : Reading{};
+    case ViewMetric::GpuPcieStatus: return gpu ? text(gpu->pcieStatus()) : Reading{};
     case ViewMetric::DiskRead: return sample(latest.diskRead);
     case ViewMetric::DiskWrite: return sample(latest.diskWrite);
     case ViewMetric::NetworkRx: return sample(latest.netRx);
@@ -128,8 +149,16 @@ const Timeline* timelineFor(const TuiState& state, ViewMetric metric, Binding bi
     case ViewMetric::GpuEncoderUsage: return gpu ? &gpu->encoderUsage : nullptr;
     case ViewMetric::GpuDecoderUsage: return gpu ? &gpu->decoderUsage : nullptr;
     case ViewMetric::GpuMemoryClock: return gpu ? &gpu->memoryClock : nullptr;
+    case ViewMetric::GpuHotspot: return gpu ? &gpu->hotspotC : nullptr;
+    case ViewMetric::GpuMemTemp: return gpu ? &gpu->memoryTempC : nullptr;
+    case ViewMetric::GpuVoltage: return gpu ? &gpu->voltageMv : nullptr;
+    case ViewMetric::GpuFanRpm: return gpu ? &gpu->fanRpm : nullptr;
+    case ViewMetric::GpuFanPct: return gpu ? &gpu->fanPct : nullptr;
+    case ViewMetric::GpuGttUsed: return gpu ? &gpu->gttUsedGiB : nullptr;
+    case ViewMetric::GpuVideo: return gpu ? &gpu->videoActivityPct : nullptr;
     case ViewMetric::GpuPcieRx: return gpu ? &gpu->pcieRx : nullptr;
     case ViewMetric::GpuPcieTx: return gpu ? &gpu->pcieTx : nullptr;
+    case ViewMetric::GpuPcieTotal: return gpu ? &gpu->pcieTotal : nullptr;
     case ViewMetric::DiskRead: return &history.diskRead;
     case ViewMetric::DiskWrite: return &history.diskWrite;
     case ViewMetric::NetworkRx: return &history.networkRx;
@@ -242,10 +271,23 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   }
 }
 
-// Coordinates are in the unscrolled dashboard. Measure repeated items once, then paint only visible rows.
+// Coordinates are in the unscrolled dashboard. Only paint visible rows.
 int layout(const ViewNode& node, const TuiState& state, const Config& cfg, const CustomCanvas* canvas,
            Binding binding, int x, int y, int w) {
   constexpr int gap = 2;
+  if (node.type == ViewWidget::GpuVideoBars) {
+    // Keep explicitly requested encoder/decoder metrics independent. Only
+    // this widget changes which bars it draws for the current adapter.
+    static const ViewNode video{.type = ViewWidget::Bar, .label = "Video (VCN)", .metric = ViewMetric::GpuVideo};
+    static const ViewNode encoder{.type = ViewWidget::Bar, .label = "Encoder", .metric = ViewMetric::GpuEncoderUsage};
+    static const ViewNode decoder{.type = ViewWidget::Bar, .label = "Decoder", .metric = ViewMetric::GpuDecoderUsage};
+    if (binding.gpu < state.customGpuCount && binding.gpu < state.latest.gpus.size() &&
+        state.latest.gpus[binding.gpu].hasCombinedVideoOnly()) {
+      return layout(video, state, cfg, canvas, binding, x, y, w);
+    }
+    const int first = layout(encoder, state, cfg, canvas, binding, x, y, w);
+    return first + layout(decoder, state, cfg, canvas, binding, x, y + first, w);
+  }
   if (node.type == ViewWidget::Row || node.type == ViewWidget::Column) {
     const int heading = node.label.empty() ? 0 : 1;
     if (canvas && heading) canvas->heading(x, y, w, wideText(node.label));
@@ -275,7 +317,14 @@ int layout(const ViewNode& node, const TuiState& state, const Config& cfg, const
     }
     const int columns = std::min({count, node.maxColumns, std::max(1, (w + gap) / (node.minItemWidth + gap))});
     const int cellWidth = (w - (columns - 1) * gap) / columns;
-    const int height = layout(node.children.front(), state, cfg, nullptr, binding, x, y, cellWidth);
+    // GPU cards can have different video counters. Reserve the tallest
+    // card's height so a shorter first card never clips the next row.
+    int height = 0;
+    for (int i = 0; i < (gpu ? count : 1); ++i) {
+      auto item = binding;
+      if (gpu) item.gpu = static_cast<std::size_t>(i);
+      height = std::max(height, layout(node.children.front(), state, cfg, nullptr, item, x, y, cellWidth));
+    }
     const int padding = height > 1 ? 1 : 0;
     const int stride = height + padding;
     const int rows = (count + columns - 1) / columns;

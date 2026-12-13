@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aiz/metrics/ram_usage.h>
+#include <aiz/metrics/gpu_sensors.h>
 
 #include <cstdint>
 #include <optional>
@@ -22,25 +23,10 @@ struct WindowsGpuProcessInfo {
 std::vector<WindowsGpuProcessInfo> readWindowsGpuProcessList();
 #endif
 
-struct GpuTelemetry {
-  std::optional<double> utilPct;
+struct GpuTelemetry : GpuSensors {
   std::optional<double> memUtilPct;
-  std::optional<double> vramUsedGiB;
-  std::optional<double> vramTotalGiB;
   std::optional<double> watts;
-  std::optional<double> tempC;
-  std::string pstate;
-  std::optional<unsigned int> gpuClockMHz;
-  std::optional<unsigned int> memClockMHz;
-  std::optional<double> encoderUtilPct;
-  std::optional<double> decoderUtilPct;
-  std::optional<double> pcieRxMBps;
-  std::optional<double> pcieTxMBps;
-  bool pciePermissionDenied = false;
-  std::optional<unsigned int> pcieLinkWidth;
-  std::optional<unsigned int> pcieLinkGen;
-  // Short reason when PCIe link fields are unavailable (e.g. "ADLX missing").
-  std::string pcieLinkNote;
+  std::string name;
   std::string source;
 };
 

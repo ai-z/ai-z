@@ -1,0 +1,79 @@
+# AMD GPUs on Linux
+
+Run `ai-z --snapshot` to see which sensors your installed driver exposes. For interactive monitoring, see the [GPU Fleet guide](custom-views/index.md#gpu-board-sensors).
+
+## How AI-Z gets a reading
+
+AI-Z enumerates Linux DRM cards and matches AMD devices by PCI address. On mixed systems, NVML devices come first, followed by the remaining DRM devices in card order. Use the PCI address to identify a board across runs.
+
+The collector tries [AMD SMI](https://rocm.docs.amd.com/projects/amdsmi/en/latest/reference/amdsmi-cpp-api/functions.html) first. Legacy ROCm SMI can supply missing utilization, VRAM, power and temperature. Linux `amdgpu` sysfs, hwmon and recognized firmware tables fill remaining fields. The source string identifies the primary collector. A sample can combine several sources. A reported zero is valid.
+
+### Build options
+
+Both options default to enabled for a fresh Linux build. CMake looks in the standard include paths, under `ROCM_PATH`, and in `/opt/rocm/include`. For an existing build directory, reconfigure after installing development headers.
+
+```sh
+cmake -S . -B build -DAI_Z_ENABLE_AMD_SMI=ON -DAI_Z_ENABLE_HIP=ON
+cmake --build build --parallel 4 --config Release
+```
+
+- `AI_Z_ENABLE_AMD_SMI` checks for a compatible `amd_smi/amdsmi.h`. At runtime, AI-Z loads the matching major version of `libamd_smi.so`.
+- `AI_Z_ENABLE_HIP` checks for HIP runtime headers with the R0600 device properties interface and `hip/hiprtc.h`. Native benchmarks use `libamdhip64.so` and the compute tests also use `libhiprtc.so`.
+
+Look for the AMD SMI and HIP header paths in CMake's output. Both libraries are loaded at runtime. A build without the headers retains Linux monitoring, process accounting and the optional legacy ROCm SMI fallback. The binaries do not require ROCm to start.
+
+## Processes
+
+Press **F5** or **P**. The table lists accessible processes belonging to the current user. Widen the terminal to see GTT, the system memory mapped for GPU use. A PID using two adapters can have a row for each. AI-Z reads [DRM client statistics](https://docs.kernel.org/gpu/drm-usage-stats.html) from `/proc/<pid>/fdinfo`, counts duplicated descriptors once per client and prefers resident VRAM and GTT over allocated bytes. Shared allocations can be counted for multiple clients, so process totals may differ from device totals.
+
+GPU activity needs two valid samples. AI-Z measures changes in graphics and compute engine time, accounts for reported engine capacity and shows the busier engine because the two can overlap. Missing counters and resets leave the reading unavailable.
+
+## JSON export
+
+`--snapshot` outputs formatted strings and omits unavailable readings. The GPU entry includes `device_name`, `pci_slot` and `source` when available.
+
+| Fields | Meaning |
+| --- | --- |
+| `gpu_util`, `memory_activity` | GPU and memory controller activity in percent |
+| `vram_used`, `vram_total`, `vram_util` | VRAM in GiB and the percentage occupied. `mem_util` preserves the existing occupancy field |
+| `gpu_clock`, `mem_clock`, `pstate` | Graphics and memory clocks in MHz and the reported performance state or policy |
+| `temp`, `hotspot_temp`, `memory_temp` | GPU, junction and VRAM temperatures in °C |
+| `power_draw`, `power_limit`, `voltage` | Power and current cap in watts, graphics voltage in mV |
+| `fan_rpm`, `fan_speed` | Tachometer RPM and PWM duty percentage |
+| `throttled` | Whether the firmware throttle mask is nonzero. The flag alone cannot diagnose overheating |
+| `video_activity`, `encoder_util`, `decoder_util` | Combined video activity and any independently reported engine percentages |
+| `gtt_used`, `gtt_total` | Graphics Translation Table memory in GiB |
+| `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | Counts from AMD SMI or, when available, the memory controller's RAS counters |
+| `pcie_gen`, `pcie_width`, `pcie_capacity` | Current link and theoretical GB/s per direction |
+| `pcie_rx`, `pcie_tx`, `pcie_total`, `pcie_status` | Available traffic readings and their limitations, described in the [PCIe guide](custom-views/index.md#pcie-readings) |
+
+## Python readings
+
+`aiz.sample_gpu(index)` and `aiz.sample_all_gpus()` return numeric readings with `None` for unavailable sensors. Zero and `False` are valid readings. Match devices by `pci_slot_name` when comparing with `aiz.enumerate_gpus()`, which uses DRM card order. The unified sampler lists NVML devices first.
+
+| Other sensor attributes | Units or interpretation |
+| --- | --- |
+| `gpu_clock_mhz`, `mem_clock_mhz` | Clocks in MHz |
+| `memory_activity_pct` | Memory controller activity in percent, independent of allocated VRAM |
+| `hotspot_c`, `memory_temp_c` | Junction and VRAM temperatures in °C |
+| `power_limit_watts`, `voltage_mv` | Current power cap and graphics voltage |
+| `fan_rpm`, `fan_pct` | Fan speed and PWM duty |
+| `throttled` | Boolean indicating a nonzero throttle mask |
+| `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | Combined multimedia activity and independent engine percentages when reported |
+| `gtt_used_gib`, `gtt_total_gib` | GPU-mapped system memory in GiB |
+| `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | Device or memory controller error counts |
+| `pcie_link_gen`, `pcie_link_width`, `pcie_capacity_gbps` | Negotiated link and theoretical decimal GB/s each way |
+| `pcie_rx_mbps`, `pcie_tx_mbps` | Rates in AI-Z's MB/s units of 1,048,576 bytes per second |
+| `pcie_total_gbps`, `pcie_estimated`, `pcie_status` | Combined decimal GB/s, estimate flag and counter availability |
+
+A one-shot sample can take about a second per GPU on Linux drivers that measure packet counts during a `pcie_bw` read.
+
+## HIP benchmarks
+
+Press **F3** and select a HIP row, or run `ai-z --bench-report` to run all configured benchmarks. The HIP tests select the GPU by PCI address. The device must be visible to HIP. Individual instruction sets and driver support can vary by card.
+
+The PCIe test actively copies pinned memory in each direction and verifies the returned bytes. RX is host to GPU and TX is GPU to host. This works even on a Radeon AI PRO R9700 that exposes no live PCIe traffic counters. Running it creates traffic and can compete with other workloads.
+
+The FP16, FP32 and FP64 tests measure fused multiply-add throughput. INT4 and INT8 use packed signed dot products. They count multiply and add separately. These microbenchmarks exclude compilation and warmup and check the computed results. They measure the generated kernels, so throughput can differ from peak matrix hardware ratings or model inference speeds.
+
+To include all six HIP checks on the first AMD GPU in a test build, run `AI_Z_TEST_HIP=1 ctest --test-dir build -C Release --output-on-failure`. Normal tests run with simulated sensor data and require no GPU.

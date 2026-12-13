@@ -17,14 +17,74 @@
         { "type": "timeline", "label": "Load history", "metric": "gpu.usage", "style": "braille", "height": 3 },
         { "type": "bar", "label": "VRAM", "metric": "gpu.vram.usage" },
         { "type": "bar", "label": "Memory activity", "metric": "gpu.memory.activity" },
-        { "type": "bar", "label": "Encoder", "metric": "gpu.encoder.usage" },
-        { "type": "bar", "label": "Decoder", "metric": "gpu.decoder.usage" },
+        { "type": "gpuVideoBars" },
         { "type": "timeline", "label": "Power", "metric": "gpu.power", "style": "braille", "height": 3 },
         { "type": "value", "label": "Temperature", "metric": "gpu.temperature" },
-        { "type": "value", "label": "Clock", "metric": "gpu.clock" },
-        { "type": "value", "label": "Memory clock", "metric": "gpu.memory.clock" },
-        { "type": "value", "label": "PCIe RX", "metric": "gpu.pcie.rx" },
-        { "type": "value", "label": "PCIe TX", "metric": "gpu.pcie.tx" }
+        {
+          "type": "row", "stackBelow": 60,
+          "children": [
+            { "type": "value", "label": "Clock", "metric": "gpu.clock" },
+            { "type": "value", "label": "Memory clock", "metric": "gpu.memory.clock" }
+          ]
+        },
+        {
+          "type": "row", "stackBelow": 60,
+          "children": [
+            { "type": "value", "label": "PCIe link", "metric": "gpu.pcie.link" },
+            { "type": "value", "label": "Capacity each way", "metric": "gpu.pcie.capacity" }
+          ]
+        },
+        { "type": "value", "label": "PCIe status", "metric": "gpu.pcie.status" },
+        {
+          "type": "row", "stackBelow": 76,
+          "children": [
+            { "type": "value", "label": "PCIe RX", "metric": "gpu.pcie.rx" },
+            { "type": "value", "label": "PCIe TX", "metric": "gpu.pcie.tx" },
+            { "type": "value", "label": "PCIe total", "metric": "gpu.pcie.total" }
+          ]
+        },
+        {
+          "type": "column", "title": "Board sensors",
+          "children": [
+            {
+              "type": "row", "stackBelow": 60,
+              "children": [
+                { "type": "value", "label": "Hotspot", "metric": "gpu.temperature.hotspot" },
+                { "type": "value", "label": "VRAM temp", "metric": "gpu.temperature.memory" }
+              ]
+            },
+            {
+              "type": "row", "stackBelow": 60,
+              "children": [
+                { "type": "value", "label": "Power limit", "metric": "gpu.power.limit" },
+                { "type": "value", "label": "Core voltage", "metric": "gpu.voltage" }
+              ]
+            },
+            {
+              "type": "row", "stackBelow": 60,
+              "children": [
+                { "type": "value", "label": "Fan", "metric": "gpu.fan.rpm" },
+                { "type": "value", "label": "Fan duty", "metric": "gpu.fan.usage" }
+              ]
+            },
+            {
+              "type": "row", "stackBelow": 60,
+              "children": [
+                { "type": "value", "label": "GTT used", "metric": "gpu.gtt.used" },
+                { "type": "value", "label": "GTT total", "metric": "gpu.gtt.total" }
+              ]
+            },
+            { "type": "value", "label": "Throttle flag", "metric": "gpu.throttled" },
+            {
+              "type": "row", "stackBelow": 90,
+              "children": [
+                { "type": "value", "label": "ECC correctable", "metric": "gpu.ecc.correctable" },
+                { "type": "value", "label": "ECC uncorrectable", "metric": "gpu.ecc.uncorrectable" },
+                { "type": "value", "label": "ECC deferred", "metric": "gpu.ecc.deferred" }
+              ]
+            }
+          ]
+        }
       ]
     }
   }

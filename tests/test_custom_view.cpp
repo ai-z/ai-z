@@ -238,6 +238,7 @@ TEST_CASE("Custom GPU metrics show per-adapter readings and PCIe history") {
   first.pcieTxMBps = 73.5;
   auto& second = state.latest.gpus[1];
   second.memUtilPct = 72.0;  // A backend with only VRAM occupancy.
+  second.videoActivityPct = 24;  // Explicit split metrics must still be unavailable.
   second.pcieTxMBps = 21.0;
   state.customHistory.gpus.resize(2);
   state.customHistory.gpus[0].pcieRx.push(154.5);
@@ -250,9 +251,228 @@ TEST_CASE("Custom GPU metrics show per-adapter readings and PCIe history") {
   REQUIRE(shows(frame, L"Memory activity: N/A"));
   REQUIRE(shows(frame, L"Encoder: 26.0%"));
   REQUIRE(shows(frame, L"Decoder: 0.0%"));
+  REQUIRE(shows(frame, L"Encoder: N/A"));
+  REQUIRE(shows(frame, L"Decoder: N/A"));
   REQUIRE(shows(frame, L"Memory clock: 8751.0 MHz"));
   REQUIRE(shows(frame, L"PCIe RX: 0.0 MB/s / 154.5 MB/s"));
   REQUIRE(shows(frame, L"PCIe RX: N/A"));
   REQUIRE(shows(frame, L"PCIe TX: 73.5 MB/s"));
   REQUIRE(shows(frame, L"PCIe TX: 21.0 MB/s"));
+}
+
+TEST_CASE("PCIe views distinguish per-direction capacity, combined traffic and unavailable counters") {
+  aiz::Config cfg;
+  aiz::TuiState state;
+  state.customGpuCount = 2;
+  state.latest.gpus.resize(2);
+  auto& radeon = state.latest.gpus[0];
+  radeon.pcieLinkGen = 4;
+  radeon.pcieLinkWidth = 16;
+  radeon.pcieTrafficNote = "No traffic counters";
+  auto& instinct = state.latest.gpus[1];
+  instinct.pcieLinkGen = 5;
+  instinct.pcieLinkWidth = 16;
+  instinct.pcieCombinedGBps = 0.0;
+  state.customHistory.gpus.resize(2);
+  state.customHistory.gpus[1].pcieTotal.push(12);
+  state.customHistory.gpus[1].pcieTotal.push(0);
+  std::string error;
+  state.overrideView = aiz::parseCustomView(R"({
+    "version":1,"title":"PCIe","layout":{"type":"repeat","source":"gpus","maxColumns":2,
+      "item":{"type":"column","children":[
+        {"type":"value","label":"Link","metric":"gpu.pcie.link"},
+        {"type":"value","label":"Capacity","metric":"gpu.pcie.capacity"},
+        {"type":"value","label":"Status","metric":"gpu.pcie.status"},
+        {"type":"timeline","label":"Total","metric":"gpu.pcie.total","height":2},
+        {"type":"value","label":"RX","metric":"gpu.pcie.rx"}
+      ]}}
+  })", error);
+  REQUIRE(state.overrideView);
+  aiz::Frame frame;
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
+  aiz::renderFrame(frame, {100, 24}, state, cfg, false);
+  REQUIRE(shows(frame, L"Link: Gen4 x16"));
+  REQUIRE(shows(frame, L"Capacity: 31.5 GB/s"));
+  REQUIRE(shows(frame, L"Capacity: 63.0 GB/s"));
+  REQUIRE(shows(frame, L"Status: No traffic counters"));
+  REQUIRE(shows(frame, L"Status: Combined only"));
+  REQUIRE(shows(frame, L"Total: N/A"));
+  REQUIRE(shows(frame, L"Total: 0.0 GB/s / 12.0 GB/s"));
+  REQUIRE(!shows(frame, L"RX: 0.0"));
+
+  aiz::applyCommand(state, cfg, aiz::Command::ViewTimelines);
+  aiz::renderFrame(frame, {80, 24}, state, cfg, false);
+  REQUIRE(shows(frame, L"GPU0 PCIe RX/TX: N/A (No traffic counters)"));
+  REQUIRE(shows(frame, L"Gen4 x16 31.5 GB/s each way"));
+  REQUIRE(shows(frame, L"GPU1 PCIe RX+TX: 0.0 GB/s"));
+  REQUIRE(!shows(frame, L"Total PCIe RX:"));
+  aiz::applyCommand(state, cfg, aiz::Command::ViewMinimal);
+  aiz::renderFrame(frame, {80, 24}, state, cfg, false);
+  REQUIRE(shows(frame, L"Gen4 x16 31.5 GB/s each way  RX/TX N/A"));
+  REQUIRE(shows(frame, L"Gen5 x16 63.0 GB/s each way  RX+TX 0.0 GB/s"));
+
+  radeon.pcieTrafficNote.clear();
+  radeon.pcieEstimated = true;
+  radeon.pcieRxMBps = 0.0;
+  radeon.pcieTxMBps = 1024.0;
+  REQUIRE(radeon.pcieTotalGBps() == 1.073741824);
+  state.latest.pcieRx = aiz::Sample{0.0, "MB/s", "pcie_bw"};
+  aiz::applyCommand(state, cfg, aiz::Command::ViewBars);
+  aiz::renderFrame(frame, {100, 40}, state, cfg, false);
+  REQUIRE(shows(frame, L"Total PCIe est. RX: 0.0 MB/s"));
+  REQUIRE(shows(frame, L"GPU1 PCIe RX+TX: 0.0 GB/s"));
+}
+
+TEST_CASE("GPU Fleet renders board sensors independently for two adapters") {
+  aiz::Config cfg;
+  cfg.customView = "builtin:gpu-fleet";
+  aiz::TuiState state;
+  state.customViews = aiz::loadCustomViews({});
+  state.customGpuCount = 2;
+  state.latest.gpus.resize(2);
+  auto& gpu = state.latest.gpus[0];
+  gpu.hotspotC = 65;
+  gpu.memoryTempC = 52;
+  gpu.powerLimitWatts = 300;
+  gpu.voltageMv = 940;
+  gpu.fanRpm = 0;
+  gpu.fanPct = 0;
+  gpu.gttUsedGiB = 1.5;
+  gpu.gttTotalGiB = 23;
+  gpu.videoActivityPct = 0;
+  gpu.throttled = false;
+  gpu.eccCorrectable = 4294967300ULL;
+  gpu.eccUncorrectable = 0;
+  gpu.eccDeferred = 1;
+  state.latest.gpus[1].fanRpm = 1324;
+  state.latest.gpus[1].encoderUtilPct = 26;
+  state.latest.gpus[1].decoderUtilPct = 0;
+  aiz::Frame frame;
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
+  aiz::renderFrame(frame, {208, 56}, state, cfg, false);
+  REQUIRE(shows(frame, L"Hotspot: 65.0"));
+  REQUIRE(shows(frame, L"Hotspot: N/A"));
+  REQUIRE(shows(frame, L"VRAM temp: 52.0"));
+  REQUIRE(shows(frame, L"Power limit: 300.0 W"));
+  REQUIRE(shows(frame, L"Core voltage: 940.0 mV"));
+  REQUIRE(shows(frame, L"Fan: 0.0 RPM"));
+  REQUIRE(shows(frame, L"Fan: 1324.0 RPM"));
+  REQUIRE(shows(frame, L"Fan duty: 0.0%"));
+  REQUIRE(shows(frame, L"GTT used: 1.5 GiB"));
+  REQUIRE(shows(frame, L"GTT total: 23.0 GiB"));
+  REQUIRE(shows(frame, L"Video (VCN): 0.0%"));
+  REQUIRE(!shows(frame, L"Video activity:"));
+  REQUIRE(shows(frame, L"Encoder: 26.0%"));
+  REQUIRE(shows(frame, L"Decoder: 0.0%"));
+  REQUIRE(!shows(frame, L"Encoder: N/A"));
+  REQUIRE(!shows(frame, L"Decoder: N/A"));
+  REQUIRE(shows(frame, L"Throttle flag: No"));
+  REQUIRE(shows(frame, L"Throttle flag: N/A"));
+  REQUIRE(shows(frame, L"ECC correctable: 4294967300"));
+  REQUIRE(shows(frame, L"ECC uncorrectable: 0"));
+  REQUIRE(shows(frame, L"ECC deferred: 1"));
+}
+
+TEST_CASE("Sensor timelines keep separate histories and reject invalid widget types") {
+  std::string error;
+  REQUIRE(!aiz::parseCustomView(R"({"version":1,"title":"Test","layout":{
+    "type":"bar","metric":"gpu.fan.rpm","label":"Fan"}})", error));
+  REQUIRE(!aiz::parseCustomView(R"({"version":1,"title":"Test","layout":{
+    "type":"timeline","metric":"gpu.ecc.correctable","label":"Errors"}})", error));
+  aiz::Config cfg;
+  aiz::TuiState state;
+  state.overrideView = aiz::parseCustomView(R"({
+    "version":1,"title":"Test","layout":{"type":"repeat","source":"gpus","maxColumns":2,
+      "item":{"type":"column","children":[
+        {"type":"timeline","label":"Video","metric":"gpu.video.activity","height":2},
+        {"type":"bar","label":"Fan duty","metric":"gpu.fan.usage"},
+        {"type":"timeline","label":"GTT","metric":"gpu.gtt.used","height":2}
+      ]}}
+  })", error);
+  REQUIRE(state.overrideView);
+  state.customGpuCount = 2;
+  state.latest.gpus.resize(2);
+  state.latest.gpus[0].videoActivityPct = 0;
+  state.latest.gpus[1].gttUsedGiB = 1.5;
+  state.customHistory.gpus.resize(2);
+  state.customHistory.gpus[0].videoActivityPct.push(50);
+  state.customHistory.gpus[0].videoActivityPct.push(0);
+  state.customHistory.gpus[1].gttUsedGiB.push(2);
+  state.customHistory.gpus[1].gttUsedGiB.push(1.5);
+  aiz::Frame frame;
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
+  aiz::renderFrame(frame, {112, 24}, state, cfg, false);
+  REQUIRE(shows(frame, L"Video: 0.0%"));
+  REQUIRE(shows(frame, L"Video: N/A"));
+  REQUIRE(shows(frame, L"GTT: 1.5 GiB / 2.0 GiB"));
+  REQUIRE(shows(frame, L"GTT: N/A"));
+}
+
+TEST_CASE("Adaptive video bars preserve split counters and keep mixed GPU rows visible") {
+  aiz::Config cfg;
+  aiz::TuiState state;
+  std::string error;
+  state.overrideView = aiz::parseCustomView(R"({
+    "version":1,"title":"Video","layout":{"type":"repeat","source":"gpus","maxColumns":1,
+      "item":{"type":"gpuVideoBars"}}
+  })", error);
+  REQUIRE(state.overrideView);
+  state.customGpuCount = 3;
+  state.latest.gpus.resize(3);
+  state.latest.gpus[0].videoActivityPct = 43;
+  state.latest.gpus[1].videoActivityPct = 82;
+  state.latest.gpus[1].encoderUtilPct = 0;
+  state.latest.gpus[1].decoderUtilPct = 16;
+  state.latest.gpus[2].videoActivityPct = 0;
+  aiz::Frame frame;
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
+  aiz::renderFrame(frame, {64, 18}, state, cfg, false);
+  REQUIRE(shows(frame, L"Video (VCN): 43.0%"));
+  REQUIRE(shows(frame, L"Video (VCN): 0.0%"));
+  REQUIRE(!shows(frame, L"Video (VCN): 82.0%"));
+  REQUIRE(shows(frame, L"Encoder: 0.0%"));
+  REQUIRE(shows(frame, L"Decoder: 16.0%"));
+  REQUIRE(!shows(frame, L"N/A"));
+
+  state.latest.gpus[0].videoActivityPct.reset();
+  aiz::renderFrame(frame, {64, 18}, state, cfg, false);
+  REQUIRE(shows(frame, L"Encoder: N/A"));
+  REQUIRE(shows(frame, L"Decoder: N/A"));
+  REQUIRE(!shows(frame, L"Video (VCN): 43.0%"));
+}
+
+TEST_CASE("Combined-only video replaces the split panels in bars, timelines and minimal") {
+  aiz::Config cfg;
+  cfg.showGpuEnc = true;
+  cfg.showGpuDec = false;
+  cfg.showGpuEncBars = false;
+  cfg.showGpuDecBars = true;
+  aiz::TuiState state;
+  state.latest.gpus.resize(1);
+  state.latest.gpus[0].videoActivityPct = 31;
+  state.customHistory.gpus.resize(1);
+  state.customHistory.gpus[0].videoActivityPct.push(31);
+  aiz::Frame frame;
+  for (const auto cmd : {aiz::Command::ViewBars, aiz::Command::ViewTimelines}) {
+    aiz::applyCommand(state, cfg, cmd);
+    aiz::renderFrame(frame, {120, 90}, state, cfg, false);
+    REQUIRE(shows(frame, L"GPU0 Video (VCN): 31.0 %"));
+    REQUIRE(!shows(frame, L"GPU0 Enc:"));
+    REQUIRE(!shows(frame, L"GPU0 Dec:"));
+  }
+  cfg.showGpuEnc = false;
+  aiz::renderFrame(frame, {120, 90}, state, cfg, false);
+  REQUIRE(!shows(frame, L"Video (VCN)"));
+
+  aiz::applyCommand(state, cfg, aiz::Command::ViewMinimal);
+  aiz::renderFrame(frame, {175, 24}, state, cfg, false);
+  REQUIRE(shows(frame, L"Video (VCN):31%"));
+  REQUIRE(!shows(frame, L"ENC:"));
+  REQUIRE(!shows(frame, L"DEC:"));
+  state.latest.gpus[0].encoderUtilPct = 0;
+  state.latest.gpus[0].decoderUtilPct = 66;
+  aiz::renderFrame(frame, {175, 24}, state, cfg, false);
+  REQUIRE(shows(frame, L"ENC:0%"));
+  REQUIRE(shows(frame, L"DEC:66%"));
+  REQUIRE(!shows(frame, L"Video (VCN)"));
 }

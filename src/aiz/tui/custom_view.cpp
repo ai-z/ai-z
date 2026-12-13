@@ -48,8 +48,25 @@ constexpr MetricInfo kMetrics[] = {
   {"gpu.encoder.usage", ViewMetric::GpuEncoderUsage, true, true},
   {"gpu.decoder.usage", ViewMetric::GpuDecoderUsage, true, true},
   {"gpu.memory.clock", ViewMetric::GpuMemoryClock, false, true},
+  {"gpu.temperature.hotspot", ViewMetric::GpuHotspot, false, true},
+  {"gpu.temperature.memory", ViewMetric::GpuMemTemp, false, true},
+  {"gpu.power.limit", ViewMetric::GpuPowerLimit},
+  {"gpu.voltage", ViewMetric::GpuVoltage, false, true},
+  {"gpu.fan.rpm", ViewMetric::GpuFanRpm, false, true},
+  {"gpu.fan.usage", ViewMetric::GpuFanPct, true, true},
+  {"gpu.gtt.used", ViewMetric::GpuGttUsed, false, true},
+  {"gpu.gtt.total", ViewMetric::GpuGttTotal},
+  {"gpu.video.activity", ViewMetric::GpuVideo, true, true},
+  {"gpu.throttled", ViewMetric::GpuThrottled},
+  {"gpu.ecc.correctable", ViewMetric::GpuEccCorrected},
+  {"gpu.ecc.uncorrectable", ViewMetric::GpuEccUncorrected},
+  {"gpu.ecc.deferred", ViewMetric::GpuEccDeferred},
   {"gpu.pcie.rx", ViewMetric::GpuPcieRx, false, true},
   {"gpu.pcie.tx", ViewMetric::GpuPcieTx, false, true},
+  {"gpu.pcie.link", ViewMetric::GpuPcieLink},
+  {"gpu.pcie.capacity", ViewMetric::GpuPcieCapacity},
+  {"gpu.pcie.total", ViewMetric::GpuPcieTotal, false, true},
+  {"gpu.pcie.status", ViewMetric::GpuPcieStatus},
   {"disk.read", ViewMetric::DiskRead, false, true},
   {"disk.write", ViewMetric::DiskWrite, false, true},
   {"network.rx", ViewMetric::NetworkRx, false, true},
@@ -188,6 +205,9 @@ ViewNode parseNode(const Json& object, const std::string& path, ViewDefinition& 
   } else if (type == "text") {
     fields(object, path, {"type", "text"});
     node.label = textField(object, path, "text", 240);
+  } else if (type == "gpuVideoBars") {
+    fields(object, path, {"type"});
+    node.type = ViewWidget::GpuVideoBars;
   } else if (type == "processTable") {
     fields(object, path, {"type", "label", "sortBy", "rows"});
     node.type = ViewWidget::ProcessTable;

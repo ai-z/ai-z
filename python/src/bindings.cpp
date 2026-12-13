@@ -81,8 +81,36 @@ PYBIND11_MODULE(_aiz_core, m) {
                    " GiB temp=" + std::to_string(t.tempC) + "C>";
         });
 
+    py::class_<aiz::GpuSensors>(m, "GpuSensors")
+        .def_property_readonly("gpu_clock_mhz", [](const aiz::GpuSensors& t) { return t.gpuClockMHz; })
+        .def_property_readonly("mem_clock_mhz", [](const aiz::GpuSensors& t) { return t.memClockMHz; })
+        .def_property_readonly("memory_activity_pct", [](const aiz::GpuSensors& t) { return t.memActivityPct; })
+        .def_property_readonly("hotspot_c", [](const aiz::GpuSensors& t) { return t.hotspotC; })
+        .def_property_readonly("memory_temp_c", [](const aiz::GpuSensors& t) { return t.memoryTempC; })
+        .def_property_readonly("power_limit_watts", [](const aiz::GpuSensors& t) { return t.powerLimitWatts; })
+        .def_property_readonly("fan_rpm", [](const aiz::GpuSensors& t) { return t.fanRpm; })
+        .def_property_readonly("fan_pct", [](const aiz::GpuSensors& t) { return t.fanPct; })
+        .def_property_readonly("voltage_mv", [](const aiz::GpuSensors& t) { return t.voltageMv; })
+        .def_property_readonly("throttled", [](const aiz::GpuSensors& t) { return t.throttled; })
+        .def_property_readonly("video_activity_pct", [](const aiz::GpuSensors& t) { return t.videoActivityPct; })
+        .def_property_readonly("encoder_util_pct", [](const aiz::GpuSensors& t) { return t.encoderUtilPct; })
+        .def_property_readonly("decoder_util_pct", [](const aiz::GpuSensors& t) { return t.decoderUtilPct; })
+        .def_property_readonly("gtt_used_gib", [](const aiz::GpuSensors& t) { return t.gttUsedGiB; })
+        .def_property_readonly("gtt_total_gib", [](const aiz::GpuSensors& t) { return t.gttTotalGiB; })
+        .def_property_readonly("ecc_correctable", [](const aiz::GpuSensors& t) { return t.eccCorrectable; })
+        .def_property_readonly("ecc_uncorrectable", [](const aiz::GpuSensors& t) { return t.eccUncorrectable; })
+        .def_property_readonly("ecc_deferred", [](const aiz::GpuSensors& t) { return t.eccDeferred; })
+        .def_property_readonly("pcie_link_gen", [](const aiz::GpuSensors& t) { return t.pcieLinkGen; })
+        .def_property_readonly("pcie_link_width", [](const aiz::GpuSensors& t) { return t.pcieLinkWidth; })
+        .def_property_readonly("pcie_rx_mbps", [](const aiz::GpuSensors& t) { return t.pcieRxMBps; })
+        .def_property_readonly("pcie_tx_mbps", [](const aiz::GpuSensors& t) { return t.pcieTxMBps; })
+        .def_property_readonly("pcie_estimated", [](const aiz::GpuSensors& t) { return t.pcieEstimated; })
+        .def_property_readonly("pcie_capacity_gbps", [](const aiz::GpuSensors& t) { return t.pcieCapacityGBps(); })
+        .def_property_readonly("pcie_total_gbps", [](const aiz::GpuSensors& t) { return t.pcieTotalGBps(); })
+        .def_property_readonly("pcie_status", [](const aiz::GpuSensors& t) { return t.pcieStatus(); });
+
     // --- LinuxGpuTelemetry struct ---
-    py::class_<aiz::LinuxGpuTelemetry>(m, "LinuxGpuTelemetry")
+    py::class_<aiz::LinuxGpuTelemetry, aiz::GpuSensors>(m, "LinuxGpuTelemetry")
         .def(py::init<>())
         .def_property_readonly("util_pct", [](const aiz::LinuxGpuTelemetry& t) {
             return t.utilPct;
@@ -123,6 +151,7 @@ PYBIND11_MODULE(_aiz_core, m) {
     py::class_<aiz::LinuxGpuDevice>(m, "LinuxGpuDevice")
         .def(py::init<>())
         .def_readwrite("index", &aiz::LinuxGpuDevice::index)
+        .def_readonly("name", &aiz::LinuxGpuDevice::name)
         .def_readwrite("drm_card", &aiz::LinuxGpuDevice::drmCard)
         .def_readwrite("sysfs_device_path", &aiz::LinuxGpuDevice::sysfsDevicePath)
         .def_readwrite("pci_slot_name", &aiz::LinuxGpuDevice::pciSlotName)
@@ -134,11 +163,12 @@ PYBIND11_MODULE(_aiz_core, m) {
         });
 
     // --- GpuTelemetry (unified) struct ---
-    py::class_<aiz::GpuTelemetry>(m, "GpuTelemetry")
+    py::class_<aiz::GpuTelemetry, aiz::GpuSensors>(m, "GpuTelemetry")
         .def(py::init<>())
         .def_readwrite("index", &aiz::GpuTelemetry::index)
         .def_readwrite("name", &aiz::GpuTelemetry::name)
         .def_readwrite("vendor", &aiz::GpuTelemetry::vendor)
+        .def_readonly("pci_slot_name", &aiz::GpuTelemetry::pciSlotName)
         .def_property_readonly("util_pct", [](const aiz::GpuTelemetry& t) { return t.utilPct; })
         .def_property_readonly("vram_used_gib", [](const aiz::GpuTelemetry& t) { return t.vramUsedGiB; })
         .def_property_readonly("vram_total_gib", [](const aiz::GpuTelemetry& t) { return t.vramTotalGiB; })

@@ -76,9 +76,15 @@ std::optional<Sample> GpuMemoryUtilCollector::sample() {
   }
 
 #if defined(AI_Z_PLATFORM_LINUX)
-  if (const auto lt = readLinuxGpuTelemetry(0); lt && lt->vramUsedGiB && lt->vramTotalGiB && *lt->vramTotalGiB > 0.0) {
-    const double pct = (*lt->vramUsedGiB / *lt->vramTotalGiB) * 100.0;
-    return Sample{pct, "%", lt->source.empty() ? std::string("sysfs") : lt->source};
+  const auto devices = enumerateLinuxGpus();
+  if (const auto lt = readLinuxGpuTelemetry(devices, 0)) {
+    if (lt->memActivityPct) return Sample{*lt->memActivityPct, "%", lt->source};
+    // Preserve the existing occupancy fallback on other platforms. An
+    // unavailable AMD memory-controller counter must remain unavailable.
+    if (devices[0].vendor != GpuVendor::Amd && devices[0].driver != "amdgpu" &&
+        lt->vramUsedGiB && lt->vramTotalGiB && *lt->vramTotalGiB > 0.0) {
+      return Sample{*lt->vramUsedGiB / *lt->vramTotalGiB * 100, "%", lt->source};
+    }
   }
 #endif
 

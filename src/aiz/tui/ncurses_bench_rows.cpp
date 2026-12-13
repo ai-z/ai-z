@@ -1,6 +1,7 @@
 #include "ncurses_bench_rows.h"
 
 #include <aiz/bench/factory.h>
+#include "../bench/gpu_benchmarks.h"
 
 #include "ncurses_probe.h"
 
@@ -12,7 +13,7 @@
 
 namespace aiz::ncurses {
 
-void rebuildBenchRows(TuiState& state, const HardwareInfo& hw, unsigned int gpuCount) {
+void rebuildBenchRows(TuiState& state, const HardwareInfo& hw, unsigned int gpuCount, const GpuInventory& inventory) {
   state.benches.clear();
   state.benchRowTitles.clear();
   state.benchRowIsHeader.clear();
@@ -46,21 +47,10 @@ void rebuildBenchRows(TuiState& state, const HardwareInfo& hw, unsigned int gpuC
     const std::size_t idx = static_cast<std::size_t>(gi);
     if (idx < gpuNames.size()) gpuName = gpuNames[idx];
 
+    const auto* device = inventory.device(gi);
+    if (device && !device->name.empty()) gpuName = device->name;
     addHeader("GPU" + std::to_string(gi) + " - " + gpuName);
-    addBench(makeGpuCudaPcieBandwidthBenchmark(gi));
-    addBench(makeGpuVulkanPcieBandwidthBenchmark(gi));
-    addBench(makeGpuOpenclPcieBandwidthBenchmark(gi));
-    addBench(makeGpuFp32BenchmarkVulkan(gi));
-    addBench(makeGpuFp32BenchmarkOpencl(gi));
-    addBench(makeGpuFp16Benchmark(gi));
-    addBench(makeGpuFp32Benchmark(gi));
-    addBench(makeGpuFp64Benchmark(gi));
-    addBench(makeGpuInt4Benchmark(gi));
-    addBench(makeGpuInt8Benchmark(gi));
-
-    // Inference benchmarks: currently device-0 only.
-    if (gi == 0) {
-    }
+    for (auto& test : makeGpuBenchmarks(gi, device)) addBench(std::move(test));
   }
 
   // If no GPUs are detected, still group GPU inference benches under a GPU header.

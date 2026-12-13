@@ -3,6 +3,7 @@
 
 #include "test_framework.h"
 #include <aiz/snapshot/json_writer.h>
+#include "../src/aiz/snapshot/gpu_snapshot.h"
 
 TEST_CASE("JSON escape handles special characters") {
   REQUIRE(aiz::json::escape("hello") == "hello");
@@ -95,5 +96,34 @@ TEST_CASE("Snapshot-like JSON structure") {
   REQUIRE(json.find("\"device_type\": \"ram\"") != std::string::npos);
 }
 
-// Note: Tests for captureSystemSnapshot() and snapshotToJson() require the full
-// aiz-core library. Run them via the main CLI: ai-z --snapshot
+TEST_CASE("GPU snapshots preserve idle activity, units and absent fields") {
+  aiz::GpuTelemetry gpu;
+  gpu.name = "Test GPU";
+  gpu.source = "amd-smi";
+  gpu.pciSlotName = "0000:04:00.0";
+  gpu.vramUsedGiB = 24;
+  gpu.vramTotalGiB = 32;
+  gpu.memActivityPct = 0;
+  gpu.hotspotC = 66;
+  gpu.fanRpm = 0;
+  gpu.throttled = false;
+  gpu.gttUsedGiB = 1.5;
+  gpu.eccUncorrectable = 0;
+  gpu.pcieLinkGen = 4;
+  gpu.pcieLinkWidth = 16;
+  gpu.pcieTrafficNote = "No traffic counters";
+  const auto dev = aiz::gpuSnapshot(gpu);
+  REQUIRE(dev.vram_util == "75%");
+  REQUIRE(dev.mem_util == dev.vram_util);
+  REQUIRE(dev.memory_activity == "0%");
+  REQUIRE(dev.pcie_capacity == "31.5 GB/s");
+  REQUIRE(dev.gtt_used == "1.5GiB");
+  const auto json = aiz::snapshotToJson({"test", {dev}});
+  REQUIRE(json.find(R"("throttled": "no")") != std::string::npos);
+  REQUIRE(json.find(R"("ecc_uncorrectable": "0")") != std::string::npos);
+  REQUIRE(json.find(R"("fan_rpm": "0 RPM")") != std::string::npos);
+  REQUIRE(json.find(R"("hotspot_temp": "66C")") != std::string::npos);
+  REQUIRE(json.find("memory_temp") == std::string::npos);
+  REQUIRE(json.find("pcie_rx") == std::string::npos);
+  REQUIRE(json.find("pcie_total") == std::string::npos);
+}

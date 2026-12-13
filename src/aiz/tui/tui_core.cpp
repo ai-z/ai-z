@@ -547,32 +547,15 @@ static std::string fmtSampleOrDashSpaced(const std::optional<Sample>& s) {
   return fmt1(s->value) + " " + s->unit;
 }
 
-static std::string fmtSampleOrDashSpacedPcie(const std::optional<Sample>& s) {
-  if (!s) return std::string("--");
-  if (s->label == "pcie-cap") return fmt1(s->value) + " " + s->unit + " (cap)";
-  return fmt1(s->value) + " " + s->unit;
+std::string pcieLinkText(const GpuTelemetrySnapshot& gpu) {
+  if (!gpu.pcieLinkGen || !gpu.pcieLinkWidth) return {};
+  return "Gen" + std::to_string(*gpu.pcieLinkGen) + " x" + std::to_string(*gpu.pcieLinkWidth);
 }
 
-static std::optional<double> estimatePcieLinkCapMiBps(unsigned int gen, unsigned int width) {
-  // Estimate theoretical one-direction bandwidth from link speed.
-  // Values are based on commonly cited effective throughput per lane:
-  // Gen1: 250 MB/s, Gen2: 500 MB/s, Gen3: 984.615 MB/s, Gen4: 1969.231 MB/s, Gen5: 3938.462 MB/s.
-  // Convert decimal MB/s to MiB/s for consistency with other MB/s counters.
-  if (gen == 0 || width == 0) return std::nullopt;
-  const double mbPerLane = [&]() -> double {
-    switch (gen) {
-      case 1: return 250.0;
-      case 2: return 500.0;
-      case 3: return 984.615;
-      case 4: return 1969.231;
-      case 5: return 3938.462;
-      default: return 0.0;
-    }
-  }();
-  if (mbPerLane <= 0.0) return std::nullopt;
-  constexpr double mibPerMb = 1.0 / 1.048576;  // MiB = MB / 1.048576
-  const double mibPerLane = mbPerLane * mibPerMb;
-  return mibPerLane * static_cast<double>(width);
+static std::string pcieLinkSummary(const GpuTelemetrySnapshot& gpu) {
+  auto text = pcieLinkText(gpu);
+  if (const auto cap = gpu.pcieCapacityGBps()) text += " " + fmt1(*cap) + " GB/s each way";
+  return text;
 }
 
 static Style metricNameStyle(const Config& cfg) {
@@ -1245,6 +1228,9 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
     bool twoLine = false;
     std::string device;
     std::string unit;  // Unit for peak value display
+    std::string context{};
+    std::string missing = "unavailable";
+    bool preserveGaps = false;
   };
 
   auto gpuContext = [&](std::size_t index) -> std::string {
@@ -1286,23 +1272,59 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
 
   panels.push_back(Panel{gpuPrefix(0) + " MHz", showGpuClock, &state.latest.gpuClock, &state.gpuClockTl, nullptr, 3000.0, false, gpuContext(0), "MHz"});
   panels.push_back(Panel{gpuPrefix(0) + " Mem MHz", showGpuMemClock, &state.latest.gpuMemClock, &state.gpuMemClockTl, nullptr, 14000.0, false, gpuContext(0), "MHz"});
-  panels.push_back(Panel{gpuPrefix(0) + " Enc", showGpuEnc, &state.latest.gpuEnc, &state.gpuEncTl, nullptr, 100.0, false, gpuContext(0), "%"});
-  panels.push_back(Panel{gpuPrefix(0) + " Dec", showGpuDec, &state.latest.gpuDec, &state.gpuDecTl, nullptr, 100.0, false, gpuContext(0), "%"});
-
-  double pcieMax = 32'000.0;
-  const bool aggregatePcie = state.latest.gpus.size() > 1;
-  if (state.latest.gpus.size() == 1) {
-    const auto& gt0 = state.latest.gpus[0];
-    if (gt0.pcieLinkGen && gt0.pcieLinkWidth) {
-      if (const auto cap = estimatePcieLinkCapMiBps(*gt0.pcieLinkGen, *gt0.pcieLinkWidth)) {
-        pcieMax = *cap;
-      }
+  const auto& gpus = state.latest.gpus;
+  if (gpus.empty() || !gpus.front().hasCombinedVideoOnly()) {
+    panels.push_back(Panel{gpuPrefix(0) + " Enc", showGpuEnc, &state.latest.gpuEnc, &state.gpuEncTl, nullptr, 100.0, false, gpuContext(0), "%"});
+    panels.push_back(Panel{gpuPrefix(0) + " Dec", showGpuDec, &state.latest.gpuDec, &state.gpuDecTl, nullptr, 100.0, false, gpuContext(0), "%"});
+  }
+  std::vector<std::optional<Sample>> video(gpus.size());
+  if (showGpuEnc || showGpuDec) {
+    for (std::size_t i = 0; i < gpus.size(); ++i) {
+      if (!gpus[i].hasCombinedVideoOnly()) continue;
+      video[i] = Sample{*gpus[i].videoActivityPct, "%", {}};
+      const auto* history = i < state.customHistory.gpus.size() ? &state.customHistory.gpus[i].videoActivityPct : nullptr;
+      panels.push_back(Panel{gpuPrefix(i) + " Video (VCN)", true, &video[i], history, nullptr, 100.0,
+                             false, gpuContext(i), "%", {}, "unavailable", true});
     }
   }
-  const std::string pciePrefix = aggregatePcie ? "Total" : gpuPrefix(0);
-  const std::string pcieContext = aggregatePcie ? "" : gpuContext(0);
-  panels.push_back(Panel{pciePrefix + " PCIe RX", showPcieRx, &state.latest.pcieRx, &state.pcieRxTl, nullptr, pcieMax, false, pcieContext, "MB/s"});
-  panels.push_back(Panel{pciePrefix + " PCIe TX", showPcieTx, &state.latest.pcieTx, &state.pcieTxTl, nullptr, pcieMax, false, pcieContext, "MB/s"});
+
+  // Keep the directional panels aggregated across reporting GPUs. Firmware
+  // totals are per-device only and must never be counted as either direction.
+  const bool aggregatePcie = gpus.size() > 1;
+  std::vector<std::optional<Sample>> combined(gpus.size());
+  bool directional = gpus.empty();
+  bool estimated = false;
+  for (std::size_t i = 0; i < gpus.size(); ++i) {
+    const auto& gpu = gpus[i];
+    if (!gpu.pcieCombinedGBps && gpu.pcieTrafficNote.empty()) {
+      directional = true;
+      estimated |= gpu.pcieEstimated;
+      continue;
+    }
+    const Timeline* history = nullptr;
+    if (gpu.pcieCombinedGBps) {
+      combined[i] = Sample{*gpu.pcieCombinedGBps, "GB/s", "gpu_metrics"};
+      if (i < state.customHistory.gpus.size()) history = &state.customHistory.gpus[i].pcieTotal;
+    }
+    panels.push_back(Panel{gpuPrefix(i) + (combined[i] ? " PCIe RX+TX" : " PCIe RX/TX"),
+                           showPcieRx || showPcieTx, &combined[i], history, nullptr,
+                           2 * gpu.pcieCapacityGBps().value_or(32.0), false, gpuContext(i), "GB/s",
+                           pcieLinkSummary(gpu), "N/A (" + gpu.pcieTrafficNote + ")", true});
+  }
+  if (directional) {
+    double pcieMax = 32'000.0;
+    std::string link;
+    if (gpus.size() == 1) {
+      if (const auto cap = gpus.front().pcieCapacityGBps()) pcieMax = *cap * 1e9 / (1024 * 1024);
+      link = pcieLinkSummary(gpus.front());
+    }
+    const std::string prefix = (aggregatePcie ? "Total" : gpuPrefix(0)) + (estimated ? " PCIe est. " : " PCIe ");
+    const std::string device = aggregatePcie ? "" : gpuContext(0);
+    panels.push_back(Panel{prefix + "RX", showPcieRx, &state.latest.pcieRx, &state.pcieRxTl, nullptr,
+                           pcieMax, false, device, "MB/s", link, "unavailable", true});
+    panels.push_back(Panel{prefix + "TX", showPcieTx, &state.latest.pcieTx, &state.pcieTxTl, nullptr,
+                           pcieMax, false, device, "MB/s", link, "unavailable", true});
+  }
 
   // Disk/network last.
   panels.push_back(Panel{"Disk Read", showDiskRead, &state.latest.diskRead, &state.diskReadTl, nullptr, 5000.0, false, state.diskDevice, "MB/s"});
@@ -1323,7 +1345,10 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
   const int labelRows = 1;
   const int n = static_cast<int>(panels.size());
   const int minGraphRows = barView ? 0 : 3;
-  const int perPanel = std::max(labelRows + minGraphRows, usable / std::max(1, n));
+  // A diagnostic needs just a label. Give the remaining rows to real graphs.
+  const int labelsOnly = static_cast<int>(std::count_if(panels.begin(), panels.end(),
+      [](const Panel& p) { return !p.tl; }));
+  const int perPanel = std::max(labelRows + minGraphRows, (usable - labelsOnly) / std::max(1, n - labelsOnly));
 
   int y = top;
   if (barView && showCpu) y += drawCpuMeters(out, y, state, cfg);
@@ -1331,6 +1356,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
   if (barView) {
     std::size_t maxTitle = 0;
     for (const auto& p : panels) {
+      if (!p.tl) continue;
       std::string section = p.name;
       std::string value;
       if (p.sample && p.sample->has_value()) {
@@ -1338,7 +1364,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
         value = fmt1((*p.sample)->value) + " " + (*p.sample)->unit;
       } else if (p.sample != nullptr) {
         section += ": ";
-        value = "unavailable";
+        value = p.missing;
       }
       maxTitle = std::max(maxTitle, section.size() + value.size());
     }
@@ -1366,16 +1392,17 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
     const int remainingPanels = n - i;
     const int remainingUsable = std::max(0, (out.height - bottomReserved) - y);
     if (remainingUsable == 0) break;
-    const int height = barView ? 1 : ((remainingPanels == 1) ? std::max(0, remainingUsable) : std::min(perPanel, remainingUsable));
+    const int height = (barView || !p.tl) ? 1 :
+        (remainingPanels == 1 ? remainingUsable : std::min(perPanel, remainingUsable));
     if (height <= 0) break;
 
-    const std::string right;
+    const auto& right = p.context;
 
     // Compute peak value string if enabled and timeline available
     std::string peakStr;
     if (cfg.showPeakValues && p.tl && p.tl->size() > 0) {
       const double peakVal = p.tl->maxLast(peakSamples);
-      peakStr = fmt1(peakVal) + " " + p.unit;
+      if (std::isfinite(peakVal)) peakStr = fmt1(peakVal) + " " + p.unit;
     }
 
     std::string section = p.name;
@@ -1387,7 +1414,8 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
       if (graphH > 0) {
         if (p.tl) {
           const int sampleWindow = std::max(static_cast<int>(cfg.timelineSamples), out.width);
-          drawScrollingBars(out, graphTop, 0, graphH, out.width, *p.tl, p.maxV, sampleWindow, cfg.timelineAgg, cfg.timelineGraphStyle);
+          drawScrollingBars(out, graphTop, 0, graphH, out.width, *p.tl, p.maxV, sampleWindow, cfg.timelineAgg,
+                            cfg.timelineGraphStyle, p.preserveGaps);
         } else {
           // Clear graph region even if TL is unavailable.
           for (int r = 0; r < graphH; ++r) {
@@ -1415,10 +1443,10 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
     } else if (p.sample != nullptr) {
       section += ": ";
       if (barView) {
-        drawBarLineWithDots(out, titleY, section, "unavailable", right, barStartCol,
+        drawBarLineWithDots(out, titleY, section, p.missing, right, barStartCol,
                             std::numeric_limits<double>::quiet_NaN(), p.maxV, metricNameStyle(cfg));
       } else {
-        drawSectionTitleLineSplit(out, titleY, section, "unavailable", right, metricNameStyle(cfg), peakStr);
+        drawSectionTitleLineSplit(out, titleY, section, p.missing, right, metricNameStyle(cfg), peakStr);
       }
     } else {
       if (barView) {
@@ -1434,13 +1462,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
 }
 
 static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
-  // Reuse the Timelines top header (stats rows), but do not draw any scrolling bars.
-  // This view is intended to be lightweight / text-only.
-  const int headerRows = 3 + static_cast<int>(state.latest.gpus.size());
-
-  // Render the same stats header as Timelines by calling into renderTimelines' logic.
-  // We keep it simple by delegating through a minimal local copy of the header code.
-  // (Avoids exposing new shared helpers in headers.)
+  int nextRow = 1;
   {
     // Row 0
     drawBodyLine(out, 0, L"", Style::Default);
@@ -1478,7 +1500,7 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
   }
 
   for (int i = 0; i < static_cast<int>(state.latest.gpus.size()); ++i) {
-    const int row = 1 + i;
+    const int row = nextRow++;
     if (row >= out.height) break;
     drawBodyLine(out, row, L"", Style::Default);
 
@@ -1531,11 +1553,15 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
     addLabelTight("MEM MHz:");
     addValueField(gt.memClockMHz ? std::to_string(*gt.memClockMHz) : std::string("--"), 6, Align::Right);
 
-    addLabelTight("ENC:");
-    addValueField(gt.encoderUtilPct ? (fmt0(*gt.encoderUtilPct) + "%") : std::string("--"), 4, Align::Right);
-
-    addLabelTight("DEC:");
-    addValueField(gt.decoderUtilPct ? (fmt0(*gt.decoderUtilPct) + "%") : std::string("--"), 4, Align::Right);
+    if (gt.hasCombinedVideoOnly()) {
+      addLabelTight("Video (VCN):");
+      addValueField(fmt0(*gt.videoActivityPct) + "%", 4, Align::Right);
+    } else {
+      addLabelTight("ENC:");
+      addValueField(gt.encoderUtilPct ? (fmt0(*gt.encoderUtilPct) + "%") : std::string("--"), 4, Align::Right);
+      addLabelTight("DEC:");
+      addValueField(gt.decoderUtilPct ? (fmt0(*gt.decoderUtilPct) + "%") : std::string("--"), 4, Align::Right);
+    }
 
     addLabelTight("WATTS:");
     addValueField(gt.watts ? (fmt0(*gt.watts) + "W") : std::string("--"), 5, Align::Right);
@@ -1546,6 +1572,26 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
     addLabelTight("POWER:");
     addValueField(!gt.pstate.empty() ? gt.pstate : std::string("--"), 4, Align::Left);
 
+    // Keep the AMD link and counter status visible on an 80-column terminal.
+    if (!gt.pcieTrafficNote.empty() || gt.pcieCombinedGBps || gt.pcieEstimated) {
+      std::string info = pcieLinkSummary(gt);
+      if (gt.pcieCombinedGBps) {
+        info += "  RX+TX " + fmt1(*gt.pcieCombinedGBps) + " GB/s";
+      } else if (gt.pcieRxMBps && gt.pcieTxMBps) {
+        info += "  Est. RX " + fmt1(*gt.pcieRxMBps) + " TX " + fmt1(*gt.pcieTxMBps) + " MB/s";
+      } else {
+        info += "  RX/TX N/A (" + gt.pcieTrafficNote + ")";
+      }
+      drawBodyLine(out, nextRow++, widenAscii("  PCIe " + info), Style::Value);
+      std::string board;
+      if (gt.hotspotC) board += "  Hotspot " + fmt0(*gt.hotspotC) + "C";
+      if (gt.memoryTempC) board += "  VRAM " + fmt0(*gt.memoryTempC) + "C";
+      if (gt.fanRpm) board += "  Fan " + std::to_string(*gt.fanRpm) + " RPM";
+      if (gt.powerLimitWatts) board += "  Limit " + fmt0(*gt.powerLimitWatts) + "W";
+      if (gt.voltageMv) board += "  " + std::to_string(*gt.voltageMv) + " mV";
+      if (!board.empty()) drawBodyLine(out, nextRow++, widenAscii(board), Style::Value);
+      continue;
+    }
     std::string linkStr = "--";
     if (gt.pcieLinkWidth && gt.pcieLinkGen) {
       linkStr = "GEN " + std::to_string(*gt.pcieLinkGen) + "@" + std::to_string(*gt.pcieLinkWidth) + "x";
@@ -1566,7 +1612,7 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
   }
 
   {
-    const int row = 1 + static_cast<int>(state.latest.gpus.size());
+    const int row = nextRow++;
     if (row < out.height) {
       drawBodyLine(out, row, L"", Style::Default);
 
@@ -1603,7 +1649,7 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
   }
 
   {
-    const int row = 2 + static_cast<int>(state.latest.gpus.size());
+    const int row = nextRow++;
     if (row < out.height) {
       drawBodyLine(out, row, L"", Style::Default);
 
@@ -1872,6 +1918,8 @@ static void renderHardware(Frame& out, int bodyTop, const TuiState& state) {
 }
 
 static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
+  const bool showGtt = out.width >= 74 && std::any_of(state.processes.begin(), state.processes.end(),
+      [](const auto& entry) { return entry.gttUsedGiB.has_value(); });
   const int sortY = bodyTop;
   const int headerY = bodyTop + 1;
   const int listStart = bodyTop + 2;
@@ -1929,7 +1977,7 @@ static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
     const int ramW = 9;
     const int gpuW = 7;
     const int vramW = 9;
-    const int fixed = pidW + whereW + cpuW + ramW + gpuW + vramW + 6;
+    const int fixed = pidW + whereW + cpuW + ramW + gpuW + vramW + 6 + (showGtt ? 10 : 0);
     const int remaining = std::max(0, out.width - fixed);
     int cmdW = 0;
     int nameW = remaining;
@@ -1946,6 +1994,7 @@ static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
         fit("RAM", ramW, Align::Right) + " " +
         fit("GPU", gpuW, Align::Right) + " " +
       fit("VRAM", vramW, Align::Right);
+    if (showGtt) header += " " + fit("GTT", vramW, Align::Right);
     if (cmdW > 0) header += " " + fit("Cmd", static_cast<std::size_t>(cmdW), Align::Left);
     drawBodyLine(out, headerY, widenAscii(header), Style::Section);
   }
@@ -1966,7 +2015,7 @@ static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
     const int ramW = 9;
     const int gpuW = 7;
     const int vramW = 9;
-    const int fixed = pidW + whereW + cpuW + ramW + gpuW + vramW + 6;
+    const int fixed = pidW + whereW + cpuW + ramW + gpuW + vramW + 6 + (showGtt ? 10 : 0);
     const int remaining = std::max(0, out.width - fixed);
     int cmdW = 0;
     int nameW = remaining;
@@ -1981,9 +2030,13 @@ static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
     const std::string cpuStr = fit((p.cpuPct > 0.0) ? (fmt1(p.cpuPct) + "%") : std::string("--"), cpuW, Align::Right);
     const std::string ramStr = fit(p.ramBytes > 0 ? fmtBytes(p.ramBytes) : std::string("--"), ramW, Align::Right);
     const std::string gpuStr = fit(p.gpuUtilPct ? (fmt1(*p.gpuUtilPct) + "%") : std::string("--"), gpuW, Align::Right);
-    const std::string vramStr = fit(p.vramUsedGiB ? (fmt1(*p.vramUsedGiB) + "G") : std::string("--"), vramW, Align::Right);
+    const auto gpuMemory = [vramW](std::optional<double> gib) {
+      return fit(gib ? (*gib < 1 ? fmt1(*gib * 1024) + "M" : fmt1(*gib) + "G") : "--", vramW, Align::Right);
+    };
+    const std::string vramStr = gpuMemory(p.vramUsedGiB);
 
     std::string line = pidStr + " " + whereStr + " " + nameStr + " " + cpuStr + " " + ramStr + " " + gpuStr + " " + vramStr;
+    if (showGtt) line += " " + gpuMemory(p.gttUsedGiB);
     if (cmdW > 0) {
       const std::string cmdStr = fit(p.cmdline.empty() ? std::string("--") : p.cmdline, static_cast<std::size_t>(cmdW), Align::Left);
       line += " " + cmdStr;
