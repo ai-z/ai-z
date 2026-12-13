@@ -1,0 +1,71 @@
+#pragma once
+
+#include <aiz/config/config.h>
+#include <aiz/platform/process.h>
+#include <aiz/tui/telemetry.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <stop_token>
+#include <string_view>
+
+namespace aiz::inference {
+
+struct Target {
+  std::string engine;
+  std::string endpoint;
+  std::filesystem::path file;
+  int pid = 0;
+  std::uint64_t start = 0;
+  bool journal = false;
+  bool metrics = true;
+  bool slots = true;
+};
+
+struct Timings {
+  std::optional<double> generation;
+  std::optional<double> prompt;
+  bool vllm = false;
+  void parse(std::string_view line);
+};
+
+using Counters = std::map<std::string, double>;
+struct Samples {
+  double time = 0;
+  Counters generation, prompt, firstSeconds, firstCount;
+  std::optional<double> start;
+};
+
+bool readSlots(std::string_view body, double now, Samples& previous, InferenceTelemetry& out);
+bool readMetrics(std::string_view body, double now, Samples& previous, InferenceTelemetry& out,
+                 const InferenceConfig& cfg = {});
+std::string modelName(std::string_view body, bool ollama);
+bool validEndpoint(const std::string& url);
+
+class Journal {
+public:
+  virtual ~Journal() = default;
+  virtual bool poll(Timings& timings) = 0;
+};
+
+#if defined(AI_Z_PLATFORM_LINUX)
+std::vector<Target> discover(const std::vector<platform::ProcessInfo>& processes,
+                             const std::filesystem::path& procRoot, bool logs);
+bool stillRunning(const Target& target);
+std::unique_ptr<Journal> openJournal(const Target& target);
+#endif
+
+// A single worker owns the sources, offsets, journal cursors and counter baselines.
+class Monitor {
+public:
+  Monitor();
+  ~Monitor();
+  std::vector<InferenceTelemetry> sample(const InferenceConfig& cfg, std::stop_token stop = {});
+private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace aiz::inference

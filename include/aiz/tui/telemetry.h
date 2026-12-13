@@ -18,7 +18,28 @@ struct GpuTelemetrySnapshot : GpuSensors {
   }
 };
 
+// Rates are per server. Completed llama.cpp timings remain visible while idle.
+struct InferenceTelemetry {
+  std::string id;
+  std::string engine;
+  std::string model;
+  std::string source;
+  std::string address;
+  int pid = 0;
+  std::optional<double> generation;
+  std::optional<double> prompt;
+  std::optional<double> lastGeneration;
+  std::optional<double> lastPrompt;
+  std::optional<double> active;
+  std::optional<double> queued;
+  std::optional<double> kvPct;
+  std::optional<double> ttftMs;
+  std::optional<double> contextUsed;
+  std::optional<double> contextSize;
+};
+
 struct TelemetrySnapshot {
+  std::vector<InferenceTelemetry> inference;
   std::optional<Sample> cpu;
   std::optional<Sample> cpuMax;
   std::vector<CpuCoreUsage> cpuCores;

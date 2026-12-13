@@ -354,8 +354,8 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
 
   if (state.screen == Screen::Config) {
     if (cmd == Command::Left || cmd == Command::Right || cmd == Command::NextConfigColumn) {
-      if (cmd == Command::NextConfigColumn) state.configCol = (state.configCol + 1) % 3;
-      else state.configCol = std::clamp(state.configCol + (cmd == Command::Left ? -1 : 1), 0, 2);
+      if (cmd == Command::NextConfigColumn) state.configCol = (state.configCol + 1) % 4;
+      else state.configCol = std::clamp(state.configCol + (cmd == Command::Left ? -1 : 1), 0, 3);
       return;
     }
     if (cmd == Command::Defaults) {
@@ -368,6 +368,24 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     if (cmd == Command::Save) {
       cfg.save();
       state.statusLine = "Config saved to " + Config::path();
+      return;
+    }
+    if (state.configCol == 3) {
+      if (cmd == Command::Up) state.inferenceSel = std::max(0, state.inferenceSel - 1);
+      if (cmd == Command::Down) state.inferenceSel = std::min(6, state.inferenceSel + 1);
+      if (cmd == Command::Activate || cmd == Command::Toggle) {
+        state.statusLine.reset();
+        auto& settings = cfg.inference;
+        if (state.inferenceSel == 0) settings.enabled = !settings.enabled;
+        else if (state.inferenceSel == 1) settings.discover = !settings.discover;
+        else if (state.inferenceSel == 2) settings.logs = !settings.logs;
+        else {
+          state.inferenceInput = inferenceSetting(settings, state.inferenceSel);
+          state.inferenceCursor = static_cast<int>(state.inferenceInput.size());
+          state.inferenceError.clear();
+          state.inferenceEditing = true;
+        }
+      }
       return;
     }
     if (state.configCol == 2) {
@@ -1212,7 +1230,8 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
 
   const int headerRows = renderStatsHeader(out);
 
-  const int top = headerRows;
+  const int summary = barView ? 0 : renderInferenceSummary(out, state, cfg, headerRows, out.height / 3);
+  const int top = headerRows + summary;
   const int bottomReserved = kTimelineFooterRows;
   const int usable = std::max(0, (out.height - bottomReserved) - top);
 
@@ -1338,7 +1357,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
       panels.end());
 
   if (panels.empty()) {
-    drawBodyLine(out, 2, std::wstring(i18n::tr(i18n::MsgId::TimelinesNoneEnabled)), Style::Value);
+    if (!summary) drawBodyLine(out, 2, std::wstring(i18n::tr(i18n::MsgId::TimelinesNoneEnabled)), Style::Value);
     return;
   }
 
@@ -2401,12 +2420,17 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
           i18n::tr(i18n::MsgId::ConfigSectionTimelines),
           i18n::tr(i18n::MsgId::ConfigSectionBars),
           i18n::tr(i18n::MsgId::CustomConfigTitle),
+          std::wstring_view(L"Inference"),
         };
         int x = 0;
         int column = 0;
         for (const auto label : cols) {
           drawText(out, x, 0, std::wstring(label), state.configCol == column++ ? Style::FooterActive : Style::FooterBlock);
           x += static_cast<int>(textWidth(label)) + 2;
+        }
+        if (state.configCol == 3) {
+          renderInferenceConfig(out, bodyTop, state, cfg);
+          break;
         }
         if (state.configCol == 2) {
           renderCustomViewPicker(out, bodyTop, state, cfg);

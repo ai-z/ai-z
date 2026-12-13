@@ -30,6 +30,68 @@ Run `ai-z --view dashboard.json` to preview without importing it. Add `--debug` 
 
 GPU Fleet shows memory controller activity (`gpu.memory.activity`) separately from VRAM occupancy. It also shows memory clock (`gpu.memory.clock`, MHz) and PCIe throughput (`gpu.pcie.rx`, `gpu.pcie.tx`, MB/s). Each supports `value` and `timeline`. Memory activity also supports `bar`.
 
+## LLM inference
+
+**Timelines** (press `1`) and **System Overview** show an inference panel when a server is present. Select System Overview in **F4 → Custom View** or preview it from the repository root with `./build/ai-z --view examples/views/system-overview.json`. The dashboard scrolls so you can see all servers even on a small terminal. Add `--debug` to try a simulated server without contacting any real ones.
+
+The generation chart shows **server throughput** in tokens per second, summed across concurrent requests. The collector polls about once per second. A first sample, changed task set, missing counter or reset leaves a gap until a rate can be calculated. Idle llama.cpp slots show 0. A short request can finish between polls. Check **Last** for the completed request's reported speed.
+
+### Finding servers
+
+On Linux, AI-Z checks your processes every five seconds and matches listening sockets to supported inference servers. It connects to loopback addresses for local servers listening on loopback or all interfaces. Each server has its own history. Stopping a server removes its panel. Restarting it starts a fresh history.
+
+| Engine | Readings |
+| --- | --- |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) | AI-Z samples `llama-server` at `/slots` for generation, active slots and, where supplied, prompt processing and context. With `--metrics`, `/metrics` also provides deferred requests and recent throughput gauges. |
+| [vLLM](https://docs.vllm.ai/en/stable/usage/metrics/) | AI-Z reads `/metrics` for token rates, running and queued requests, KV cache utilization and mean time to first token (TTFT) for new observations in each interval. |
+| [Ollama](https://docs.ollama.com/api/ps) | `ollama serve` exposes loaded models through `/api/ps`. This endpoint provides no live token counter, so the panel shows model information only. |
+| Other Prometheus exporters | Enter a server URL and exact generation and/or prompt counter names. AI-Z sums the changes across label sets, then divides by elapsed time. Use cumulative token counts. |
+
+### Settings and logs
+
+Open **F4 → Inference**. Use the arrow keys to select a setting and Space or Enter to change it. Press Enter to apply text, Ctrl+U to clear it, Esc to cancel an edit and **S** to save the settings.
+
+- **Monitoring** controls all inference polling. **Local discovery** controls the Linux process scan. Turn discovery off to monitor only a manual source.
+- **Server URL** adds an HTTP(S) base URL such as `http://127.0.0.1:8000`. Use this for a published container port, a service under another user, a remote host or Windows. Use a trusted endpoint. AI-Z makes read-only requests with short timeouts, bypasses proxies and follows no redirects. URLs with embedded credentials, queries or fragments are rejected. Authenticated endpoints are unsupported.
+- **Read timing logs** enables completed llama.cpp timings and the last pair of vLLM throughput averages. On Linux, AI-Z checks an open `--log-file`, redirected stderr/stdout regular files and the systemd journal for services. Journal access requires a readable journal and the optional `libsystemd.so.0` runtime. The initial search is limited to 512 matching journal entries or 128 KiB of file data. AI-Z retains numeric timings and leaves terminal and pipe output alone.
+- **Timing log path** accepts a regular file with llama.cpp or vLLM timing lines. Use it alone or with the server URL. For containers you can supply an exported log file. AI-Z does not access the Docker socket.
+- **Generation counter** and **Prompt counter** map a manual Prometheus endpoint to the two live token rates. Leave these blank for built-in engines.
+
+A custom dashboard controls presentation only. It cannot supply a server URL, select a local file or enable monitoring.
+
+### Custom widgets
+
+Add `{ "type": "inferencePanel" }` for the same panel as System Overview. It hides automatically when there are no sources. For a custom layout, use a `llms` repeat. Outside a repeat, `llm.*` reads the first server.
+
+```json
+{
+  "version": 1,
+  "title": "Inference",
+  "layout": {
+    "type": "repeat",
+    "source": "llms",
+    "item": {
+      "type": "column",
+      "children": [
+        { "type": "value", "label": "Model", "metric": "llm.model" },
+        { "type": "timeline", "label": "Generation", "metric": "llm.generation" },
+        { "type": "value", "label": "Last prompt", "metric": "llm.lastPrompt" }
+      ]
+    }
+  }
+}
+```
+
+| Metric | Widgets | Meaning |
+| --- | --- | --- |
+| `llm.engine`, `llm.model`, `llm.source` | `value` | Server type, model name and available sources |
+| `llm.generation`, `llm.prompt` | `value`, `timeline` | Output and prompt tokens per second during the sample interval |
+| `llm.lastGeneration`, `llm.lastPrompt` | `value` | Most recent logged rates or llama.cpp throughput gauges in tok/s |
+| `llm.active`, `llm.queued` | `value` | Running and waiting requests |
+| `llm.ttft` | `value` | Mean time to first token in milliseconds for the latest interval |
+| `llm.kv.usage` | `value`, `bar` | Mean percentage of KV cache in use across reporting vLLM engines |
+| `llm.context.used`, `llm.context.size` | `value` | Tokens in the active llama.cpp slot buffers and their total capacity |
+
 ## Video activity
 
 Add `{ "type": "gpuVideoBars" }` to a dashboard for the same video bars as GPU Fleet. Each adapter in a `gpus` repeat chooses its own display. Outside a repeat the widget uses the first GPU.
@@ -93,7 +155,7 @@ No separate service or `xpu-smi` installation is required. AI-Z does not elevate
 
 - [Compute Grid](../../examples/views/compute-grid.json): CPU, RAM, GPU, and power timelines.
 - [GPU Fleet](../../examples/views/gpu-fleet.json): one card per GPU.
-- [System Overview](../../examples/views/system-overview.json): CPU, memory, I/O, and top processes.
+- [System Overview](../../examples/views/system-overview.json): LLM inference, CPU, memory, I/O, and top processes.
 - [Compact Meters](../../examples/views/compact-meters.json): per-core bars and a short GPU summary.
 
 Keep the [JSON schema](../../examples/views/view.schema.json) next to a downloaded preset to get editor validation. If you use an LLM to draft a view, give it the schema and the [AI-Z custom-view skill](https://github.com/ai-z/ai-z/blob/master/.github/skills/ai-z-custom-views/SKILL.md).

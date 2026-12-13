@@ -14,7 +14,7 @@
     "label": { "type": "string", "minLength": 1, "maxLength": 80 },
     "percentMetric": {
       "enum": [
-        "cpu.usage", "cpu.hottestCore", "cpu.core.usage", "ram.usage", "gpu.usage", "gpu.vram.usage",
+        "llm.kv.usage", "cpu.usage", "cpu.hottestCore", "cpu.core.usage", "ram.usage", "gpu.usage", "gpu.vram.usage",
         "gpu.memory.activity", "gpu.encoder.usage", "gpu.decoder.usage", "gpu.fan.usage", "gpu.video.activity"
       ]
     },
@@ -24,7 +24,7 @@
         "gpu.memory.activity", "gpu.encoder.usage", "gpu.decoder.usage",
         "gpu.temperature.hotspot", "gpu.temperature.memory", "gpu.voltage", "gpu.fan.rpm", "gpu.fan.usage", "gpu.gtt.used", "gpu.video.activity",
         "gpu.memory.clock", "gpu.pcie.rx", "gpu.pcie.tx", "gpu.pcie.total",
-        "disk.read", "disk.write", "network.rx", "network.tx"
+        "llm.generation", "llm.prompt", "disk.read", "disk.write", "network.rx", "network.tx"
       ]
     },
     "valueMetric": {
@@ -33,6 +33,8 @@
         { "$ref": "#/$defs/timelineMetric" },
         {
           "enum": [
+            "llm.engine", "llm.model", "llm.source", "llm.lastGeneration", "llm.lastPrompt",
+            "llm.active", "llm.queued", "llm.ttft", "llm.context.used", "llm.context.size",
             "cpu.name", "cpu.temperature", "cpu.core.id", "ram.summary", "gpu.index",
             "gpu.power.limit", "gpu.gtt.total", "gpu.throttled", "gpu.ecc.correctable", "gpu.ecc.uncorrectable", "gpu.ecc.deferred",
             "gpu.pcie.link", "gpu.pcie.capacity", "gpu.pcie.status",
@@ -55,6 +57,7 @@
         { "$ref": "#/$defs/timeline" },
         { "$ref": "#/$defs/bar" },
         { "$ref": "#/$defs/gpuVideoBars" },
+        { "$ref": "#/$defs/inferencePanel" },
         { "$ref": "#/$defs/value" },
         { "$ref": "#/$defs/text" },
         { "$ref": "#/$defs/processTable" }
@@ -87,7 +90,7 @@
       "additionalProperties": false,
       "properties": {
         "type": { "const": "repeat" },
-        "source": { "enum": ["gpus", "cpu.cores"] },
+        "source": { "enum": ["gpus", "cpu.cores", "llms"] },
         "maxColumns": { "type": "integer", "minimum": 1, "maximum": 8, "default": 1 },
         "minItemWidth": { "type": "integer", "minimum": 12, "maximum": 120, "default": 24 },
         "item": { "$ref": "#/$defs/node" }
@@ -115,6 +118,13 @@
         "metric": { "$ref": "#/$defs/percentMetric" },
         "style": { "enum": ["solid", "segmented"], "default": "solid" }
       }
+    },
+    "inferencePanel": {
+      "type": "object",
+      "description": "Show one summary and generation chart per inference server, hidden when none are present.",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": { "type": { "const": "inferencePanel" } }
     },
     "gpuVideoBars": {
       "type": "object",

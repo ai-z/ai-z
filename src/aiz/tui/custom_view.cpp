@@ -27,6 +27,19 @@ struct MetricInfo {
 };
 
 constexpr MetricInfo kMetrics[] = {
+  {"llm.engine", ViewMetric::LlmEngine},
+  {"llm.model", ViewMetric::LlmModel},
+  {"llm.source", ViewMetric::LlmSource},
+  {"llm.generation", ViewMetric::LlmGeneration, false, true},
+  {"llm.prompt", ViewMetric::LlmPrompt, false, true},
+  {"llm.lastGeneration", ViewMetric::LlmLastGeneration},
+  {"llm.lastPrompt", ViewMetric::LlmLastPrompt},
+  {"llm.active", ViewMetric::LlmActive},
+  {"llm.queued", ViewMetric::LlmQueued},
+  {"llm.kv.usage", ViewMetric::LlmKv, true},
+  {"llm.ttft", ViewMetric::LlmTtft},
+  {"llm.context.used", ViewMetric::LlmContextUsed},
+  {"llm.context.size", ViewMetric::LlmContextSize},
   {"cpu.usage", ViewMetric::CpuUsage, true, true},
   {"cpu.hottestCore", ViewMetric::CpuHottestCore, true, true},
   {"cpu.core.usage", ViewMetric::CpuCoreUsage, true, false, ViewRepeat::CpuCores},
@@ -171,7 +184,8 @@ ViewNode parseNode(const Json& object, const std::string& path, ViewDefinition& 
     const auto source = textField(object, path, "source");
     if (source == "gpus") node.repeat = ViewRepeat::Gpus;
     else if (source == "cpu.cores") node.repeat = ViewRepeat::CpuCores;
-    else invalid(path + ".source", "expected gpus or cpu.cores");
+    else if (source == "llms") node.repeat = ViewRepeat::Inference;
+    else invalid(path + ".source", "expected gpus, cpu.cores or llms");
     node.maxColumns = intField(object, path, "maxColumns", 1, 1, 8);
     node.minItemWidth = intField(object, path, "minItemWidth", 24, 12, 120);
     node.children.push_back(parseNode(required(object, path, "item"), path + ".item",
@@ -205,6 +219,10 @@ ViewNode parseNode(const Json& object, const std::string& path, ViewDefinition& 
   } else if (type == "text") {
     fields(object, path, {"type", "text"});
     node.label = textField(object, path, "text", 240);
+  } else if (type == "inferencePanel") {
+    fields(object, path, {"type"});
+    if (scope != ViewRepeat::None) invalid(path, "inferencePanel already includes all servers");
+    node.type = ViewWidget::InferencePanel;
   } else if (type == "gpuVideoBars") {
     fields(object, path, {"type"});
     node.type = ViewWidget::GpuVideoBars;

@@ -5,6 +5,7 @@
 #include <aiz/tui/custom_view.h>
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -107,7 +108,13 @@ struct CustomGpuHistory {
   Timeline pcieTotal{240};
 };
 
+struct InferenceHistory {
+  Timeline generation{240};
+  Timeline prompt{240};
+};
+
 struct CustomViewHistory {
+  std::map<std::string, InferenceHistory> inference;
   Timeline cpu{240};
   Timeline hottestCore{240};
   Timeline ram{240};
@@ -134,7 +141,12 @@ struct TuiState {
   // Simple per-screen cursors.
   int benchmarksSel = 0;
   int configSel = 0;
-  int configCol = 0;  // Timelines, H. Bars, Custom View
+  int configCol = 0;  // Timelines, H. Bars, Custom View, Inference
+  int inferenceSel = 0;
+  bool inferenceEditing = false;
+  int inferenceCursor = 0;
+  std::string inferenceInput;
+  std::string inferenceError;
   int customViewSel = 0;
   bool customImportEditing = false;
   bool customImportPending = false;

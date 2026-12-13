@@ -16,9 +16,11 @@ inline constexpr std::size_t kMaxCustomViewBytes = 128 * 1024;
 inline constexpr std::size_t kMaxUserCustomViews = 128;
 inline constexpr std::size_t kMaxCustomViewImportSource = 8192;
 
-enum class ViewWidget { Row, Column, Repeat, Timeline, Bar, Value, Text, ProcessTable, GpuVideoBars };
-enum class ViewRepeat { None, Gpus, CpuCores };
+enum class ViewWidget { Row, Column, Repeat, Timeline, Bar, Value, Text, ProcessTable, GpuVideoBars, InferencePanel };
+enum class ViewRepeat { None, Gpus, CpuCores, Inference };
 enum class ViewMetric {
+  LlmEngine, LlmModel, LlmSource, LlmGeneration, LlmPrompt, LlmLastGeneration, LlmLastPrompt,
+  LlmActive, LlmQueued, LlmKv, LlmTtft, LlmContextUsed, LlmContextSize,
   CpuUsage, CpuHottestCore, CpuCoreUsage, CpuCoreId, CpuName, CpuTemperature,
   RamUsage, RamSummary, GpuUsage, GpuPower, GpuVramUsage, GpuVramUsed, GpuVramTotal,
   GpuIndex, GpuName, GpuTemperature, GpuClock, GpuMemoryActivity, GpuEncoderUsage,

@@ -98,3 +98,21 @@ TEST_CASE("Config saves the selected custom view without changing built-in setti
   fs::remove(temp / "ai-z");
   fs::remove(temp);
 }
+
+TEST_CASE("Inference settings round trip without enabling disabled discovery or logs") {
+  const auto temp = makeTempDir();
+  setEnvVar("XDG_CONFIG_HOME", temp.string());
+  aiz::Config cfg;
+  REQUIRE(cfg.inference.enabled);
+  REQUIRE(cfg.inference.discover);
+  REQUIRE(cfg.inference.logs);
+  cfg.inference.discover = false;
+  cfg.inference.logs = false;
+  cfg.inference.endpoint = "http://localhost:1234";
+  cfg.inference.logFile = "timing logs/llama.log";
+  cfg.inference.generationCounter = "my_engine:tokens_total";
+  cfg.inference.promptCounter = "my_engine:input_total";
+  cfg.save();
+  REQUIRE(aiz::Config::load().inference == cfg.inference);
+  fs::remove_all(temp);
+}

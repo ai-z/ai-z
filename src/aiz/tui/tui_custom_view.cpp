@@ -53,6 +53,7 @@ std::wstring numberText(double value, std::string_view unit = {}) {
 struct Binding {
   std::size_t gpu = 0;
   std::size_t core = 0;
+  std::size_t llm = 0;
 };
 
 struct Reading {
@@ -65,6 +66,7 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
   const auto& latest = state.latest;
   const auto* gpu = binding.gpu < latest.gpus.size() && binding.gpu < state.customGpuCount
       ? &latest.gpus[binding.gpu] : nullptr;
+  const auto* llm = binding.llm < latest.inference.size() ? &latest.inference[binding.llm] : nullptr;
   const auto* core = binding.core < latest.cpuCores.size() ? &latest.cpuCores[binding.core] : nullptr;
   const auto number = [](std::optional<double> value, std::string_view unit) -> Reading {
     return {value, unit, {}};
@@ -75,6 +77,19 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
   const auto text = [](std::string value) -> Reading { return {{}, {}, std::move(value)}; };
   constexpr std::string_view degreesC = "\xC2\xB0" "C";
   switch (metric) {
+    case ViewMetric::LlmEngine: return llm ? text(llm->engine) : Reading{};
+    case ViewMetric::LlmModel: return llm ? text(llm->model) : Reading{};
+    case ViewMetric::LlmSource: return llm ? text(llm->source) : Reading{};
+    case ViewMetric::LlmGeneration: return llm ? number(llm->generation, "tok/s") : Reading{};
+    case ViewMetric::LlmPrompt: return llm ? number(llm->prompt, "tok/s") : Reading{};
+    case ViewMetric::LlmLastGeneration: return llm ? number(llm->lastGeneration, "tok/s") : Reading{};
+    case ViewMetric::LlmLastPrompt: return llm ? number(llm->lastPrompt, "tok/s") : Reading{};
+    case ViewMetric::LlmActive: return llm ? number(llm->active, "") : Reading{};
+    case ViewMetric::LlmQueued: return llm ? number(llm->queued, "") : Reading{};
+    case ViewMetric::LlmKv: return llm ? number(llm->kvPct, "%") : Reading{};
+    case ViewMetric::LlmTtft: return llm ? number(llm->ttftMs, "ms") : Reading{};
+    case ViewMetric::LlmContextUsed: return llm ? number(llm->contextUsed, "tokens") : Reading{};
+    case ViewMetric::LlmContextSize: return llm ? number(llm->contextSize, "tokens") : Reading{};
     case ViewMetric::CpuUsage: return sample(latest.cpu);
     case ViewMetric::CpuHottestCore: return sample(latest.cpuMax);
     case ViewMetric::CpuCoreUsage: return core ? number(core->busyPct, "%") : Reading{};
@@ -140,6 +155,13 @@ const Timeline* timelineFor(const TuiState& state, ViewMetric metric, Binding bi
   const auto* gpu = binding.gpu < state.customGpuCount && binding.gpu < history.gpus.size()
       ? &history.gpus[binding.gpu] : nullptr;
   switch (metric) {
+    case ViewMetric::LlmGeneration:
+    case ViewMetric::LlmPrompt: {
+      if (binding.llm >= state.latest.inference.size()) return nullptr;
+      auto it = history.inference.find(state.latest.inference[binding.llm].id);
+      if (it == history.inference.end()) return nullptr;
+      return metric == ViewMetric::LlmGeneration ? &it->second.generation : &it->second.prompt;
+    }
     case ViewMetric::CpuUsage: return &history.cpu;
     case ViewMetric::CpuHottestCore: return &history.hottestCore;
     case ViewMetric::RamUsage: return &history.ram;
@@ -177,6 +199,18 @@ struct CustomCanvas {
 
   void text(int x, int y, int w, std::wstring_view content, Style style = Style::Value) const {
     if (visible(y)) line(frame, x, screenY(y), w, content, style);
+  }
+
+  void graph(int x, int y, int w, int height, const Timeline& history, double maxValue,
+             int window, TimelineAgg aggregation, TimelineGraphStyle style) const {
+    if (!visible(y, height) || w <= 0) return;
+    Frame chart;
+    chart.resize(w, height);
+    drawScrollingBars(chart, 0, 0, height, w, history, maxValue, window, aggregation, style, true);
+    for (int row = 0; row < height; ++row) {
+      if (!visible(y + row)) continue;
+      for (int col = 0; col < w; ++col) frame.at(x + col, screenY(y + row)) = chart.at(col, row);
+    }
   }
 
   void heading(int x, int y, int w, std::wstring_view content) const {
@@ -258,23 +292,73 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
     heading += L" / " + numberText(maxValue, reading.unit);
   }
   canvas.heading(x, y, w, heading);
-  if (!history || !canvas.visible(y + 1, node.height) || w <= 0) return;
-  Frame chart;
-  chart.resize(w, node.height);
-  drawScrollingBars(chart, 0, 0, node.height, w, *history, maxValue, sampleWindow,
-                    cfg.timelineAgg, node.graphStyle.value_or(cfg.timelineGraphStyle), true);
-  for (int row = 0; row < node.height; ++row) {
-    if (!canvas.visible(y + 1 + row)) continue;
-    for (int col = 0; col < w; ++col) {
-      canvas.frame.at(x + col, canvas.screenY(y + 1 + row)) = chart.at(col, row);
+  if (history) canvas.graph(x, y + 1, w, node.height, *history, maxValue, sampleWindow,
+                            cfg.timelineAgg, node.graphStyle.value_or(cfg.timelineGraphStyle));
+}
+
+// Use the same rows in Timelines and in scrollable custom dashboards.
+int inferencePanel(const CustomCanvas* canvas, const TuiState& state, const Config& cfg,
+                   int x, int top, int width, int budget) {
+  if (!cfg.inference.enabled) return 0;
+  int y = top;
+  for (std::size_t i = 0; i < state.latest.inference.size() && y < top + budget; ++i) {
+    const auto& server = state.latest.inference[i];
+    std::wstring title = L"LLM  " + wideText(server.engine);
+    if (server.pid) title += L"  PID " + std::to_wstring(server.pid);
+    if (!server.address.empty()) title += L"  " + wideText(server.address);
+    title += L"  [" + wideText(server.source) + L"]";
+    if (!server.model.empty()) title += L"  " + wideText(server.model);
+    if (canvas) canvas->heading(x, y, width, title);
+    ++y;
+    if (server.engine == "Ollama" || server.source == "unavailable" || y == top + budget) continue;
+
+    std::wstring rates = L"Generation  ";
+    rates += server.generation ? numberText(*server.generation, "tok/s") : L"N/A";
+    if (server.prompt && (!server.lastPrompt || *server.prompt > 0))
+      rates += L"   Prompt  " + numberText(*server.prompt, "tok/s");
+    if (server.lastGeneration)
+      rates += (server.engine == "vLLM" ? L"   Log avg  " : L"   Last  ") + numberText(*server.lastGeneration, "tok/s");
+    if (server.lastPrompt)
+      rates += (server.engine == "vLLM" ? L"   Log prompt  " : L"   Last prompt  ") + numberText(*server.lastPrompt, "tok/s");
+    if (canvas) canvas->text(x, y, width, rates);
+    ++y;
+    std::wstring extra;
+    const auto whole = [](double n) {
+      char buffer[64]{};
+      std::snprintf(buffer, sizeof(buffer), "%.0f", n);
+      return wideText(buffer);
+    };
+    if (server.active) extra += L"Active  " + whole(*server.active) + L"   ";
+    if (server.queued) extra += L"Queued  " + whole(*server.queued) + L"   ";
+    if (server.kvPct) extra += L"KV cache  " + numberText(*server.kvPct, "%") + L"   ";
+    if (server.ttftMs) extra += L"TTFT  " + numberText(*server.ttftMs, "ms") + L"   ";
+    if (server.contextUsed && server.contextSize)
+      extra += L"Context  " + whole(*server.contextUsed) + L" / " + whole(*server.contextSize);
+    if (!extra.empty() && y < top + budget) {
+      if (canvas) canvas->text(x, y, width, extra);
+      ++y;
     }
+    const int height = std::min(2, top + budget - y);
+    if (height <= 0 || server.source == "file" || server.source == "journal") continue;
+    if (canvas && canvas->visible(y, height) && width > 0) {
+      const auto* history = timelineFor(state, ViewMetric::LlmGeneration, Binding{.llm = i});
+      if (history) {
+        const int window = std::clamp<int>(cfg.timelineSamples, 1, 4096);
+        const auto peak = std::max(1.0, history->maxLast(std::max(width, window)));
+        canvas->graph(x, y, width, height, *history, peak, window, cfg.timelineAgg, cfg.timelineGraphStyle);
+      }
+    }
+    y += height;
   }
+  return y - top;
 }
 
 // Coordinates are in the unscrolled dashboard. Only paint visible rows.
 int layout(const ViewNode& node, const TuiState& state, const Config& cfg, const CustomCanvas* canvas,
            Binding binding, int x, int y, int w) {
   constexpr int gap = 2;
+  if (node.type == ViewWidget::InferencePanel)
+    return inferencePanel(canvas, state, cfg, x, y, w, static_cast<int>(state.latest.inference.size()) * 5);
   if (node.type == ViewWidget::GpuVideoBars) {
     // Keep explicitly requested encoder/decoder metrics independent. Only
     // this widget changes which bars it draws for the current adapter.
@@ -310,7 +394,10 @@ int layout(const ViewNode& node, const TuiState& state, const Config& cfg, const
   }
   if (node.type == ViewWidget::Repeat) {
     const bool gpu = node.repeat == ViewRepeat::Gpus;
-    const auto count = static_cast<int>(gpu ? state.customGpuCount : state.latest.cpuCores.size());
+    const bool llm = node.repeat == ViewRepeat::Inference;
+    const auto count = static_cast<int>(gpu ? state.customGpuCount :
+        llm ? state.latest.inference.size() : state.latest.cpuCores.size());
+    if (llm && count == 0) return 0;
     if (count == 0) {
       if (canvas) canvas->text(x, y, w, msg::tr(gpu ? MsgId::CustomNoGpus : MsgId::CpuMetersUnavailable));
       return 1;
@@ -336,7 +423,7 @@ int layout(const ViewNode& node, const TuiState& state, const Config& cfg, const
           const int i = row * columns + column;
           if (i >= count) break;
           auto item = binding;
-          (gpu ? item.gpu : item.core) = static_cast<std::size_t>(i);
+          (gpu ? item.gpu : llm ? item.llm : item.core) = static_cast<std::size_t>(i);
           layout(node.children.front(), state, cfg, canvas, item, x + column * (cellWidth + gap),
                  y + row * stride, cellWidth);
         }
@@ -437,6 +524,71 @@ void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg) {
        Style::Section);
 }
 
+int renderInferenceSummary(Frame& frame, const TuiState& state, const Config& cfg, int top, int available) {
+  const CustomCanvas canvas{frame, 1 - top, 1 - top + available};
+  return inferencePanel(&canvas, state, cfg, 0, 0, frame.width, available);
+}
+
+static void editLine(Frame& frame, int bodyTop, std::string_view input, int position) {
+  const int width = frame.width;
+  const auto cursor = std::min(input.size(), static_cast<std::size_t>(position));
+  const auto before = wideText(input.substr(0, cursor));
+  const auto after = wideText(input.substr(cursor));
+  const auto caret = after.empty() ? std::wstring_view(L" ") : std::wstring_view(after).substr(0, 1);
+  auto visibleBefore = std::wstring_view(before);
+  auto beforeWidth = textWidth(visibleBefore);
+  const auto caretWidth = textWidth(caret);
+  while (!visibleBefore.empty() && beforeWidth + caretWidth > static_cast<std::size_t>(width)) {
+    beforeWidth -= textWidth(visibleBefore.substr(0, 1));
+    visibleBefore.remove_prefix(1);
+  }
+  const int x = static_cast<int>(beforeWidth);
+  line(frame, 0, bodyTop, width, visibleBefore);
+  line(frame, x, bodyTop, width - x, after);
+  line(frame, x, bodyTop, width - x, caret, Style::FooterActive);
+}
+
+std::string& inferenceSetting(InferenceConfig& cfg, int row) {
+  if (row == 3) return cfg.endpoint;
+  if (row == 4) return cfg.logFile;
+  if (row == 5) return cfg.generationCounter;
+  return cfg.promptCounter;
+}
+
+void renderInferenceConfig(Frame& frame, int top, const TuiState& state, const Config& cfg) {
+  const auto& settings = cfg.inference;
+  const auto toggle = [](bool on) { return on ? L"On" : L"Off"; };
+  const std::wstring labels[] = {L"Monitoring", L"Local discovery (Linux)", L"Read timing logs",
+      L"Server URL", L"Timing log path", L"Generation counter", L"Prompt counter"};
+  const std::wstring values[] = {toggle(settings.enabled), toggle(settings.discover), toggle(settings.logs),
+      wideText(settings.endpoint), wideText(settings.logFile), wideText(settings.generationCounter),
+      wideText(settings.promptCounter)};
+  const auto write = [&](const std::wstring& value, Style style) {
+    if (top < frame.height - 1) line(frame, 0, top++, frame.width, value, style);
+  };
+  if (state.inferenceEditing) {
+    write(labels[state.inferenceSel], Style::Section);
+    if (top < frame.height - 1) editLine(frame, top++, state.inferenceInput, state.inferenceCursor);
+    write(L"Enter to apply   Ctrl+U to clear   Esc to cancel", Style::Section);
+    if (!state.inferenceError.empty()) write(wideText(state.inferenceError), Style::Warning);
+    return;
+  }
+  write(L"Space or Enter to change   Tab to switch sections   S to save   D to reset", Style::Section);
+  for (int i = 0; i < 7; ++i) {
+    const bool selected = i == state.inferenceSel;
+    std::wstring label = (selected ? L"> " : L"  ") + labels[i];
+    label.resize(29, L' ');
+    write(label + (values[i].empty() ? L"--" : values[i]), selected ? Style::FooterActive : Style::Value);
+  }
+  write(L"", Style::Section);
+  write(L"Optional HTTP(S) base URL, e.g. http://127.0.0.1:8000", Style::Section);
+  write(L"Use a regular file for llama.cpp or vLLM. Counter names are optional", Style::Section);
+  write(L"for Prometheus servers with custom token metrics.", Style::Section);
+  write(L"", Style::Section);
+  for (const auto& row : state.latest.inference)
+    write(wideText(row.engine + "  " + row.address + "  [" + row.source + "]  " + row.model), Style::Value);
+}
+
 void renderCustomViewPicker(Frame& frame, int bodyTop, const TuiState& state, const Config& cfg) {
   const int width = frame.width;
   const int bottom = frame.height - 2;
@@ -444,22 +596,7 @@ void renderCustomViewPicker(Frame& frame, int bodyTop, const TuiState& state, co
   if (state.customImportEditing) {
     line(frame, 0, bodyTop++, width, msg::tr(MsgId::CustomImportTitle), Style::Section);
     if (bodyTop >= bottom) return;
-    const std::string_view input = state.customImportSource;
-    const auto cursor = std::min(input.size(), static_cast<std::size_t>(state.customImportCursor));
-    const auto before = wideText(input.substr(0, cursor));
-    const auto after = wideText(input.substr(cursor));
-    const auto caret = after.empty() ? std::wstring_view(L" ") : std::wstring_view(after).substr(0, 1);
-    auto visibleBefore = std::wstring_view(before);
-    auto beforeWidth = textWidth(visibleBefore);
-    const auto caretWidth = textWidth(caret);
-    while (!visibleBefore.empty() && beforeWidth + caretWidth > static_cast<std::size_t>(width)) {
-      beforeWidth -= textWidth(visibleBefore.substr(0, 1));
-      visibleBefore.remove_prefix(1);
-    }
-    const int x = static_cast<int>(beforeWidth);
-    line(frame, 0, bodyTop, width, visibleBefore);
-    line(frame, x, bodyTop, width - x, after);
-    line(frame, x, bodyTop++, width - x, caret, Style::FooterActive);
+    editLine(frame, bodyTop++, state.customImportSource, state.customImportCursor);
     if (bodyTop < bottom) {
       if (state.customImportError.empty()) line(frame, 0, bodyTop, width, msg::tr(MsgId::CustomImportHint), Style::Section);
       else line(frame, 0, bodyTop, width, wideText(state.customImportError), Style::Warning);

@@ -21,6 +21,9 @@ std::optional<std::size_t> configuredCustomView(const TuiState& state, const Con
 const ViewEntry* highlightedCustomView(const TuiState& state);
 const ViewDefinition* activeCustomView(const TuiState& state, const Config& cfg);
 int maxCustomScroll(const TuiState& state, const Config& cfg, const Viewport& vp);
+int renderInferenceSummary(Frame& frame, const TuiState& state, const Config& cfg, int top, int available);
+void renderInferenceConfig(Frame& frame, int top, const TuiState& state, const Config& cfg);
+std::string& inferenceSetting(InferenceConfig& cfg, int row);
 void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg);
 void renderCustomViewPicker(Frame& frame, int bodyTop, const TuiState& state, const Config& cfg);
 
