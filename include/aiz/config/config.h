@@ -25,7 +25,19 @@ enum class TimelineGraphStyle {
   Smooth,  // Half-block characters for smooth lines
 };
 
+struct InferenceConfig {
+  bool enabled = true;
+  bool discover = true;
+  bool logs = true;
+  std::string endpoint;
+  std::string logFile;
+  std::string generationCounter;
+  std::string promptCounter;
+  bool operator==(const InferenceConfig&) const = default;
+};
+
 struct Config {
+  InferenceConfig inference;
   // Display toggles
   bool showCpu = true;
   bool showCpuHot = true;

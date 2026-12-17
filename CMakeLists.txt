@@ -341,7 +341,15 @@ if (AI_Z_BUILD_CLI)
   add_library(aiz-custom-view STATIC src/aiz/tui/custom_view.cpp src/aiz/tui/custom_view_import.cpp)
   target_include_directories(aiz-custom-view PUBLIC include PRIVATE "${AI_Z_GENERATED_DIR}")
   target_link_libraries(aiz-custom-view PRIVATE nlohmann_json::nlohmann_json CURL::libcurl)
-  target_link_libraries(ai-z PRIVATE aiz-custom-view)
+  add_library(aiz-inference STATIC
+    src/aiz/metrics/inference.cpp
+    src/aiz/metrics/inference_parsers.cpp
+  )
+  if (AI_Z_PLATFORM_LINUX)
+    target_sources(aiz-inference PRIVATE src/aiz/platform/linux/inference_linux.cpp)
+  endif()
+  target_link_libraries(aiz-inference PRIVATE aiz-core nlohmann_json::nlohmann_json CURL::libcurl)
+  target_link_libraries(ai-z PRIVATE aiz-custom-view aiz-inference)
   target_sources(ai-z PRIVATE
     src/aiz/tui/ftxui_ui.cpp
     src/aiz/tui/tui_core.cpp

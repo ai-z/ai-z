@@ -69,6 +69,15 @@ Press I in the picker to import a local JSON file or a direct HTTPS link to one.
 .TP
 .B 5
 Cycle through available custom dashboards without changing the saved selection.
+.SH INFERENCE
+Timelines and System Overview show available LLM servers and token rates.
+On Linux, AI-Z discovers local llama.cpp, vLLM and Ollama servers owned by
+your user. Ollama shows model information only. AI-Z can read numeric timing
+reports from regular files or the systemd journal.
+.PP
+Open F4 > Inference to disable monitoring, discovery or log access,
+supply an HTTP(S) server URL or a log file, or map Prometheus token counters.
+Press S to save. Debug mode uses simulated inference data.
 .SH BENCHMARKS
 On Linux, HIP benchmarks measure pinned host to GPU and GPU to host transfers,
 FP16, FP32 and FP64 fused multiply-adds, and INT4 and INT8 dot products.

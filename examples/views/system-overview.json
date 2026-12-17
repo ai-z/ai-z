@@ -5,6 +5,7 @@
   "layout": {
     "type": "column",
     "children": [
+      { "type": "inferencePanel" },
       { "type": "timeline", "label": "CPU history", "metric": "cpu.usage", "style": "braille" },
       {
         "type": "row",

@@ -182,6 +182,13 @@ Config Config::load() {
     else if (key == "timelineAgg") cfg.timelineAgg = parseTimelineAgg(val, cfg.timelineAgg);
     else if (key == "timelineGraphStyle") cfg.timelineGraphStyle = parseTimelineGraphStyle(val, cfg.timelineGraphStyle);
     else if (key == "metricNameColor") cfg.metricNameColor = parseMetricNameColor(val, cfg.metricNameColor);
+    else if (key == "llmEnabled") cfg.inference.enabled = parseBool(val, cfg.inference.enabled);
+    else if (key == "llmDiscover") cfg.inference.discover = parseBool(val, cfg.inference.discover);
+    else if (key == "llmLogs") cfg.inference.logs = parseBool(val, cfg.inference.logs);
+    else if (key == "llmEndpoint") cfg.inference.endpoint = val;
+    else if (key == "llmLogFile") cfg.inference.logFile = val;
+    else if (key == "llmGenerationCounter") cfg.inference.generationCounter = val;
+    else if (key == "llmPromptCounter") cfg.inference.promptCounter = val;
     else if (key == "customView" && !val.empty()) cfg.customView = val;
   }
 
@@ -240,6 +247,13 @@ void Config::save() const {
   out << "timelineAgg=" << timelineAggToString(timelineAgg) << "\n";
   out << "timelineGraphStyle=" << timelineGraphStyleToString(timelineGraphStyle) << "\n";
   out << "metricNameColor=" << metricNameColorToString(metricNameColor) << "\n";
+  out << "llmEnabled=" << inference.enabled << "\n";
+  out << "llmDiscover=" << inference.discover << "\n";
+  out << "llmLogs=" << inference.logs << "\n";
+  out << "llmEndpoint=" << inference.endpoint << "\n";
+  out << "llmLogFile=" << inference.logFile << "\n";
+  out << "llmGenerationCounter=" << inference.generationCounter << "\n";
+  out << "llmPromptCounter=" << inference.promptCounter << "\n";
   out << "customView=" << customView << "\n";
 }
 

@@ -476,3 +476,84 @@ TEST_CASE("Combined-only video replaces the split panels in bars, timelines and 
   REQUIRE(shows(frame, L"DEC:66%"));
   REQUIRE(!shows(frame, L"Video (VCN)"));
 }
+
+TEST_CASE("Inference auto-hides, preserves per-server rates and renders the same summary on Timelines") {
+  aiz::Config cfg;
+  cfg.customView = "builtin:system-overview";
+  aiz::TuiState state;
+  state.customViews = aiz::loadCustomViews({});
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
+  aiz::Frame frame;
+  const auto draw = [&] { aiz::renderFrame(frame, {100, 40}, state, cfg, false); };
+  draw();
+  REQUIRE(!shows(frame, L"LLM  "));
+  REQUIRE(rowText(frame, 1).find(L"CPU history") == 0);
+  aiz::InferenceTelemetry a;
+  a.id = "one";
+  a.engine = "llama.cpp";
+  a.source = "slots + journal";
+  a.generation = 0;
+  a.lastGeneration = 54.2;
+  a.active = 0;
+  aiz::InferenceTelemetry b;
+  b.id = "two";
+  b.engine = "vLLM";
+  b.source = "metrics";
+  b.generation = 15.2;
+  b.prompt = 520;
+  b.kvPct = 24;
+  b.ttftMs = 50;
+  state.latest.inference = {a, b};
+  state.customHistory.inference[a.id].generation.push(33);
+  state.customHistory.inference[b.id].generation.push(72);
+  draw();
+  REQUIRE(shows(frame, L"slots + journal"));
+  REQUIRE(shows(frame, L"Generation  0.0 tok/s"));
+  REQUIRE(shows(frame, L"Last  54.2 tok/s"));
+  REQUIRE(shows(frame, L"Generation  15.2 tok/s"));
+  REQUIRE(shows(frame, L"KV cache  24.0%"));
+  REQUIRE(shows(frame, L"TTFT  50.0 ms"));
+  aiz::applyCommand(state, cfg, aiz::Command::ViewTimelines);
+  draw();
+  REQUIRE(shows(frame, L"Generation  0.0 tok/s"));
+  REQUIRE(shows(frame, L"LLM  vLLM"));
+  std::string error;
+  state.overrideView = aiz::parseCustomView(R"({"version":1,"title":"Servers","layout":{
+    "type":"repeat","source":"llms","item":{"type":"column","children":[
+      {"type":"value","label":"Engine","metric":"llm.engine"},
+      {"type":"timeline","label":"Rate","metric":"llm.generation","height":2},
+      {"type":"bar","label":"Cache","metric":"llm.kv.usage"}
+    ]}}})", error);
+  REQUIRE(state.overrideView.has_value());
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
+  draw();
+  REQUIRE(shows(frame, L"Rate: 0.0 tok/s / 33.0 tok/s"));
+  REQUIRE(shows(frame, L"Rate: 15.2 tok/s / 72.0 tok/s"));
+  REQUIRE(shows(frame, L"Cache: N/A"));
+  REQUIRE(shows(frame, L"Cache: 24.0%"));
+  for (int w : {1, 9, 20, 50}) aiz::renderFrame(frame, {w, 5}, state, cfg, false);
+}
+
+TEST_CASE("Config has independent inference controls and an optional endpoint editor") {
+  aiz::Config cfg;
+  aiz::TuiState state;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  press(aiz::Command::NavConfig);
+  for (int i = 0; i < 3; ++i) press(aiz::Command::NextConfigColumn);
+  aiz::Frame frame;
+  aiz::renderFrame(frame, {88, 20}, state, cfg, false);
+  REQUIRE(shows(frame, L"Inference"));
+  REQUIRE(shows(frame, L"Local discovery"));
+  press(aiz::Command::Down);
+  press(aiz::Command::Toggle);
+  REQUIRE(!cfg.inference.discover);
+  REQUIRE(cfg.inference.enabled);
+  press(aiz::Command::Down);
+  press(aiz::Command::Toggle);
+  REQUIRE(!cfg.inference.logs);
+  press(aiz::Command::Down);
+  cfg.inference.endpoint = "http://localhost:1234";
+  press(aiz::Command::Activate);
+  REQUIRE(state.inferenceEditing);
+  REQUIRE(state.inferenceInput == cfg.inference.endpoint);
+}

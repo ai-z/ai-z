@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <clocale>
 #include <cstdlib>
 #include <cstring>
@@ -70,6 +71,7 @@
 #include "ncurses_bootprobe.h"
 #include "ncurses_bench_rows.h"
 #include "tui_widgets.h"
+#include "../metrics/inference.h"
 
 namespace aiz {
 
@@ -101,6 +103,15 @@ static void updateCustomHistory(TuiState& state, std::size_t capacity) {
   pushSample(history.diskWrite, latest.diskWrite);
   pushSample(history.networkRx, latest.netRx);
   pushSample(history.networkTx, latest.netTx);
+  std::erase_if(history.inference, [&](const auto& entry) {
+    return std::none_of(latest.inference.begin(), latest.inference.end(),
+                        [&](const auto& server) { return server.id == entry.first; });
+  });
+  for (const auto& server : latest.inference) {
+    auto& series = history.inference[server.id];
+    push(series.generation, server.generation);
+    push(series.prompt, server.prompt);
+  }
   const auto gpuCount = std::min(state.customGpuCount, latest.gpus.size());
   if (history.gpus.size() < gpuCount) history.gpus.resize(gpuCount);
   for (std::size_t i = 0; i < gpuCount; ++i) {
@@ -753,7 +764,13 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   importInputOptions.cursor_position = &state.customImportCursor;
   importInputOptions.multiline = false;
   auto importInput = ftxui::Input(std::move(importInputOptions));
+  ftxui::InputOption inferenceOptions;
+  inferenceOptions.content = &state.inferenceInput;
+  inferenceOptions.cursor_position = &state.inferenceCursor;
+  inferenceOptions.multiline = false;
+  auto inferenceInput = ftxui::Input(std::move(inferenceOptions));
   bool importPasting = false;
+  bool inferencePasting = false;
   bool importPasteInvalid = false;
 
   const auto inViewPicker = [&] { return state.screen == Screen::Config && state.configCol == 2; };
@@ -839,6 +856,40 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       return false;
     }
     std::lock_guard lock(stateMutex);
+
+    if (state.inferenceEditing) {
+      using ftxui::Event;
+      if (event == Event::Special("\x1b[200~")) {
+        inferencePasting = true;
+      } else if (event == Event::Special("\x1b[201~")) {
+        inferencePasting = false;
+      } else if (inferencePasting && (!event.is_character() || !state.inferenceError.empty())) {
+        if (event == Event::Return || event == Event::Tab) {
+          state.inferenceInput.clear();
+          state.inferenceCursor = 0;
+          state.inferenceError = "Paste a single line.";
+        }
+      } else if (event == Event::Escape) {
+        state.inferenceEditing = false;
+      } else if (event == Event::Return) {
+        const auto value = trimAscii(state.inferenceInput);
+        if (value.size() > 2048 || value.find_first_of("\r\n") != value.npos) {
+          state.inferenceError = "Enter a single line of up to 2048 bytes.";
+        } else if (state.inferenceSel == 3 && !inference::validEndpoint(value)) {
+          state.inferenceError = "Use an HTTP(S) base URL without credentials, query or fragment.";
+        } else {
+          inferenceSetting(cfg.inference, state.inferenceSel) = value;
+          state.inferenceEditing = false;
+        }
+      } else if (event == Event::CtrlU) {
+        state.inferenceInput.clear();
+        state.inferenceCursor = 0;
+        state.inferenceError.clear();
+      } else if (!event.is_mouse() && (!event.is_character() || state.inferenceInput.size() <= 2048)) {
+        if (inferenceInput->OnEvent(event)) state.inferenceError.clear();
+      }
+      return true;
+    }
 
     if (inViewPicker() && state.customImportEditing) {
       using ftxui::Event;
@@ -983,6 +1034,29 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     
     return false;
   });
+
+  // HTTP and journal I/O must not delay the GPU sampler or hold the UI lock.
+  std::jthread inferenceWorker;
+  if (!debugMode) {
+    inferenceWorker = std::jthread([&](std::stop_token stop) {
+      inference::Monitor monitor;
+      while (!stop.stop_requested()) {
+        const auto next = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        InferenceConfig settings;
+        {
+          std::lock_guard lock(stateMutex);
+          settings = cfg.inference;
+        }
+        auto rows = monitor.sample(settings, stop);
+        {
+          std::lock_guard lock(stateMutex);
+          if (settings == cfg.inference) state.latest.inference = std::move(rows);
+        }
+        while (!stop.stop_requested() && std::chrono::steady_clock::now() < next)
+          std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      }
+    });
+  }
 
   // Background update loop
   std::atomic<bool> stopUpdate{false};
@@ -1250,6 +1324,24 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         if (!gs.utilPct && i < gpuSamples.size() && gpuSamples[i]) gs.utilPct = gpuSamples[i]->value;
         state.latest.gpus.push_back(std::move(gs));
       }
+      if (!cfg.inference.enabled) state.latest.inference.clear();
+      else if (debugMode) {
+        InferenceTelemetry demo;
+        demo.id = "demo";
+        demo.engine = "llama.cpp";
+        demo.model = "Demo 8B";
+        demo.pid = 1000;
+        demo.address = ":8080";
+        demo.source = "simulated";
+        demo.generation = 45.0 + 6 * std::sin(uiTick * 0.25);
+        demo.lastGeneration = 46.3;
+        demo.lastPrompt = 924.8;
+        demo.active = 1;
+        demo.queued = 0;
+        demo.contextUsed = 9200 + uiTick % 1000;
+        demo.contextSize = 32768;
+        state.latest.inference = {std::move(demo)};
+      }
       updateCustomHistory(state, customHistorySamples);
       state.customCpuProcesses = std::move(cpuProcesses);
       state.customRamProcesses = std::move(ramProcesses);
@@ -1356,6 +1448,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   
   // Cleanup
   stopUpdate = true;
+  inferenceWorker.request_stop();
   cancelImport.store(true);
   if (viewImport.valid()) viewImport.wait();
   if (updateThread.joinable()) {

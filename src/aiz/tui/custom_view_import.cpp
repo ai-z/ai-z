@@ -1,6 +1,6 @@
 #include <aiz/tui/custom_view.h>
 
-#include <curl/curl.h>
+#include "../curl_runtime.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -12,14 +12,6 @@ namespace aiz {
 namespace {
 
 namespace fs = std::filesystem;
-
-struct CurlRuntime {
-  CURLcode status = curl_global_init(CURL_GLOBAL_DEFAULT);
-  ~CurlRuntime() {
-    if (status == CURLE_OK) curl_global_cleanup();
-  }
-};
-const CurlRuntime kCurlRuntime;
 
 struct Download {
   std::string text;
