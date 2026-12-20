@@ -3,9 +3,9 @@ cmake_minimum_required(VERSION 3.16)
 # Versioning
 #
 # - Release builds should pass an explicit override (e.g. from a tag).
-# - Developer builds can derive from git tags (vX.Y.Z) when available.
-# - If neither is available (e.g. source archive without .git), fall back.
-set(AI_Z_VERSION_FALLBACK "0.1.64")
+# - Developer builds can pick up a newer git tag (vX.Y.Z) when available.
+# - An older tag must not roll back the version while preparing a release.
+set(AI_Z_VERSION_FALLBACK "0.4.0")
 set(AI_Z_VERSION_OVERRIDE "" CACHE STRING "Override ai-z version (e.g. 0.1.18)")
 option(AI_Z_VERSION_FROM_GIT "Derive version from git tags (vX.Y.Z) when available" ON)
 
@@ -23,7 +23,9 @@ elseif (AI_Z_VERSION_FROM_GIT)
       ERROR_QUIET
     )
     if (AI_Z_GIT_TAG MATCHES "^v([0-9]+\\.[0-9]+\\.[0-9]+)")
-      set(AI_Z_VERSION "${CMAKE_MATCH_1}")
+      if (CMAKE_MATCH_1 VERSION_GREATER AI_Z_VERSION)
+        set(AI_Z_VERSION "${CMAKE_MATCH_1}")
+      endif()
     endif()
   endif()
 endif()

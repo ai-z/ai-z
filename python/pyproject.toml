@@ -1,13 +1,13 @@
 [build-system]
-requires = ["scikit-build-core>=0.5", "pybind11>=2.11"]
+requires = ["scikit-build-core>=1.0", "pybind11>=2.11"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "ai-z"
-version = "0.1.64"
+version = "0.4.0"
 description = "Hardware metrics library for CPU, RAM, GPU telemetry on Linux"
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
 authors = [
     {name = "AI-Z Contributors"}
 ]
@@ -15,7 +15,6 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: System Administrators",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: C++",
     "Programming Language :: Python :: 3",
@@ -34,16 +33,23 @@ demo = ["rich>=13.0"]
 dev = ["pytest>=7.0", "rich>=13.0"]
 
 [project.urls]
-Homepage = "https://github.com/your-org/ai-z"
-Documentation = "https://github.com/your-org/ai-z#readme"
-Repository = "https://github.com/your-org/ai-z"
-Issues = "https://github.com/your-org/ai-z/issues"
+Homepage = "https://www.ai-z.org"
+Documentation = "https://github.com/ai-z/ai-z/tree/master/python#readme"
+Repository = "https://github.com/ai-z/ai-z"
+Issues = "https://github.com/ai-z/ai-z/issues"
 
 [tool.scikit-build]
 cmake.source-dir = "."
 cmake.build-type = "Release"
 wheel.packages = ["aiz"]
-wheel.py-api = "cp312"
+
+# The native library lives outside python/ in a checkout.
+[tool.scikit-build.sdist.force-include]
+"../CMakeLists.txt" = "core/CMakeLists.txt"
+"../include" = "core/include"
+"../src" = "core/src"
+"../third_party/onnxruntime" = "core/third_party/onnxruntime"
+"../LICENSE" = "core/LICENSE"
 
 [tool.scikit-build.cmake.define]
 CMAKE_BUILD_TYPE = "Release"

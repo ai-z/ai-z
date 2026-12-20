@@ -13,8 +13,12 @@ This Python package provides bindings to the AI-Z C++ metrics library, enabling 
 
 ## Installation
 
+Starting with 0.4.0, the PyPI package provides the `aiz` Python library.
+If you used the `ai-z` command installed by 0.3.1, install the
+[standalone CLI](https://github.com/ai-z/ai-z#install) separately before upgrading.
+
 ```bash
-pip install ai-z
+python -m pip install --upgrade ai-z
 ```
 
 ## Quick Start

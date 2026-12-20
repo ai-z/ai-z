@@ -1,8 +1,7 @@
 # Python bindings for AI-Z metrics (Linux only)
 #
 # This CMakeLists.txt is used by scikit-build-core for pip installs.
-# It includes the parent CMakeLists.txt to get the aiz-core library,
-# then builds the Python extension module linking against it.
+# It builds the extension against aiz-core from the checkout or source archive.
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -16,10 +15,17 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # Disable CLI build - we only need the aiz-core library for Python bindings
 # This skips FTXUI dependency which isn't available in manylinux containers
 set(AI_Z_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 
-# Include the parent project to build aiz-core library
-# This avoids duplicating source lists
-add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/.. ${CMAKE_CURRENT_BINARY_DIR}/ai-z-build EXCLUDE_FROM_ALL)
+if (SKBUILD_PROJECT_VERSION)
+  set(AI_Z_VERSION_OVERRIDE "${SKBUILD_PROJECT_VERSION}" CACHE STRING "" FORCE)
+endif()
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/core/CMakeLists.txt")
+  set(AI_Z_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/core")
+else()
+  set(AI_Z_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
+endif()
+add_subdirectory("${AI_Z_CORE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/ai-z-build" EXCLUDE_FROM_ALL)
 
 # Find Python and pybind11
 find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
@@ -35,3 +41,4 @@ target_link_libraries(_aiz_core PRIVATE aiz-core)
 
 # Install the module
 install(TARGETS _aiz_core DESTINATION aiz)
+install(FILES "${AI_Z_CORE_DIR}/LICENSE" DESTINATION aiz)

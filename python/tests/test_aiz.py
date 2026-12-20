@@ -5,8 +5,10 @@ These tests verify the Python API works correctly. They're designed to pass
 on any Linux system, even without GPU hardware.
 """
 
-import pytest
+from importlib import metadata
 import time
+
+import pytest
 
 
 def test_import():
@@ -19,9 +21,10 @@ def test_import():
 
 
 def test_version():
-    """Test version string is valid."""
+    """The installed distribution and the import must report the same release."""
     import aiz
     version = aiz.__version__
+    assert version == metadata.version("ai-z")
     assert isinstance(version, str)
     # Should be semantic versioning
     parts = version.split('.')

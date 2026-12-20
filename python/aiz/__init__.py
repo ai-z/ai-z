@@ -45,7 +45,7 @@ from ._aiz_core import (
     probe_hardware,
 )
 
-__version__ = "0.1.64"
+__version__ = "0.4.0"
 
 __all__ = [
     # Version
