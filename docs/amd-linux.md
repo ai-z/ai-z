@@ -74,6 +74,8 @@ Press **F3** and select a HIP row, or run `ai-z --bench-report` to run all confi
 
 The PCIe test actively copies pinned memory in each direction and verifies the returned bytes. RX is host to GPU and TX is GPU to host. This works even on a Radeon AI PRO R9700 that exposes no live PCIe traffic counters. Running it creates traffic and can compete with other workloads.
 
+VRAM Read, Write and Copy run on the GPU with 256 MiB buffers. Read and Write count one pass over the data. Copy counts the bytes read from one buffer and written to the other. AI-Z uses HIP events for timing and checks sample values after the runs.
+
 The FP16, FP32 and FP64 tests measure fused multiply-add throughput. INT4 and INT8 use packed signed dot products. They count multiply and add separately. These microbenchmarks exclude compilation and warmup and check the computed results. They measure the generated kernels, so throughput can differ from peak matrix hardware ratings or model inference speeds.
 
-To include all six HIP checks on the first AMD GPU in a test build, run `AI_Z_TEST_HIP=1 ctest --test-dir build -C Release --output-on-failure`. Normal tests run with simulated sensor data and require no GPU.
+To include all nine HIP checks on the first AMD GPU in a test build, run `AI_Z_TEST_HIP=1 ctest --test-dir build -C Release --output-on-failure`. Normal tests run with simulated sensor data and require no GPU.

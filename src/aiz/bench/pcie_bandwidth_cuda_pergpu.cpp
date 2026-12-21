@@ -1,4 +1,5 @@
 #include <aiz/bench/bench.h>
+#include "transfer_check.h"
 
 #ifdef AI_Z_ENABLE_CUDA
 
@@ -185,6 +186,7 @@ public:
       return failCuda("cuStreamCreate", r);
     }
 
+    bench::prepareTransfer(host, bytes);
     const auto rx = measureMemcpyGBps(cu, stream, devmem, host, bytes, true, iters, warmupIters, err);
     if (!rx) {
       (void)cu->cuStreamDestroy_v2(stream);
@@ -195,6 +197,7 @@ public:
     }
 
     err.clear();
+    std::memset(host, 0, bytes);
     const auto tx = measureMemcpyGBps(cu, stream, devmem, host, bytes, false, iters, warmupIters, err);
     if (!tx) {
       (void)cu->cuStreamDestroy_v2(stream);
@@ -204,16 +207,18 @@ public:
       return BenchResult{false, "TX failed: " + err};
     }
 
+    const bool verified = bench::verifyTransfer(host, bytes);
     (void)cu->cuStreamDestroy_v2(stream);
     (void)cu->cuMemFree_v2(devmem);
     (void)cu->cuMemFreeHost(host);
     (void)cu->cuCtxDestroy_v2(ctx);
 
+    if (!verified) return {false, "CUDA transfer verification failed"};
     std::ostringstream out;
     out.setf(std::ios::fixed);
     out.precision(2);
     out << "RX: " << *rx << " GB/s, TX: " << *tx << " GB/s";
-    return BenchResult{true, out.str()};
+    return BenchResult{true, out.str(), *rx, *tx};
   }
 
 private:

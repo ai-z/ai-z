@@ -1,5 +1,5 @@
-#include <aiz/bench/bench.h>
-#include <aiz/bench/factory.h>
+#include "gpu_benchmarks.h"
+#include "gpu_compute.h"
 
 #include <chrono>
 #include <memory>
@@ -8,10 +8,6 @@
 
 namespace aiz {
 
-// Forward declarations for ONNX Runtime benchmarks
-std::unique_ptr<IBenchmark> makeOrtCpuMatMulBenchmark();
-std::unique_ptr<IBenchmark> makeOrtCpuMemoryBandwidthBenchmark();
-
 #ifdef AI_Z_ENABLE_CUDA
 std::unique_ptr<IBenchmark> makePcieBandwidthBenchmarkCuda();
 std::unique_ptr<IBenchmark> makePcieBandwidthRxBenchmarkCuda(unsigned int gpuIndex);
@@ -19,21 +15,17 @@ std::unique_ptr<IBenchmark> makePcieBandwidthTxBenchmarkCuda(unsigned int gpuInd
 
 std::unique_ptr<IBenchmark> makeGpuPcieBandwidthBenchmarkCuda(unsigned int gpuIndex);
 
-std::unique_ptr<IBenchmark> makeGpuFp16BenchmarkCuda(unsigned int gpuIndex);
-std::unique_ptr<IBenchmark> makeGpuFp32BenchmarkCuda(unsigned int gpuIndex);
-std::unique_ptr<IBenchmark> makeGpuFp64BenchmarkCuda(unsigned int gpuIndex);
-std::unique_ptr<IBenchmark> makeGpuInt4BenchmarkCuda(unsigned int gpuIndex);
-std::unique_ptr<IBenchmark> makeGpuInt8BenchmarkCuda(unsigned int gpuIndex);
+std::unique_ptr<IBenchmark> makeGpuComputeCudaBackend(unsigned int gpuIndex, BenchMetric metric);
 #endif
 
 #ifdef AI_Z_ENABLE_OPENCL
 std::unique_ptr<IBenchmark> makeGpuPcieBandwidthBenchmarkOpenclBackend(unsigned int gpuIndex);
-std::unique_ptr<IBenchmark> makeGpuFp32BenchmarkOpenclBackend(unsigned int gpuIndex);
+std::unique_ptr<IBenchmark> makeGpuComputeOpenclBackend(unsigned int gpuIndex, BenchMetric metric);
 #endif
 
 #ifdef AI_Z_ENABLE_VULKAN
 std::unique_ptr<IBenchmark> makeGpuPcieBandwidthBenchmarkVulkanBackend(unsigned int gpuIndex);
-std::unique_ptr<IBenchmark> makeGpuFp32BenchmarkVulkanBackend(unsigned int gpuIndex);
+std::unique_ptr<IBenchmark> makeGpuComputeVulkanBackend(unsigned int gpuIndex, BenchMetric metric);
 #endif
 
 namespace {
@@ -215,67 +207,59 @@ std::unique_ptr<IBenchmark> makeGpuOpenclPcieBandwidthBenchmark(unsigned int gpu
 #endif
 }
 
-std::unique_ptr<IBenchmark> makeGpuFp16Benchmark(unsigned int gpuIndex) {
+std::unique_ptr<IBenchmark> makeCudaCompute(unsigned int gpuIndex, BenchMetric metric) {
 #ifdef AI_Z_ENABLE_CUDA
-  return makeGpuFp16BenchmarkCuda(gpuIndex);
+  return makeGpuComputeCudaBackend(gpuIndex, metric);
 #else
   (void)gpuIndex;
-  return std::make_unique<UnavailableStub>("FP16", "Not built with CUDA backend.");
+  return std::make_unique<UnavailableStub>(std::string("CUDA ") + bench::metricName(metric), "Not built with CUDA backend.");
 #endif
 }
 
+std::unique_ptr<IBenchmark> makeGpuFp16Benchmark(unsigned int gpuIndex) {
+  return makeCudaCompute(gpuIndex, BenchMetric::Fp16);
+}
+
 std::unique_ptr<IBenchmark> makeGpuFp32Benchmark(unsigned int gpuIndex) {
-#ifdef AI_Z_ENABLE_CUDA
-  return makeGpuFp32BenchmarkCuda(gpuIndex);
+  return makeCudaCompute(gpuIndex, BenchMetric::Fp32);
+}
+
+std::unique_ptr<IBenchmark> makeVulkanCompute(unsigned int gpuIndex, BenchMetric metric) {
+#ifdef AI_Z_ENABLE_VULKAN
+  return makeGpuComputeVulkanBackend(gpuIndex, metric);
 #else
   (void)gpuIndex;
-  return std::make_unique<UnavailableStub>("FP32", "Not built with CUDA backend.");
+  return std::make_unique<UnavailableStub>(std::string("Vulkan ") + bench::metricName(metric), "Not built with Vulkan backend.");
 #endif
 }
 
 std::unique_ptr<IBenchmark> makeGpuFp32BenchmarkVulkan(unsigned int gpuIndex) {
-#ifdef AI_Z_ENABLE_VULKAN
-  return makeGpuFp32BenchmarkVulkanBackend(gpuIndex);
+  return makeVulkanCompute(gpuIndex, BenchMetric::Fp32);
+}
+
+std::unique_ptr<IBenchmark> makeOpenClCompute(unsigned int gpuIndex, BenchMetric metric) {
+#ifdef AI_Z_ENABLE_OPENCL
+  return makeGpuComputeOpenclBackend(gpuIndex, metric);
 #else
   (void)gpuIndex;
-  return std::make_unique<UnavailableStub>("Vulkan FLOPS FP32", "Not built with Vulkan backend.");
+  return std::make_unique<UnavailableStub>(std::string("OpenCL ") + bench::metricName(metric), "Not built with OpenCL backend.");
 #endif
 }
 
 std::unique_ptr<IBenchmark> makeGpuFp32BenchmarkOpencl(unsigned int gpuIndex) {
-#ifdef AI_Z_ENABLE_OPENCL
-  return makeGpuFp32BenchmarkOpenclBackend(gpuIndex);
-#else
-  (void)gpuIndex;
-  return std::make_unique<UnavailableStub>("OpenCL FLOPS FP32", "Not built with OpenCL backend.");
-#endif
+  return makeOpenClCompute(gpuIndex, BenchMetric::Fp32);
 }
 
 std::unique_ptr<IBenchmark> makeGpuFp64Benchmark(unsigned int gpuIndex) {
-#ifdef AI_Z_ENABLE_CUDA
-  return makeGpuFp64BenchmarkCuda(gpuIndex);
-#else
-  (void)gpuIndex;
-  return std::make_unique<UnavailableStub>("FP64", "Not built with CUDA backend.");
-#endif
+  return makeCudaCompute(gpuIndex, BenchMetric::Fp64);
 }
 
 std::unique_ptr<IBenchmark> makeGpuInt4Benchmark(unsigned int gpuIndex) {
-#ifdef AI_Z_ENABLE_CUDA
-  return makeGpuInt4BenchmarkCuda(gpuIndex);
-#else
-  (void)gpuIndex;
-  return std::make_unique<UnavailableStub>("INT4", "Not built with CUDA backend.");
-#endif
+  return makeCudaCompute(gpuIndex, BenchMetric::Int4);
 }
 
 std::unique_ptr<IBenchmark> makeGpuInt8Benchmark(unsigned int gpuIndex) {
-#ifdef AI_Z_ENABLE_CUDA
-  return makeGpuInt8BenchmarkCuda(gpuIndex);
-#else
-  (void)gpuIndex;
-  return std::make_unique<UnavailableStub>("INT8", "Not built with CUDA backend.");
-#endif
+  return makeCudaCompute(gpuIndex, BenchMetric::Int8);
 }
 
 std::unique_ptr<IBenchmark> makeCpuFp16FlopsBenchmark() { return std::make_unique<FlopsFp16Stub>(); }

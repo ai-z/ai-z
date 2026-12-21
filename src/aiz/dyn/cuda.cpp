@@ -66,6 +66,7 @@ static void initOnce() {
       !loadRequired(*g_lib, "cuMemFree_v2", api.cuMemFree_v2, g_err) ||
       !loadRequired(*g_lib, "cuMemHostAlloc", api.cuMemHostAlloc, g_err) ||
       !loadRequired(*g_lib, "cuMemFreeHost", api.cuMemFreeHost, g_err) ||
+      !loadRequired(*g_lib, "cuMemcpyDtoH_v2", api.cuMemcpyDtoH_v2, g_err) ||
       !loadRequired(*g_lib, "cuMemcpyHtoDAsync_v2", api.cuMemcpyHtoDAsync_v2, g_err) ||
       !loadRequired(*g_lib, "cuMemcpyDtoHAsync_v2", api.cuMemcpyDtoHAsync_v2, g_err) ||
       !loadRequired(*g_lib, "cuEventCreate", api.cuEventCreate, g_err) ||
@@ -81,6 +82,7 @@ static void initOnce() {
     return;
   }
 
+  loadOptional(*g_lib, "cuDeviceGetPCIBusId", api.cuDeviceGetPCIBusId);
   loadOptional(*g_lib, "cuGetErrorString", g_cuGetErrorString);
 
   // Best-effort init probe.

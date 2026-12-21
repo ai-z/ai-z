@@ -1,30 +1,46 @@
 #include "gpu_benchmarks.h"
+#include "gpu_devices.h"
 
 namespace aiz {
 #if defined(AI_Z_HAS_HIP)
 GpuBenchmarks makeHipBenchmarks(const std::string& pciSlot);
 #endif
 
-GpuBenchmarks makeGpuBenchmarks(unsigned int index, const LinuxGpuDevice* device) {
+GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, unsigned gpuCount) {
   GpuBenchmarks tests;
-  const bool amd = device && device->vendor == GpuVendor::Amd;
+  const auto* device = inventory.device(index);
+  bench::GpuIdentity target;
+  if (device) {
+    target = {device->vendor, bench::parsePciAddress(device->pciSlotName)};
+  } else if (index < inventory.nvmlCount) {
+    target.vendor = GpuVendor::Nvidia;
+    if (auto slot = readNvmlPciBusIdForGpu(index)) target.pci = bench::parsePciAddress(*slot);
+  }
+  const bool amd = target.vendor == GpuVendor::Amd;
+  unsigned cuda = bench::noGpu, vk = bench::noGpu, cl = bench::noGpu;
+#ifdef AI_Z_ENABLE_CUDA
+  if (!amd) cuda = bench::matchGpu(target, bench::cudaDevices(), gpuCount == 1);
+#endif
+#ifdef AI_Z_ENABLE_VULKAN
+  vk = bench::matchGpu(target, bench::vulkanDevices().identities, gpuCount == 1);
+#endif
+#ifdef AI_Z_ENABLE_OPENCL
+  cl = bench::matchGpu(target, bench::openClDevices().identities, gpuCount == 1);
+#endif
   if (amd) {
 #if defined(AI_Z_HAS_HIP)
     tests = makeHipBenchmarks(device->pciSlotName);
 #endif
   } else {
-    tests.push_back(makeGpuCudaPcieBandwidthBenchmark(index));
+    tests.push_back({BenchMetric::Pcie, "CUDA", makeGpuCudaPcieBandwidthBenchmark(cuda)});
   }
-  tests.push_back(makeGpuVulkanPcieBandwidthBenchmark(index));
-  tests.push_back(makeGpuOpenclPcieBandwidthBenchmark(index));
-  tests.push_back(makeGpuFp32BenchmarkVulkan(index));
-  tests.push_back(makeGpuFp32BenchmarkOpencl(index));
-  if (!amd) {
-    tests.push_back(makeGpuFp16Benchmark(index));
-    tests.push_back(makeGpuFp32Benchmark(index));
-    tests.push_back(makeGpuFp64Benchmark(index));
-    tests.push_back(makeGpuInt4Benchmark(index));
-    tests.push_back(makeGpuInt8Benchmark(index));
+  tests.push_back({BenchMetric::Pcie, "Vulkan", makeGpuVulkanPcieBandwidthBenchmark(vk)});
+  tests.push_back({BenchMetric::Pcie, "OpenCL", makeGpuOpenclPcieBandwidthBenchmark(cl)});
+  for (auto metric : {BenchMetric::VramRead, BenchMetric::VramWrite, BenchMetric::VramCopy,
+                      BenchMetric::Fp16, BenchMetric::Fp32, BenchMetric::Fp64, BenchMetric::Int8, BenchMetric::Int4}) {
+    if (!amd) tests.push_back({metric, "CUDA", makeCudaCompute(cuda, metric)});
+    tests.push_back({metric, "Vulkan", makeVulkanCompute(vk, metric)});
+    tests.push_back({metric, "OpenCL", makeOpenClCompute(cl, metric)});
   }
   return tests;
 }

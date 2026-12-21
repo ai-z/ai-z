@@ -115,9 +115,34 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::HardwareFooterKeys:
       return L"r: refresh   Esc: back";
 
-    case MsgId::BenchRunAll: return L"Run all benchmarks";
+    case MsgId::BenchRunAll: return L"Run all";
+    case MsgId::BenchExport: return L"Export HTML";
+    case MsgId::BenchDetails: return L"Details";
+    case MsgId::BenchSummary: return L"Summary";
     case MsgId::BenchUnavailable: return L"unavailable";
-    case MsgId::BenchFooterKeys: return L"Enter: run   Esc: back";
+    case MsgId::BenchEmpty: return L"No available tests. Press D for details.";
+    case MsgId::BenchComplete: return L"Complete";
+    case MsgId::BenchStopped: return L"Stopped";
+    case MsgId::BenchStopping: return L"Stopping after this test";
+    case MsgId::BenchRunning: return L"Running";
+    case MsgId::BenchFailed: return L"Failed";
+    case MsgId::BenchSaved: return L"Saved";
+    case MsgId::BenchExportError: return L"Could not save report";
+    case MsgId::BenchNoResults: return L"Run a test before exporting.";
+    case MsgId::BenchNotRun: return L"Not run";
+    case MsgId::BenchSelect: return L"Select";
+    case MsgId::BenchRun: return L"Run";
+    case MsgId::BenchFold: return L"Collapse";
+    case MsgId::BenchExpand: return L"Expand";
+    case MsgId::BenchStop: return L"Stop";
+    case MsgId::BenchBack: return L"Back";
+    case MsgId::BenchMetric: return L"Test";
+    case MsgId::BenchUnit: return L"Unit";
+    case MsgId::BenchMatMul: return L"Matrix multiply";
+    case MsgId::BenchMemory: return L"Memory bandwidth";
+    case MsgId::BenchHidden: return L"hidden";
+    case MsgId::BenchEmulated: return L"emulated";
+    case MsgId::BenchBoth: return L"RX and TX run together";
   }
   return L"";
 }
@@ -205,9 +230,34 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::HardwareFooterKeys:
       return L"r：刷新   Esc：返回";
 
-    case MsgId::BenchRunAll: return L"运行全部基准测试";
+    case MsgId::BenchRunAll: return L"运行全部";
+    case MsgId::BenchExport: return L"导出 HTML";
+    case MsgId::BenchDetails: return L"详情";
+    case MsgId::BenchSummary: return L"概览";
     case MsgId::BenchUnavailable: return L"不可用";
-    case MsgId::BenchFooterKeys: return L"Enter：运行   Esc：返回";
+    case MsgId::BenchEmpty: return L"无可用测试。按 D 查看详情。";
+    case MsgId::BenchComplete: return L"已完成";
+    case MsgId::BenchStopped: return L"已停止";
+    case MsgId::BenchStopping: return L"当前测试结束后停止";
+    case MsgId::BenchRunning: return L"运行中";
+    case MsgId::BenchFailed: return L"失败";
+    case MsgId::BenchSaved: return L"已保存";
+    case MsgId::BenchExportError: return L"无法保存报告";
+    case MsgId::BenchNoResults: return L"请先运行测试再导出。";
+    case MsgId::BenchNotRun: return L"未运行";
+    case MsgId::BenchSelect: return L"选择";
+    case MsgId::BenchRun: return L"运行";
+    case MsgId::BenchFold: return L"收起";
+    case MsgId::BenchExpand: return L"展开";
+    case MsgId::BenchStop: return L"停止";
+    case MsgId::BenchBack: return L"返回";
+    case MsgId::BenchMetric: return L"测试";
+    case MsgId::BenchUnit: return L"单位";
+    case MsgId::BenchMatMul: return L"矩阵乘法";
+    case MsgId::BenchMemory: return L"内存带宽";
+    case MsgId::BenchHidden: return L"已隐藏";
+    case MsgId::BenchEmulated: return L"模拟";
+    case MsgId::BenchBoth: return L"同时测试接收和发送";
   }
   return L"";
 }

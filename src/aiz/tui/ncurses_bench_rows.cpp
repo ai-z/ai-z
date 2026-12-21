@@ -2,65 +2,44 @@
 
 #include <aiz/bench/factory.h>
 #include "../bench/gpu_benchmarks.h"
-
 #include "ncurses_probe.h"
 
-#include <cstddef>
-#include <memory>
-#include <string>
+#include <algorithm>
 #include <utility>
-#include <vector>
 
 namespace aiz::ncurses {
 
-void rebuildBenchRows(TuiState& state, const HardwareInfo& hw, unsigned int gpuCount, const GpuInventory& inventory) {
-  state.benches.clear();
-  state.benchRowTitles.clear();
-  state.benchRowIsHeader.clear();
-  state.benchResults.clear();
-
-  std::vector<std::string> gpuNames;
-#if defined(_WIN32)
-  gpuNames.resize(gpuCount);
-  for (unsigned int i = 0; i < gpuCount; ++i) gpuNames[i] = "GPU" + std::to_string(i);
-#else
-  gpuNames = parseGpuNames(hw, gpuCount);
-#endif
-
-  auto addHeader = [&](const std::string& title) {
-    state.benches.push_back(nullptr);
-    state.benchRowTitles.push_back(title);
-    state.benchRowIsHeader.push_back(true);
-    state.benchResults.emplace_back();
-  };
-
-  auto addBench = [&](std::unique_ptr<IBenchmark> b) {
-    const std::string title = b ? b->name() : std::string("(null)");
-    state.benches.push_back(std::move(b));
-    state.benchRowTitles.push_back(title);
-    state.benchRowIsHeader.push_back(false);
-    state.benchResults.emplace_back();
-  };
-
-  for (unsigned int gi = 0; gi < gpuCount; ++gi) {
-    std::string gpuName = "unknown";
-    const std::size_t idx = static_cast<std::size_t>(gi);
-    if (idx < gpuNames.size()) gpuName = gpuNames[idx];
-
-    const auto* device = inventory.device(gi);
-    if (device && !device->name.empty()) gpuName = device->name;
-    addHeader("GPU" + std::to_string(gi) + " - " + gpuName);
-    for (auto& test : makeGpuBenchmarks(gi, device)) addBench(std::move(test));
+void buildBenchRows(TuiState& state, const HardwareInfo& hw, unsigned int gpuCount, const GpuInventory& inventory) {
+  auto& view = state.benchmarks;
+  const auto names = parseGpuNames(hw, gpuCount);
+  for (unsigned int i = 0; i < gpuCount; ++i) {
+    const auto* device = inventory.device(i);
+    std::string name = device && !device->name.empty() ? device->name : names[i];
+    if (name == "GPU" + std::to_string(i)) {
+      name = i < state.gpuDeviceNames.size() ? state.gpuDeviceNames[i] : "";
+    }
+    BenchDevice gpu{"GPU " + std::to_string(i), name, {}};
+    for (auto& spec : makeGpuBenchmarks(i, inventory, gpuCount)) gpu.tests.emplace_back(std::move(spec));
+    // Preserve the factory's backend order within each measurement.
+    std::stable_sort(gpu.tests.begin(), gpu.tests.end(), [](const auto& a, const auto& b) {
+      return a.spec.metric < b.spec.metric;
+    });
+    view.devices.push_back(std::move(gpu));
   }
 
-  // If no GPUs are detected, still group GPU inference benches under a GPU header.
-  if (gpuCount == 0) {
-    addHeader("GPU0 - (no GPU detected)");
+  BenchDevice cpu{"CPU", hw.cpuName, {}};
+  cpu.tests.emplace_back(BenchSpec{BenchMetric::MatMul, "CPU", makeOrtCpuMatMulBenchmark()});
+  cpu.tests.emplace_back(BenchSpec{BenchMetric::Memory, "CPU", makeOrtCpuMemoryBandwidthBenchmark()});
+  view.devices.push_back(std::move(cpu));
+  for (int d = 0; d < static_cast<int>(view.devices.size()); ++d) {
+    const auto& tests = view.devices[d].tests;
+    for (int i = 0; i < static_cast<int>(tests.size()); ++i) {
+      if (tests[i].available) {
+        view.selected = {d, i};
+        return;
+      }
+    }
   }
-
-  addHeader("CPU0 - " + (hw.cpuName.empty() ? std::string("unknown") : hw.cpuName));
-  addBench(makeOrtCpuMatMulBenchmark());
-  addBench(makeOrtCpuMemoryBandwidthBenchmark());
 }
 
 }  // namespace aiz::ncurses

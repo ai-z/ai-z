@@ -79,18 +79,49 @@ Open F4 > Inference to disable monitoring, discovery or log access,
 supply an HTTP(S) server URL or a log file, or map Prometheus token counters.
 Press S to save. Debug mode uses simulated inference data.
 .SH BENCHMARKS
+Press B or F3 to open Benchmarks. Use Up and Down to choose a test and
+Left and Right to choose a backend. Press Enter to run the selection.
+Each PCIe test measures host-to-GPU and GPU-to-host transfers together.
+.PP
+VRAM Read, Write and Copy measure effective GPU memory bandwidth in GB/s.
+They use 256 MiB buffers, reduced to as little as 128 MiB when the API
+limits buffer size. Copy uses two buffers and counts both reads and writes.
+Read counts input bytes only. AI-Z verifies sample values or checksums
+after timing. The timed runs exclude setup, warmup and host transfers.
+On integrated GPUs these tests can measure shared system memory.
+.PP
+Press 1 to run all available tests, including those in collapsed sections.
+Esc stops the run after the current test finishes. Press 2 to export
+the results collected so far as HTML. Exporting does not run any tests.
+.PP
+Press Space to collapse or expand a device and D to show or hide
+unavailable tests. An asterisk marks an emulated result.
+.PP
+CUDA, Vulkan, OpenCL and HIP use the same arithmetic workload. Each work item
+runs four independent floating-point multiply-adds or one packed integer
+dot product per iteration. INT8 uses four signed bytes and INT4 uses
+eight signed nibbles. Each multiply-add counts as two operations.
+AI-Z checks sample outputs against CPU calculations before showing results.
+The FP64 check uses the residual lost when rounding to FP32.
+.PP
+These tests measure shader or compute kernel throughput. Tensor core
+matrix throughput requires a different workload. Emulated tests use
+wider instructions to unpack integers or round each step to half precision.
+Compare results with the same emulation status and benchmark version.
+FP64 requires device and driver support.
+.PP
 On Linux, HIP benchmarks measure pinned host to GPU and GPU to host transfers,
 FP16, FP32 and FP64 fused multiply-adds, and INT4 and INT8 dot products.
-The transfer benchmark actively moves data and works without live PCIe counters.
+The PCIe tests actively transfer data and work without live PCIe counters.
 .PP
-Some benchmarks depend on optional GPU backends (e.g. CUDA, HIP, Vulkan, OpenCL).
-If a backend was not built in, or if the required runtime libraries/drivers are missing on the system,
-the benchmark may appear as unavailable.
-
-CUDA support is runtime-optional: it becomes available when the NVIDIA driver (libcuda) is present.
-The CUDA Toolkit (nvcc) is not required to run the built-in CUDA benchmarks.
-Some CUDA compute benchmarks may use a compatibility fallback when native instructions are not supported
-by the current GPU/driver (results may be labeled as emulated).
+The CPU memory test times single-threaded copies and counts bytes read plus
+bytes written. Only the CPU matrix multiplication test requires ONNX Runtime.
+.PP
+Available tests depend on the build, runtime libraries and hardware.
+On multi-GPU systems, AI-Z matches devices by PCI address. A backend
+with no unambiguous match is unavailable. The command-line report shows
+unavailable tests as n/a and records failures for tests that ran.
+CUDA uses the NVIDIA driver (libcuda) and requires no CUDA Toolkit.
 .SH FILES
 .TP
 .I ~/.config/ai-z/config.ini

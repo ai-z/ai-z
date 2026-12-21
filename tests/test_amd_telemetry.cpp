@@ -192,16 +192,17 @@ TEST_CASE("Mixed GPU inventory and AMD process samples use PCI addresses and dis
 
 TEST_CASE("AMD benchmarks select the HIP suite when built and keep portable backends") {
   const auto gpu = radeon("0000:07:00.0");
-  const auto tests = aiz::makeGpuBenchmarks(1, &gpu);
+  const auto tests = aiz::makeGpuBenchmarks(1, {1, {gpu}}, 2);
   unsigned hip = 0, portable = 0;
   for (const auto& test : tests) {
-    const auto name = test->name();
+    const auto name = test.benchmark->name();
+    REQUIRE(name.starts_with(test.backend));
     if (name.starts_with("HIP ")) ++hip;
     if (name.find("OpenCL") != std::string::npos || name.find("Vulkan") != std::string::npos) ++portable;
     REQUIRE(name.find("CUDA") == std::string::npos);
   }
-  REQUIRE(portable == 4);
-  REQUIRE((hip == 0 || hip == 6));
+  REQUIRE(portable == 18);
+  REQUIRE((hip == 0 || hip == 9));
   REQUIRE(tests.size() == portable + hip);
 
   // Opt in on a real machine. The ordinary suite does not need a GPU.
@@ -210,13 +211,13 @@ TEST_CASE("AMD benchmarks select the HIP suite when built and keep portable back
   unsigned passed = 0;
   for (const auto& d : aiz::enumerateLinuxGpus()) {
     if (d.vendor != aiz::GpuVendor::Amd) continue;
-    for (const auto& test : aiz::makeGpuBenchmarks(d.index, &d)) {
-      if (!test->name().starts_with("HIP ")) continue;
-      REQUIRE(test->isAvailable());
-      REQUIRE(test->run().ok);
+    for (const auto& test : aiz::makeGpuBenchmarks(0, {0, {d}}, 1)) {
+      if (test.backend != "HIP") continue;
+      REQUIRE(test.benchmark->isAvailable());
+      REQUIRE(test.benchmark->run().ok);
       ++passed;
     }
     break;
   }
-  REQUIRE(passed == 6);
+  REQUIRE(passed == 9);
 }

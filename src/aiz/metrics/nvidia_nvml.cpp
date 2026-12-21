@@ -174,6 +174,13 @@ struct nvmlUtilization_t {
   unsigned int memory;
 };
 
+// nvmlDeviceGetPciInfo_v3 uses the extended, domain-qualified bus ID.
+struct nvmlPciInfo_t {
+  char busIdLegacy[16];
+  unsigned int domain, bus, device, pciDeviceId, pciSubSystemId;
+  char busId[32];
+};
+
 struct nvmlMemory_t {
   std::uint64_t total;
   std::uint64_t free;
@@ -208,6 +215,7 @@ using nvmlDeviceGetPowerState_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int* /
 using nvmlDeviceGetPcieThroughput_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int /*counter*/, unsigned int* /*valueKBps*/);
 using nvmlDeviceGetCurrPcieLinkGeneration_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int* /*gen*/);
 using nvmlDeviceGetCurrPcieLinkWidth_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int* /*width*/);
+using nvmlDeviceGetPciInfo_v3_t = nvmlReturn_t (*)(nvmlDevice_t, nvmlPciInfo_t*);
 using nvmlDeviceGetName_t = nvmlReturn_t (*)(nvmlDevice_t, char* /*name*/, unsigned int /*length*/);
 using nvmlSystemGetNVMLVersion_t = nvmlReturn_t (*)(char* /*version*/, unsigned int /*length*/);
 using nvmlSystemGetDriverVersion_t = nvmlReturn_t (*)(char* /*version*/, unsigned int /*length*/);
@@ -243,6 +251,7 @@ struct NvmlApi {
   nvmlDeviceGetPcieThroughput_t nvmlDeviceGetPcieThroughput = nullptr;
   nvmlDeviceGetCurrPcieLinkGeneration_t nvmlDeviceGetCurrPcieLinkGeneration = nullptr;
   nvmlDeviceGetCurrPcieLinkWidth_t nvmlDeviceGetCurrPcieLinkWidth = nullptr;
+  nvmlDeviceGetPciInfo_v3_t nvmlDeviceGetPciInfo_v3 = nullptr;
   nvmlDeviceGetName_t nvmlDeviceGetName = nullptr;
   nvmlSystemGetNVMLVersion_t nvmlSystemGetNVMLVersion = nullptr;
   nvmlSystemGetDriverVersion_t nvmlSystemGetDriverVersion = nullptr;
@@ -311,6 +320,7 @@ static NvmlApi& api() {
   a.nvmlDeviceGetTemperature = reinterpret_cast<nvmlDeviceGetTemperature_t>(loadSym(a.lib.get(), "nvmlDeviceGetTemperature"));
   a.nvmlDeviceGetPowerState = reinterpret_cast<nvmlDeviceGetPowerState_t>(loadSym(a.lib.get(), "nvmlDeviceGetPowerState"));
   a.nvmlDeviceGetPcieThroughput = reinterpret_cast<nvmlDeviceGetPcieThroughput_t>(loadSym(a.lib.get(), "nvmlDeviceGetPcieThroughput"));
+  a.nvmlDeviceGetPciInfo_v3 = reinterpret_cast<nvmlDeviceGetPciInfo_v3_t>(loadSym(a.lib.get(), "nvmlDeviceGetPciInfo_v3"));
   a.nvmlDeviceGetName = reinterpret_cast<nvmlDeviceGetName_t>(loadSym(a.lib.get(), "nvmlDeviceGetName"));
 
   // Optional extras (best-effort).
@@ -997,6 +1007,19 @@ std::optional<NvmlPcieThroughput> readNvmlPcieThroughput() {
 #else
   return readNvmlPcieThroughputUnsafe();
 #endif
+}
+
+std::optional<std::string> readNvmlPciBusIdForGpu(unsigned int index) {
+  const auto pci = callWithTimeout<nvmlPciInfo_t>([&](nvmlPciInfo_t& out) {
+    auto& a = api();
+    if (!a.ok() || !a.nvmlDeviceGetPciInfo_v3) return;
+    NvmlSession session;
+    nvmlDevice_t device{};
+    if (!session.inited || a.nvmlDeviceGetHandleByIndex_v2(index, &device) != NVML_SUCCESS) return;
+    if (a.nvmlDeviceGetPciInfo_v3(device, &out) != NVML_SUCCESS) out = {};
+  }, kNvmlCallTimeout);
+  if (!pci || !pci->busId[0]) return std::nullopt;
+  return std::string(pci->busId);
 }
 
 std::optional<std::string> readNvmlGpuNameForGpu(unsigned int index) {

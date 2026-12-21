@@ -1,0 +1,22 @@
+#version 450
+// Rebuild with tools/generate_vulkan_compute.py.
+layout(local_size_x = 128) in;
+layout(set = 0, binding = 0) buffer Data { uvec4 data[]; };
+layout(set = 0, binding = 1) writeonly buffer Output { uvec4 dst[]; };
+layout(push_constant) uniform Params { uint mode; uint passes; };
+
+void main() {
+  uint id = gl_GlobalInvocationID.x;
+  uint stride = gl_NumWorkGroups.x * gl_WorkGroupSize.x;
+  if (mode == 0) {
+    for (uint p = 0, i = id; p < passes; ++p, i += stride) {
+      data[i] = i * uvec4(2654435761u, 2246822519u, 3266489917u, 668265263u) + uvec4(1, 3, 5, 7);
+    }
+  } else if (mode == 1) {
+    uvec4 sum = uvec4(0);
+    for (uint p = 0, i = id; p < passes; ++p, i += stride) sum += data[i];
+    dst[id] = sum;
+  } else {
+    for (uint p = 0, i = id; p < passes; ++p, i += stride) dst[i] = data[i];
+  }
+}

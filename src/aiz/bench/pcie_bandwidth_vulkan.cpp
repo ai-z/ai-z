@@ -1,8 +1,9 @@
 #include <aiz/bench/bench.h>
+#include "transfer_check.h"
 
 #ifdef AI_Z_ENABLE_VULKAN
 
-#include <aiz/dyn/vulkan.h>
+#include "gpu_devices.h"
 
 #include <vulkan/vulkan.h>
 
@@ -12,7 +13,6 @@
 #include <cstring>
 #include <iomanip>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -86,50 +86,34 @@ static std::optional<uint32_t> findMemType(VkPhysicalDevice phys, uint32_t typeB
   vk->vkGetPhysicalDeviceMemoryProperties(phys, &mp);
   for (uint32_t i = 0; i < mp.memoryTypeCount; ++i) {
     if ((typeBits & (1u << i)) == 0) continue;
-    if ((mp.memoryTypes[i].propertyFlags & want) == want) return i;
+    const auto flags = mp.memoryTypes[i].propertyFlags;
+    // A host-visible BAR can reside in VRAM. Do not measure VRAM-to-VRAM
+    // copies as host PCIe transfers.
+    if ((want & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && (flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) continue;
+    if ((flags & want) == want) return i;
   }
   return std::nullopt;
 }
 
-static std::optional<uint32_t> cachedVulkanPhysicalDeviceCount() {
-  static std::once_flag once;
-  static std::optional<uint32_t> cached;
+static bool supportsTransfer(VkPhysicalDevice pd) {
+  std::string err;
+  const auto* vk = vkApi(err);
+  if (!vk) return false;
+  VkPhysicalDeviceProperties props{};
+  vk->vkGetPhysicalDeviceProperties(pd, &props);
+  uint32_t queue = 0;
+  return props.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU && findQueueFamily(pd, queue) &&
+         findMemType(pd, ~0u, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) &&
+         findMemType(pd, ~0u, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+}
 
-  std::call_once(once, []() {
-    std::string err;
-    const auto* vk = vkApi(err);
-    if (!vk) {
-      cached = std::nullopt;
-      return;
-    }
-
-    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.pApplicationName = "ai-z";
-    app.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
-    app.pEngineName = "ai-z";
-    app.engineVersion = VK_MAKE_VERSION(1, 0, 0);
-    app.apiVersion = VK_API_VERSION_1_0;
-
-    VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
-    ici.pApplicationInfo = &app;
-
-    VkInstance inst{};
-    if (vk->vkCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS) {
-      cached = std::nullopt;
-      return;
-    }
-
-    uint32_t n = 0;
-    const VkResult r = vk->vkEnumeratePhysicalDevices(inst, &n, nullptr);
-    vk->vkDestroyInstance(inst, nullptr);
-    if (r != VK_SUCCESS) {
-      cached = std::nullopt;
-      return;
-    }
-    cached = n;
-  });
-
-  return cached;
+static const std::vector<bool>& transferSupport() {
+  static const auto support = [] {
+    std::vector<bool> result;
+    for (auto pd : bench::vulkanDevices().handles) result.push_back(supportsTransfer(pd));
+    return result;
+  }();
+  return support;
 }
 
 struct BufferAlloc {
@@ -200,8 +184,8 @@ public:
   std::string name() const override { return "Vulkan PCIe bandwidth"; }
 
   bool isAvailable() const override {
-    const auto n = cachedVulkanPhysicalDeviceCount();
-    return n && (*n > 0) && (gpuIndex_ < *n);
+    const auto& support = transferSupport();
+    return gpuIndex_ < support.size() && support[gpuIndex_];
   }
 
   BenchResult run() override {
@@ -209,37 +193,11 @@ public:
     const auto* vk = vkApi(err);
     if (!vk) return BenchResult{false, err};
 
-    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.pApplicationName = "ai-z";
-    app.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
-    app.pEngineName = "ai-z";
-    app.engineVersion = VK_MAKE_VERSION(1, 0, 0);
-    app.apiVersion = VK_API_VERSION_1_0;
-
-    VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
-    ici.pApplicationInfo = &app;
-    VkInstance inst{};
-    VkResult r = vk->vkCreateInstance(&ici, nullptr, &inst);
-    if (r != VK_SUCCESS) return BenchResult{false, "vkCreateInstance failed: " + vkErrToString(r)};
-
-    uint32_t physCount = 0;
-    r = vk->vkEnumeratePhysicalDevices(inst, &physCount, nullptr);
-    if (r != VK_SUCCESS || physCount == 0) {
-      vk->vkDestroyInstance(inst, nullptr);
-      return BenchResult{false, "No Vulkan physical devices found."};
-    }
-    if (gpuIndex_ >= physCount) {
-      vk->vkDestroyInstance(inst, nullptr);
-      return BenchResult{false, "Invalid Vulkan GPU index."};
-    }
-
-    std::vector<VkPhysicalDevice> phys(physCount);
-    vk->vkEnumeratePhysicalDevices(inst, &physCount, phys.data());
-    VkPhysicalDevice pd = phys[gpuIndex_];
+    if (!isAvailable()) return {false, "No matching Vulkan GPU with separate host and device memory"};
+    const auto pd = bench::vulkanDevices().handles[gpuIndex_];
 
     uint32_t qfam = 0;
     if (!findQueueFamily(pd, qfam)) {
-      vk->vkDestroyInstance(inst, nullptr);
       return BenchResult{false, "No Vulkan transfer-capable queue family found."};
     }
 
@@ -254,9 +212,8 @@ public:
     dci.pQueueCreateInfos = &qci;
 
     VkDevice dev{};
-    r = vk->vkCreateDevice(pd, &dci, nullptr, &dev);
+    auto r = vk->vkCreateDevice(pd, &dci, nullptr, &dev);
     if (r != VK_SUCCESS) {
-      vk->vkDestroyInstance(inst, nullptr);
       return BenchResult{false, "vkCreateDevice failed: " + vkErrToString(r)};
     }
 
@@ -270,7 +227,6 @@ public:
     r = vk->vkCreateCommandPool(dev, &cpci, nullptr, &pool);
     if (r != VK_SUCCESS) {
       vk->vkDestroyDevice(dev, nullptr);
-      vk->vkDestroyInstance(inst, nullptr);
       return BenchResult{false, "vkCreateCommandPool failed: " + vkErrToString(r)};
     }
 
@@ -283,7 +239,6 @@ public:
     if (r != VK_SUCCESS) {
       vk->vkDestroyCommandPool(dev, pool, nullptr);
       vk->vkDestroyDevice(dev, nullptr);
-      vk->vkDestroyInstance(inst, nullptr);
       return BenchResult{false, "vkAllocateCommandBuffers failed: " + vkErrToString(r)};
     }
 
@@ -293,7 +248,6 @@ public:
                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, staging, err)) {
       vk->vkDestroyCommandPool(dev, pool, nullptr);
       vk->vkDestroyDevice(dev, nullptr);
-      vk->vkDestroyInstance(inst, nullptr);
       return BenchResult{false, err};
     }
 
@@ -304,7 +258,6 @@ public:
       vk->vkDestroyBuffer(dev, staging.buf, nullptr);
       vk->vkDestroyCommandPool(dev, pool, nullptr);
       vk->vkDestroyDevice(dev, nullptr);
-      vk->vkDestroyInstance(inst, nullptr);
       return BenchResult{false, err};
     }
 
@@ -318,11 +271,9 @@ public:
       vk->vkDestroyBuffer(dev, staging.buf, nullptr);
       vk->vkDestroyCommandPool(dev, pool, nullptr);
       vk->vkDestroyDevice(dev, nullptr);
-      vk->vkDestroyInstance(inst, nullptr);
       return BenchResult{false, "vkMapMemory failed: " + vkErrToString(r)};
     }
-    std::memset(mapped, 0xA5, static_cast<std::size_t>(bytes));
-    vk->vkUnmapMemory(dev, staging.mem);
+    bench::prepareTransfer(mapped, bytes);
 
     auto measureCopy = [&](bool h2d, double& gbpsOut) -> bool {
       constexpr int warmup = 2;
@@ -330,7 +281,7 @@ public:
 
       auto doCopyOnce = [&]() -> std::optional<double> {
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        vk->vkResetCommandBuffer(cb, 0);
+        if (vk->vkResetCommandBuffer(cb, 0) != VK_SUCCESS) return std::nullopt;
         if (vk->vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return std::nullopt;
 
         VkBufferCopy region{};
@@ -339,7 +290,15 @@ public:
         if (h2d) {
           vk->vkCmdCopyBuffer(cb, staging.buf, deviceBuf.buf, 1, &region);
         } else {
+          VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+          barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+          barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+          vk->vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                   0, 1, &barrier, 0, nullptr, 0, nullptr);
           vk->vkCmdCopyBuffer(cb, deviceBuf.buf, staging.buf, 1, &region);
+          barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+          vk->vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                                   0, 1, &barrier, 0, nullptr, 0, nullptr);
         }
 
         if (vk->vkEndCommandBuffer(cb) != VK_SUCCESS) return std::nullopt;
@@ -351,7 +310,7 @@ public:
         const auto t0 = std::chrono::steady_clock::now();
         VkResult sr = vk->vkQueueSubmit(q, 1, &si, VK_NULL_HANDLE);
         if (sr != VK_SUCCESS) return std::nullopt;
-        vk->vkQueueWaitIdle(q);
+        if (vk->vkQueueWaitIdle(q) != VK_SUCCESS) return std::nullopt;
         const auto t1 = std::chrono::steady_clock::now();
 
         const double sec = std::chrono::duration_cast<std::chrono::duration<double>>(t1 - t0).count();
@@ -383,24 +342,25 @@ public:
     double rx = 0.0;
     double tx = 0.0;
     const bool okRx = measureCopy(true, rx);
-    const bool okTx = okRx ? measureCopy(false, tx) : false;
+    std::memset(mapped, 0, bytes);
+    const bool okTx = okRx && measureCopy(false, tx);
+    const bool verified = okTx && bench::verifyTransfer(mapped, bytes);
+    vk->vkUnmapMemory(dev, staging.mem);
+    vk->vkDestroyBuffer(dev, deviceBuf.buf, nullptr);
+    vk->vkFreeMemory(dev, deviceBuf.mem, nullptr);
+    vk->vkDestroyBuffer(dev, staging.buf, nullptr);
+    vk->vkFreeMemory(dev, staging.mem, nullptr);
+    vk->vkDestroyCommandPool(dev, pool, nullptr);
+    vk->vkDestroyDevice(dev, nullptr);
 
-  vk->vkFreeMemory(dev, deviceBuf.mem, nullptr);
-  vk->vkDestroyBuffer(dev, deviceBuf.buf, nullptr);
-  vk->vkFreeMemory(dev, staging.mem, nullptr);
-  vk->vkDestroyBuffer(dev, staging.buf, nullptr);
-
-  vk->vkDestroyCommandPool(dev, pool, nullptr);
-  vk->vkDestroyDevice(dev, nullptr);
-  vk->vkDestroyInstance(inst, nullptr);
-
-    if (!okRx || !okTx) return BenchResult{false, err.empty() ? std::string("copy failed") : err};
+    if (!okTx) return BenchResult{false, err.empty() ? std::string("copy failed") : err};
+    if (!verified) return {false, "Vulkan transfer verification failed"};
 
     std::ostringstream out;
     out.setf(std::ios::fixed);
     out.precision(2);
     out << "RX: " << rx << " GB/s, TX: " << tx << " GB/s";
-    return BenchResult{true, out.str()};
+    return BenchResult{true, out.str(), rx, tx};
   }
 
 private:

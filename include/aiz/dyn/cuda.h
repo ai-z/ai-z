@@ -49,6 +49,7 @@ struct Api {
 
   CUresult (*cuDeviceGetCount)(int*) = nullptr;
   CUresult (*cuDeviceGet)(CUdevice*, int) = nullptr;
+  CUresult (*cuDeviceGetPCIBusId)(char*, int, CUdevice) = nullptr;
   CUresult (*cuDeviceGetName)(char*, int, CUdevice) = nullptr;
 
   CUresult (*cuCtxCreate_v2)(CUcontext*, unsigned int, CUdevice) = nullptr;
@@ -64,6 +65,7 @@ struct Api {
   CUresult (*cuMemHostAlloc)(void**, std::size_t, unsigned int) = nullptr;
   CUresult (*cuMemFreeHost)(void*) = nullptr;
 
+  CUresult (*cuMemcpyDtoH_v2)(void*, CUdeviceptr, std::size_t) = nullptr;
   CUresult (*cuMemcpyHtoDAsync_v2)(CUdeviceptr, const void*, std::size_t, CUstream) = nullptr;
   CUresult (*cuMemcpyDtoHAsync_v2)(void*, CUdeviceptr, std::size_t, CUstream) = nullptr;
 

@@ -6,6 +6,6 @@
 
 namespace aiz::ncurses {
 
-void rebuildBenchRows(TuiState& state, const HardwareInfo& hw, unsigned int gpuCount, const GpuInventory& inventory);
+void buildBenchRows(TuiState& state, const HardwareInfo& hw, unsigned int gpuCount, const GpuInventory& inventory);
 
 }  // namespace aiz::ncurses

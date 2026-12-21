@@ -1,0 +1,62 @@
+#version 450
+// Rebuild the embedded modules with tools/generate_vulkan_compute.py.
+#if defined(FP16)
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#define T f16vec4
+#elif defined(FP64)
+#define T dvec4
+#else
+#define T vec4
+#endif
+
+#ifdef DOT8
+#extension GL_EXT_spirv_intrinsics : require
+// SPV_KHR_integer_dot_product: OpSDot, PackedVectorFormat4x8Bit.
+spirv_instruction(extensions = ["SPV_KHR_integer_dot_product"], capabilities = [6018, 6019], id = 4450)
+int sdot(int a, int b, spirv_literal int format);
+#endif
+
+layout(local_size_x = 128) in;
+layout(set = 0, binding = 0) writeonly buffer Output { uint data[]; };
+layout(push_constant) uniform Params { uint iterations; float factor; };
+
+void main() {
+  uint id = gl_GlobalInvocationID.x;
+#if defined(INT4) || defined(INT8) || defined(DOT8)
+#ifdef INT4
+  const int bits = 4;
+#else
+  const int bits = 8;
+#endif
+  uint a = (id * 2654435761u) ^ 0x1234abcdu;
+  uint b = (id * 2246822519u) ^ 0x0f1e2d3cu;
+  int acc = 1;
+  for (uint i = 0; i < iterations; ++i) {
+#ifdef DOT8
+    acc += sdot(int(a), int(b), 0);
+#else
+    for (int j = 0; j < 32; j += bits)
+      acc += bitfieldExtract(int(a), j, bits) * bitfieldExtract(int(b), j, bits);
+#endif
+    a ^= uint(acc);
+    a = (a << 1) | (a >> 31);
+    b = (b << 3) | (b >> 29);
+  }
+  data[id] = uint(acc);
+#else
+  T x = T(uvec4(0, 1, 2, 3) + (id & 3u));
+  T increment = x + T(1);
+  T scale = T(factor);
+  for (uint i = 0; i < iterations; ++i) {
+    x = fma(x, scale, increment);
+#ifdef HALF_EMU
+    x = vec4(unpackHalf2x16(packHalf2x16(x.xy)), unpackHalf2x16(packHalf2x16(x.zw)));
+#endif
+  }
+#ifdef FP64
+  x -= dvec4(vec4(x));
+#endif
+  vec4 v = vec4(x);
+  data[id] = floatBitsToUint(v.x + v.y + v.z + v.w);
+#endif
+}

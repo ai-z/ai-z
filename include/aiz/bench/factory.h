@@ -32,8 +32,9 @@ std::unique_ptr<IBenchmark> makeGpuFp32BenchmarkOpencl(unsigned int gpuIndex);
 std::unique_ptr<IBenchmark> makeCpuFp16FlopsBenchmark();
 std::unique_ptr<IBenchmark> makeCpuFp32FlopsBenchmark();
 
-// ONNX Runtime benchmarks
+// CPU benchmarks
 std::unique_ptr<IBenchmark> makeOrtCpuMatMulBenchmark();
+// Retains its original name for compatibility. The copy test has no ONNX dependency.
 std::unique_ptr<IBenchmark> makeOrtCpuMemoryBandwidthBenchmark();
 
 // NPU (Neural Processing Unit) benchmarks

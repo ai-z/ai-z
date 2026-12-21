@@ -2,6 +2,7 @@
 
 #include <aiz/bench/bench.h>
 #include <aiz/bench/factory.h>
+#include "benchmark_runner.h"
 #include "gpu_benchmarks.h"
 #include "../metrics/gpu_inventory.h"
 #include <aiz/hw/hardware_info.h>
@@ -9,9 +10,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cctype>
+#include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
-#include <fstream>
 #include <iomanip>
 #include <memory>
 #include <optional>
@@ -131,7 +133,7 @@ std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, const GpuIn
     const auto* device = inventory.device(gi);
     if (device && !device->name.empty()) gpuName = device->name;
     addHeader("GPU" + std::to_string(gi) + " - " + gpuName);
-    for (auto& test : makeGpuBenchmarks(gi, device)) addBench(std::move(test));
+    for (auto& test : makeGpuBenchmarks(gi, inventory, gpuCount)) addBench(std::move(test.benchmark));
   }
 
   if (gpuCount == 0) {
@@ -145,8 +147,10 @@ std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, const GpuIn
   return rows;
 }
 
-std::optional<std::string> writeHtmlReport(const std::vector<BenchRowInternal>& rows,
-                                           const std::vector<std::string>& hwLines) {
+}  // namespace
+
+std::optional<std::string> writeBenchmarkReport(const std::vector<BenchReportRow>& rows,
+                                                const std::vector<std::string>& hwLines) {
   const auto now = std::chrono::system_clock::now();
   const std::time_t nowT = std::chrono::system_clock::to_time_t(now);
   const std::string stamp = formatTimestamp(nowT, "%Y%m%d-%H%M%S");
@@ -154,11 +158,7 @@ std::optional<std::string> writeHtmlReport(const std::vector<BenchRowInternal>& 
 
   const char* home = std::getenv("HOME");
   const std::string homeDir = (home && *home) ? std::string(home) : std::string(".");
-  const std::string outPath = homeDir + "/ai-z-bench-" + stamp + ".html";
-
-  std::ofstream out(outPath, std::ios::out | std::ios::trunc);
-  if (!out) return std::nullopt;
-
+  std::ostringstream out;
   out << "<!doctype html>\n";
   out << "<html lang=\"en\">\n<head>\n";
   out << "<meta charset=\"utf-8\"/>\n";
@@ -203,12 +203,28 @@ std::optional<std::string> writeHtmlReport(const std::vector<BenchRowInternal>& 
   }
 
   out << "</body>\n</html>\n";
-  out.flush();
   if (!out) return std::nullopt;
 
-  return outPath;
+  return bench::saveReport(homeDir + "/ai-z-bench-" + stamp, out.str());
 }
-}  // namespace
+
+std::optional<std::string> bench::saveReport(const std::string& prefix, const std::string& contents) {
+  // Exclusive creation also protects exports from concurrent AI-Z processes.
+  for (unsigned suffix = 0; ; ++suffix) {
+    const auto path = prefix + (suffix ? "-" + std::to_string(suffix) : "") + ".html";
+    auto* file = std::fopen(path.c_str(), "wbx");
+    if (!file) {
+      if (errno == EEXIST) continue;
+      return std::nullopt;
+    }
+    const auto written = std::fwrite(contents.data(), 1, contents.size(), file);
+    if (std::fclose(file) || written != contents.size()) {
+      std::remove(path.c_str());
+      return std::nullopt;
+    }
+    return path;
+  }
+}
 
 std::optional<BenchReport> runBenchmarksAndGenerateHtmlReport() {
   const HardwareInfo hw = HardwareInfo::probe();
@@ -216,22 +232,19 @@ std::optional<BenchReport> runBenchmarksAndGenerateHtmlReport() {
 
   for (auto& row : rows) {
     if (row.isHeader) continue;
-    const BenchResult r = row.bench ? row.bench->run() : BenchResult{false, "(null benchmark)"};
-    row.result = r.ok ? r.summary : ("FAIL: " + r.summary);
+    row.result = row.bench ? bench::reportResult(*row.bench) : "n/a";
   }
 
-  const std::vector<std::string> hwLines = hw.toLines();
-  const auto path = writeHtmlReport(rows, hwLines);
-  if (!path) return std::nullopt;
-
   BenchReport report;
-  report.path = *path;
-  report.hardwareLines = hwLines;
+  report.hardwareLines = hw.toLines();
   report.rows.reserve(rows.size());
   for (const auto& row : rows) {
     report.rows.push_back(BenchReportRow{row.title, row.isHeader, row.result});
   }
 
+  const auto path = writeBenchmarkReport(report.rows, report.hardwareLines);
+  if (!path) return std::nullopt;
+  report.path = *path;
   return report;
 }
 

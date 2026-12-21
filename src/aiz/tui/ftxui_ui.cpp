@@ -328,6 +328,8 @@ static FtxuiStyle styleToFtxuiStyle(Style style) {
       return {.fg = Color::Cyan};
     case Style::Value:
       return {.fg = Color::Green};
+    case Style::Muted:
+      return {.fg = Color(137, 150, 164)};
     case Style::Warning:
       return {.fg = Color::Red, .bold = true};
     case Style::Default:
@@ -473,7 +475,7 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
   
   // Screen-specific number keys
   if (currentScreen == Screen::Benchmarks) {
-    // Benchmark screen: 1=Run All, 2=Report
+    if (event == Event::Character('d') || event == Event::Character('D')) return Command::BenchDetails;
     if (event == Event::Character('1')) {
       return Command::BenchRunAll;
     }
@@ -704,28 +706,22 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   }
 
   // Benchmark runner state
-  std::thread benchThread;
-  bool benchReady = false;
-
+  std::jthread benchThread;
   auto ensureHardwareAndBenches = [&]() {
-    {
-      std::lock_guard<std::mutex> lk(state.benchMutex);
-      if (state.benchmarksRunning) return;
+    if (!hwReady) {
+      hwCache = HardwareInfo::probe();
+      hwLines = hwCache.toLines();
+      state.hardwareLines = hwLines;
+      state.hardwareDirty = false;
+      applyTimelineDevicesFromHw(state, hwCache);
+      hwReady = true;
     }
-    if (hwReady && benchReady) return;
-
-    hwCache = HardwareInfo::probe();
-    hwLines = hwCache.toLines();
-    state.hardwareLines = hwLines;
-    state.hardwareDirty = false;
-    applyTimelineDevicesFromHw(state, hwCache);
-    hwReady = true;
-    ncurses::rebuildBenchRows(state, hwCache, gpuCount, inventory);
-    benchReady = true;
+    // A late boot probe must never replace a running test or erase results.
+    if (state.screen == Screen::Benchmarks && state.benchmarks.devices.empty()) {
+      const bool hasGpu = detectedGpu || ncurses::hasRealDeviceNames(state.gpuDeviceNames);
+      ncurses::buildBenchRows(state, hwCache, hasGpu ? gpuCount : 0, inventory);
+    }
   };
-
-  state.benchmarksSel = 0;
-  state.configSel = 0;
 
   std::uint64_t uiTick = 0;
   std::atomic<bool> running{true};
@@ -1008,23 +1004,18 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       return true;
     }
     
-    if (cmd == Command::Activate && state.screen == Screen::Benchmarks) {
-      ncurses::benchHandleActivate(benchThread, state);
+    if (state.screen == Screen::Benchmarks) {
+      if (cmd == Command::Activate || cmd == Command::BenchRunAll) {
+        ncurses::benchRun(benchThread, state.benchmarks, cmd == Command::BenchRunAll,
+                          [&screen]() { screen.PostEvent(ftxui::Event::Custom); });
+      } else if (cmd == Command::BenchReport) {
+        ncurses::benchGenerateHtmlReport(state);
+      } else {
+        applyCommand(state, cfg, cmd);
+      }
       return true;
     }
-    
-    if (state.screen == Screen::Benchmarks && cmd == Command::BenchRunAll) {
-      state.benchmarksSel = 0;
-      ncurses::benchHandleActivate(benchThread, state);
-      return true;
-    }
-    
-    if (state.screen == Screen::Benchmarks && cmd == Command::BenchReport) {
-      ensureHardwareAndBenches();
-      (void)ncurses::benchGenerateHtmlReport(benchThread, state);
-      return true;
-    }
-    
+
     if (state.screen == Screen::Processes &&
         (cmd == Command::SortProcessName || cmd == Command::SortCpu || cmd == Command::SortGpu ||
          cmd == Command::SortRam || cmd == Command::SortVram || cmd == Command::ToggleGpuOnly)) {
@@ -1080,7 +1071,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       int ramProcessRows = 0;
       {
         std::lock_guard lock(stateMutex);
-        ncurses::benchJoinIfDone(benchThread, state);
         showProcesses = state.screen == Screen::Processes;
         if (isCustomDashboard(state.screen)) {
           if (const auto* view = activeCustomView(state, cfg)) {
@@ -1407,8 +1397,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         state.hardwareLines = hwLines;
         state.hardwareDirty = false;
         hwReady = true;
-        ncurses::rebuildBenchRows(state, hwCache, gpuCount, inventory);
-        benchReady = true;
 
         if (!hwCache.cpuName.empty() && hwCache.cpuName != "--" && hwCache.cpuName != "unknown") {
           state.cpuDevice = hwCache.cpuName;
@@ -1447,6 +1435,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   screen.Loop(component);
   
   // Cleanup
+  benchThread.request_stop();
   stopUpdate = true;
   inferenceWorker.request_stop();
   cancelImport.store(true);
@@ -1457,7 +1446,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   
   gpuSampler.stop();
   bootProbe.stop();
-  ncurses::benchShutdown(benchThread);
+  if (benchThread.joinable()) benchThread.join();
   
   return 0;
 }

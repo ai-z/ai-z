@@ -86,6 +86,9 @@ std::optional<NvmlPcieThroughput> readNvmlPcieThroughputForGpu(unsigned int inde
 // Returns nullopt if NVML isn't present/usable or the driver doesn't expose the fields.
 std::optional<NvmlPcieLink> readNvmlPcieLinkForGpu(unsigned int index);
 
+// PCI address identifying the NVML device across compute runtimes.
+std::optional<std::string> readNvmlPciBusIdForGpu(unsigned int index);
+
 // Reads the GPU device name for a specific GPU via NVML.
 // Returns nullopt if NVML isn't present/usable or index is invalid.
 std::optional<std::string> readNvmlGpuNameForGpu(unsigned int index);

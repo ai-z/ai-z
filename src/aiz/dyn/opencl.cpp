@@ -52,7 +52,8 @@ static void initOnce() {
   api.handle = g_lib.get();
 
   // Required core symbols.
-  if (!loadRequired(*g_lib, "clGetPlatformIDs", api.clGetPlatformIDs, g_err) ||
+  if (!loadRequired(*g_lib, "clGetDeviceInfo", api.clGetDeviceInfo, g_err) ||
+      !loadRequired(*g_lib, "clGetPlatformIDs", api.clGetPlatformIDs, g_err) ||
       !loadRequired(*g_lib, "clGetDeviceIDs", api.clGetDeviceIDs, g_err) ||
       !loadRequired(*g_lib, "clCreateContext", api.clCreateContext, g_err) ||
       !loadRequired(*g_lib, "clReleaseContext", api.clReleaseContext, g_err) ||

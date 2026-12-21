@@ -2,14 +2,17 @@
 
 #ifdef AI_Z_ENABLE_OPENCL
 
-#include <aiz/dyn/opencl.h>
+#include "gpu_devices.h"
+#include "gpu_memory.h"
+#include "gpu_memory_kernel.h"
 
 #include <CL/cl.h>
+#if __has_include(<CL/cl_ext.h>)
+#include <CL/cl_ext.h>
+#endif
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <iomanip>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -18,6 +21,7 @@
 
 namespace aiz {
 namespace {
+namespace vram = bench::vram;
 
 static std::string clErrToString(cl_int e) {
   switch (e) {
@@ -33,48 +37,6 @@ static std::string clErrToString(cl_int e) {
     default: break;
   }
   return "CL_ERROR(" + std::to_string(static_cast<int>(e)) + ")";
-}
-
-static std::optional<std::vector<cl_device_id>> listGpuDevices(std::string& err) {
-  const auto* cl = ::aiz::dyn::opencl::api(&err);
-  if (!cl) return std::nullopt;
-
-  cl_uint numPlatforms = 0;
-  cl_int e = cl->clGetPlatformIDs(0, nullptr, &numPlatforms);
-  if (e != CL_SUCCESS) {
-    err = "clGetPlatformIDs failed: " + clErrToString(e);
-    return std::nullopt;
-  }
-  if (numPlatforms == 0) {
-    err = "No OpenCL platforms found.";
-    return std::nullopt;
-  }
-
-  std::vector<cl_platform_id> platforms(numPlatforms);
-  e = cl->clGetPlatformIDs(numPlatforms, platforms.data(), nullptr);
-  if (e != CL_SUCCESS) {
-    err = "clGetPlatformIDs(list) failed: " + clErrToString(e);
-    return std::nullopt;
-  }
-
-  std::vector<cl_device_id> devices;
-  for (auto p : platforms) {
-    cl_uint n = 0;
-    e = cl->clGetDeviceIDs(p, CL_DEVICE_TYPE_GPU, 0, nullptr, &n);
-    if (e == CL_DEVICE_NOT_FOUND) continue;
-    if (e != CL_SUCCESS) continue;
-    if (n == 0) continue;
-    std::vector<cl_device_id> ds(n);
-    e = cl->clGetDeviceIDs(p, CL_DEVICE_TYPE_GPU, n, ds.data(), nullptr);
-    if (e != CL_SUCCESS) continue;
-    for (auto d : ds) devices.push_back(d);
-  }
-
-  if (devices.empty()) {
-    err = "No OpenCL GPU devices found.";
-    return std::nullopt;
-  }
-  return devices;
 }
 
 static std::optional<double> eventSeconds(cl_event ev, std::string& err) {
@@ -101,173 +63,256 @@ static std::optional<double> eventSeconds(cl_event ev, std::string& err) {
   return ns * 1e-9;
 }
 
-static const char* kKernelSrc = R"CLC(
-__kernel void fma_bench(__global float* out) {
-  const uint gid = get_global_id(0);
-  float x = (float)gid;
-  // Fixed iteration count keeps kernel simple and portable.
-  // Each loop body does 2 FLOPs (mul+add).
-  for (int i = 0; i < 4096; ++i) {
-    x = x * 1.0000001f + 0.0000001f;
+constexpr char source[] = R"CLC(
+#if defined(FP16) && !defined(EMULATE)
+#pragma OPENCL EXTENSION cl_khr_fp16 : enable
+typedef half4 T;
+#define CONVERT convert_half4
+#elif defined(FP64)
+#pragma OPENCL EXTENSION cl_khr_fp64 : enable
+typedef double4 T;
+#define CONVERT convert_double4
+#else
+typedef float4 T;
+#define CONVERT convert_float4
+#endif
+
+__kernel void compute(__global uint *out, uint iterations, float factor) {
+  uint id = get_global_id(0);
+#if defined(INT4) || defined(INT8)
+#ifdef INT4
+  const uint bits = 4;
+#else
+  const uint bits = 8;
+#endif
+  uint a = (id * 2654435761u) ^ 0x1234abcdu;
+  uint b = (id * 2246822519u) ^ 0x0f1e2d3cu;
+  int acc = 1;
+  for (uint i = 0; i < iterations; ++i) {
+#ifdef DOT8
+    acc += dot_4x8packed_ss_int(a, b);
+#else
+    #pragma unroll
+    for (uint j = 0; j < 32; j += bits) {
+      // Move the signed lane to the top before the arithmetic right shift.
+      int x = as_int(a << (32 - bits - j)) >> (32 - bits);
+      int y = as_int(b << (32 - bits - j)) >> (32 - bits);
+      acc += x * y;
+    }
+#endif
+    a = rotate(a ^ as_uint(acc), 1u);
+    b = rotate(b, 3u);
   }
-  out[gid] = x;
+  out[id] = as_uint(acc);
+#else
+  T x = CONVERT((uint4)(0, 1, 2, 3) + (id & 3u));
+  T step = x + (T)1;
+  T scale = CONVERT((float4)factor);
+  for (uint i = 0; i < iterations; ++i) {
+    x = fma(x, scale, step);
+#ifdef EMULATE
+    // OpenCL 1.2 supports half storage even without half arithmetic.
+    ushort tmp[4];
+    vstore_half4_rte(x, 0, (__private half*)tmp);
+    x = vload_half4(0, (__private half*)tmp);
+#endif
+  }
+#ifdef FP64
+  x -= convert_double4(convert_float4(x));
+#endif
+  float4 v = convert_float4(x);
+  out[id] = as_uint(v.x + v.y + v.z + v.w);
+#endif
 }
 )CLC";
 
-class OpenClFp32Flops final : public IBenchmark {
-public:
-  explicit OpenClFp32Flops(unsigned int gpuIndex) : gpuIndex_(gpuIndex) {}
+using Api = dyn::opencl::Api;
 
-  std::string name() const override { return "OpenCL FLOPS FP32"; }
+struct Resources {
+  const Api& cl;
+  cl_context context{};
+  cl_command_queue queue{};
+  cl_program program{};
+  cl_kernel kernel{};
+  cl_mem buffer{}, scratch{};
+
+  ~Resources() {
+    if (scratch) cl.clReleaseMemObject(scratch);
+    if (buffer) cl.clReleaseMemObject(buffer);
+    if (kernel) cl.clReleaseKernel(kernel);
+    if (program) cl.clReleaseProgram(program);
+    if (queue) cl.clReleaseCommandQueue(queue);
+    if (context) cl.clReleaseContext(context);
+  }
+};
+
+bool hasExtension(const Api& cl, cl_device_id dev, const std::string& extension) {
+  std::size_t size = 0;
+  if (cl.clGetDeviceInfo(dev, CL_DEVICE_EXTENSIONS, 0, nullptr, &size) != CL_SUCCESS || size == 0) return false;
+  std::string extensions(size, '\0');
+  if (cl.clGetDeviceInfo(dev, CL_DEVICE_EXTENSIONS, size, extensions.data(), nullptr) != CL_SUCCESS) return false;
+  extensions.back() = ' ';
+  return (" " + extensions).find(" " + extension + " ") != std::string::npos;
+}
+
+bool supportsDot8(const Api& cl, cl_device_id dev) {
+#if defined(CL_DEVICE_INTEGER_DOT_PRODUCT_CAPABILITIES_KHR)
+  cl_device_integer_dot_product_capabilities_khr capabilities = 0;
+  return hasExtension(cl, dev, "cl_khr_integer_dot_product") &&
+         cl.clGetDeviceInfo(dev, CL_DEVICE_INTEGER_DOT_PRODUCT_CAPABILITIES_KHR, sizeof(capabilities),
+                            &capabilities, nullptr) == CL_SUCCESS &&
+         (capabilities & CL_DEVICE_INTEGER_DOT_PRODUCT_INPUT_4x8BIT_PACKED_KHR);
+#else
+  return false;
+#endif
+}
+
+std::uint64_t bufferLimit(const Api& cl, cl_device_id dev) {
+  cl_ulong bytes = 0;
+  if (cl.clGetDeviceInfo(dev, CL_DEVICE_MAX_MEM_ALLOC_SIZE, sizeof(bytes), &bytes, nullptr) != CL_SUCCESS) return 0;
+  return bytes;
+}
+
+class OpenClCompute final : public IBenchmark {
+  unsigned int index_;
+  BenchMetric metric_;
+
+  cl_device_id device(std::string& err) const {
+    const auto& devices = bench::openClDevices().handles;
+    if (index_ >= devices.size()) {
+      err = "Invalid OpenCL GPU index";
+      return nullptr;
+    }
+    const auto dev = devices[index_];
+    const auto& cl = *dyn::opencl::api();
+    cl_bool compiler = CL_FALSE;
+    if (cl.clGetDeviceInfo(dev, CL_DEVICE_COMPILER_AVAILABLE, sizeof(compiler), &compiler, nullptr) != CL_SUCCESS ||
+        !compiler) {
+      err = "OpenCL compiler unavailable";
+      return nullptr;
+    }
+    if (metric_ == BenchMetric::Fp64 && !hasExtension(cl, dev, "cl_khr_fp64")) {
+      err = "OpenCL device lacks FP64 support";
+      return nullptr;
+    }
+    if (vram::isMemory(metric_) && bufferLimit(cl, dev) < vram::minimumBytes) {
+      err = "OpenCL buffer limit below 128 MiB";
+      return nullptr;
+    }
+    return dev;
+  }
+
+public:
+  OpenClCompute(unsigned int index, BenchMetric metric) : index_(index), metric_(metric) {}
+
+  std::string name() const override { return std::string("OpenCL ") + bench::metricName(metric_); }
 
   bool isAvailable() const override {
     std::string err;
-    auto devs = listGpuDevices(err);
-    return devs && (gpuIndex_ < devs->size());
+    return device(err) != nullptr;
   }
 
   BenchResult run() override {
     std::string err;
-    const auto* cl = ::aiz::dyn::opencl::api(&err);
-    if (!cl) return BenchResult{false, err};
-
-    auto devs = listGpuDevices(err);
-    if (!devs) return BenchResult{false, err};
-    if (gpuIndex_ >= devs->size()) return BenchResult{false, "Invalid OpenCL GPU index."};
-
-    cl_device_id dev = (*devs)[gpuIndex_];
+    cl_device_id dev = device(err);
+    if (!dev) return {false, err};
+    const auto& cl = *dyn::opencl::api();
+    const bool halfEmu = metric_ == BenchMetric::Fp16 && !hasExtension(cl, dev, "cl_khr_fp16");
+    Resources res{cl};
     cl_int e = CL_SUCCESS;
-    cl_context ctx = cl->clCreateContext(nullptr, 1, &dev, nullptr, nullptr, &e);
-    if (!ctx || e != CL_SUCCESS) return BenchResult{false, "clCreateContext failed: " + clErrToString(e)};
-
+    res.context = cl.clCreateContext(nullptr, 1, &dev, nullptr, nullptr, &e);
+    if (!res.context || e != CL_SUCCESS) return {false, "clCreateContext: " + clErrToString(e)};
 #if defined(CL_VERSION_2_0)
-    cl_command_queue q{};
-    if (cl->clCreateCommandQueueWithProperties) {
+    if (cl.clCreateCommandQueueWithProperties) {
       const cl_queue_properties props[] = {CL_QUEUE_PROPERTIES, CL_QUEUE_PROFILING_ENABLE, 0};
-      q = cl->clCreateCommandQueueWithProperties(ctx, dev, props, &e);
-    } else {
-      q = cl->clCreateCommandQueue(ctx, dev, CL_QUEUE_PROFILING_ENABLE, &e);
+      res.queue = cl.clCreateCommandQueueWithProperties(res.context, dev, props, &e);
     }
-#else
-    cl_command_queue q = cl->clCreateCommandQueue(ctx, dev, CL_QUEUE_PROFILING_ENABLE, &e);
 #endif
-    if (!q || e != CL_SUCCESS) {
-      cl->clReleaseContext(ctx);
-      return BenchResult{false, "clCreateCommandQueue failed: " + clErrToString(e)};
-    }
+    if (!res.queue) res.queue = cl.clCreateCommandQueue(res.context, dev, CL_QUEUE_PROFILING_ENABLE, &e);
+    if (!res.queue || e != CL_SUCCESS) return {false, "clCreateCommandQueue: " + clErrToString(e)};
 
-    const char* srcs[] = {kKernelSrc};
-    const std::size_t lens[] = {std::strlen(kKernelSrc)};
-    cl_program prog = cl->clCreateProgramWithSource(ctx, 1, srcs, lens, &e);
-    if (!prog || e != CL_SUCCESS) {
-      cl->clReleaseCommandQueue(q);
-      cl->clReleaseContext(ctx);
-      return BenchResult{false, "clCreateProgramWithSource failed: " + clErrToString(e)};
+    const bool memory = vram::isMemory(metric_);
+    const char* src = memory ? vram::kernel : source;
+    res.program = cl.clCreateProgramWithSource(res.context, 1, &src, nullptr, &e);
+    if (!res.program || e != CL_SUCCESS) return {false, "clCreateProgramWithSource: " + clErrToString(e)};
+    // Relaxed math allowed the compiler to collapse the old constant FP32 loop.
+    std::string options = memory ? "" : std::string("-D") + bench::metricName(metric_);
+    if (halfEmu) options += " -DEMULATE";
+    bool dot8 = metric_ == BenchMetric::Int8 && supportsDot8(cl, dev);
+    if (dot8) {
+      const auto native = options + " -DDOT8 -cl-std=CL3.0";
+      dot8 = cl.clBuildProgram(res.program, 1, &dev, native.c_str(), nullptr, nullptr) == CL_SUCCESS;
     }
-
-    e = cl->clBuildProgram(prog, 1, &dev, "-cl-fast-relaxed-math", nullptr, nullptr);
+    if (!dot8) e = cl.clBuildProgram(res.program, 1, &dev, options.c_str(), nullptr, nullptr);
     if (e != CL_SUCCESS) {
-      // Grab build log.
-      std::size_t logSize = 0;
-      cl->clGetProgramBuildInfo(prog, dev, CL_PROGRAM_BUILD_LOG, 0, nullptr, &logSize);
-      std::string log;
-      if (logSize > 0) {
-        log.resize(logSize);
-        cl->clGetProgramBuildInfo(prog, dev, CL_PROGRAM_BUILD_LOG, logSize, log.data(), nullptr);
+      std::size_t size = 0;
+      cl.clGetProgramBuildInfo(res.program, dev, CL_PROGRAM_BUILD_LOG, 0, nullptr, &size);
+      std::string log(size, '\0');
+      if (size) cl.clGetProgramBuildInfo(res.program, dev, CL_PROGRAM_BUILD_LOG, size, log.data(), nullptr);
+      return {false, "clBuildProgram: " + clErrToString(e) + " " + log.c_str()};
+    }
+
+    res.kernel = cl.clCreateKernel(res.program, memory ? "bandwidth" : "compute", &e);
+    if (!res.kernel || e != CL_SUCCESS) return {false, "clCreateKernel: " + clErrToString(e)};
+    const std::size_t global = bench::workItems;
+    const vram::Plan plan(metric_, memory ? bufferLimit(cl, dev) : 0);
+    res.buffer = cl.clCreateBuffer(res.context, memory ? CL_MEM_READ_WRITE : CL_MEM_WRITE_ONLY,
+                                   memory ? plan.bytes() : global * sizeof(cl_uint), nullptr, &e);
+    if (!res.buffer || e != CL_SUCCESS) return {false, "clCreateBuffer: " + clErrToString(e)};
+    e = cl.clSetKernelArg(res.kernel, 0, sizeof(res.buffer), &res.buffer);
+    if (e != CL_SUCCESS) return {false, "clSetKernelArg: " + clErrToString(e)};
+    if (memory) {
+      res.scratch = cl.clCreateBuffer(res.context, CL_MEM_WRITE_ONLY, plan.scratchBytes(), nullptr, &e);
+      if (!res.scratch || e != CL_SUCCESS) return {false, "clCreateBuffer: " + clErrToString(e)};
+      e = cl.clSetKernelArg(res.kernel, 1, sizeof(res.scratch), &res.scratch);
+      if (e == CL_SUCCESS) e = cl.clSetKernelArg(res.kernel, 3, sizeof(plan.passes), &plan.passes);
+      if (e == CL_SUCCESS && plan.mode != vram::write) {
+        e = cl.clSetKernelArg(res.kernel, 2, sizeof(vram::write), &vram::write);
+        if (e == CL_SUCCESS)
+          e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, nullptr, 0, nullptr, nullptr);
+        if (e != CL_SUCCESS) return {false, "OpenCL memory initialization: " + clErrToString(e)};
       }
-      cl->clReleaseProgram(prog);
-      cl->clReleaseCommandQueue(q);
-      cl->clReleaseContext(ctx);
-      return BenchResult{false, "clBuildProgram failed: " + clErrToString(e) + (log.empty() ? std::string() : ("\n" + log))};
+      if (e == CL_SUCCESS) e = cl.clSetKernelArg(res.kernel, 2, sizeof(plan.mode), &plan.mode);
+    } else {
+      const cl_float factor = bench::multiplier(metric_);
+      e = cl.clSetKernelArg(res.kernel, 1, sizeof(cl_uint), &bench::iterations);
+      if (e == CL_SUCCESS) e = cl.clSetKernelArg(res.kernel, 2, sizeof(factor), &factor);
     }
+    if (e != CL_SUCCESS) return {false, "clSetKernelArg: " + clErrToString(e)};
 
-    cl_kernel k = cl->clCreateKernel(prog, "fma_bench", &e);
-    if (!k || e != CL_SUCCESS) {
-      cl->clReleaseProgram(prog);
-      cl->clReleaseCommandQueue(q);
-      cl->clReleaseContext(ctx);
-      return BenchResult{false, "clCreateKernel failed: " + clErrToString(e)};
+    double elapsed = 0;
+    for (int i = -bench::warmups; i < bench::repeats; ++i) {
+      cl_event event{};
+      e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, nullptr, 0, nullptr, &event);
+      if (e != CL_SUCCESS || !event) return {false, "clEnqueueNDRangeKernel: " + clErrToString(e)};
+      e = cl.clWaitForEvents(1, &event);
+      auto seconds = e == CL_SUCCESS ? eventSeconds(event, err) : std::nullopt;
+      cl.clReleaseEvent(event);
+      if (e != CL_SUCCESS) return {false, "clWaitForEvents: " + clErrToString(e)};
+      if (!seconds) return {false, err};
+      if (i >= 0) elapsed += *seconds;
     }
-
-    constexpr std::size_t n = 1u << 20;  // 1,048,576 work-items
-    cl_mem outBuf = cl->clCreateBuffer(ctx, CL_MEM_READ_WRITE, n * sizeof(float), nullptr, &e);
-    if (!outBuf || e != CL_SUCCESS) {
-      cl->clReleaseKernel(k);
-      cl->clReleaseProgram(prog);
-      cl->clReleaseCommandQueue(q);
-      cl->clReleaseContext(ctx);
-      return BenchResult{false, "clCreateBuffer(out) failed: " + clErrToString(e)};
-    }
-
-    e = cl->clSetKernelArg(k, 0, sizeof(outBuf), &outBuf);
-    if (e != CL_SUCCESS) {
-      cl->clReleaseMemObject(outBuf);
-      cl->clReleaseKernel(k);
-      cl->clReleaseProgram(prog);
-      cl->clReleaseCommandQueue(q);
-      cl->clReleaseContext(ctx);
-      return BenchResult{false, "clSetKernelArg failed: " + clErrToString(e)};
-    }
-
-    constexpr int warmup = 1;
-    for (int i = 0; i < warmup; ++i) {
-      const std::size_t global = n;
-      e = cl->clEnqueueNDRangeKernel(q, k, 1, nullptr, &global, nullptr, 0, nullptr, nullptr);
-      if (e != CL_SUCCESS) {
-        cl->clReleaseMemObject(outBuf);
-        cl->clReleaseKernel(k);
-        cl->clReleaseProgram(prog);
-        cl->clReleaseCommandQueue(q);
-        cl->clReleaseContext(ctx);
-        return BenchResult{false, "warmup kernel enqueue failed: " + clErrToString(e)};
+    if (memory) {
+      vram::Samples samples{};
+      const auto buffer = plan.mode == vram::write ? res.buffer : res.scratch;
+      for (std::size_t i = 0; i < samples.size(); ++i) {
+        e = cl.clEnqueueReadBuffer(res.queue, buffer, CL_TRUE, plan.sampleOffset(i), sizeof(samples[i]),
+                                   samples[i].data(), 0, nullptr, nullptr);
+        if (e != CL_SUCCESS) return {false, "clEnqueueReadBuffer: " + clErrToString(e)};
       }
-      cl->clFinish(q);
+      return vram::result(plan, elapsed, samples);
     }
-
-    cl_event ev{};
-    const std::size_t global = n;
-    e = cl->clEnqueueNDRangeKernel(q, k, 1, nullptr, &global, nullptr, 0, nullptr, &ev);
-    if (e != CL_SUCCESS || !ev) {
-      cl->clReleaseMemObject(outBuf);
-      cl->clReleaseKernel(k);
-      cl->clReleaseProgram(prog);
-      cl->clReleaseCommandQueue(q);
-      cl->clReleaseContext(ctx);
-      return BenchResult{false, "kernel enqueue failed: " + clErrToString(e)};
-    }
-
-    cl->clWaitForEvents(1, &ev);
-    auto sec = eventSeconds(ev, err);
-    cl->clReleaseEvent(ev);
-
-    cl->clReleaseMemObject(outBuf);
-    cl->clReleaseKernel(k);
-    cl->clReleaseProgram(prog);
-    cl->clReleaseCommandQueue(q);
-    cl->clReleaseContext(ctx);
-
-    if (!sec) return BenchResult{false, err};
-    if (*sec <= 0.0) return BenchResult{false, "timing failed"};
-
-    // 4096 iterations * 2 FLOPs (mul+add) per work-item.
-    const double flops = static_cast<double>(n) * 4096.0 * 2.0;
-    const double gflops = (flops / *sec) / 1e9;
-
-    std::ostringstream oss;
-    oss.setf(std::ios::fixed);
-    oss.precision(2);
-    oss << gflops << " GFLOPS";
-    return BenchResult{true, oss.str()};
+    bench::Sample sample{};
+    e = cl.clEnqueueReadBuffer(res.queue, res.buffer, CL_TRUE, 0, sizeof(sample), sample.data(), 0, nullptr, nullptr);
+    if (e != CL_SUCCESS) return {false, "clEnqueueReadBuffer: " + clErrToString(e)};
+    return bench::computeResult(metric_, elapsed, sample, halfEmu || (bench::integer(metric_) && !dot8));
   }
-
-private:
-  unsigned int gpuIndex_ = 0;
 };
 
 }  // namespace
 
-std::unique_ptr<IBenchmark> makeGpuFp32BenchmarkOpenclBackend(unsigned int gpuIndex) {
-  return std::make_unique<OpenClFp32Flops>(gpuIndex);
+std::unique_ptr<IBenchmark> makeGpuComputeOpenclBackend(unsigned int index, BenchMetric metric) {
+  return std::make_unique<OpenClCompute>(index, metric);
 }
 
 }  // namespace aiz

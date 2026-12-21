@@ -4,8 +4,12 @@
 
 namespace aiz {
 
+bool handleBenchCommand(BenchmarkView& view, Command cmd);
+void renderBenchmarks(Frame& frame, const BenchmarkView& view);
+
 std::string pcieLinkText(const GpuTelemetrySnapshot& gpu);
 
+std::wstring wideText(std::string_view text);
 void drawText(Frame& frame, int x, int y, const std::wstring& text, Style style);
 std::size_t textWidth(std::wstring_view text);
 std::wstring clipToWidth(std::wstring_view text, std::size_t width);
