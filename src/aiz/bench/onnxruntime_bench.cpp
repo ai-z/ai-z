@@ -116,7 +116,13 @@ protected:
         return -1.0;
       }
       // Reasonable default optimization; leave threads at ORT defaults.
-      (void)ort->SetSessionGraphOptimizationLevel(opts, ORT_ENABLE_ALL);
+      st = ort->SetSessionGraphOptimizationLevel(opts, ORT_ENABLE_ALL);
+      if (st) {
+        err = "ORT SetSessionGraphOptimizationLevel failed: " + ortStatusToString(ort, st);
+        ort->ReleaseSessionOptions(opts);
+        ort->ReleaseEnv(env);
+        return -1.0;
+      }
     }
 
     OrtSession* session = nullptr;
@@ -193,7 +199,7 @@ protected:
     OrtValue* input_vals[] = {a_val, b_val};
     const char* output_names[] = {"Y"};
 
-    auto run_once = [&]() -> bool {
+    auto run_once = [&](bool verify = false) -> bool {
       OrtValue* out = nullptr;
       OrtStatus* st = ort->Run(session,
                                nullptr,
@@ -207,12 +213,26 @@ protected:
         err = "ORT Run failed: " + ortStatusToString(ort, st);
         return false;
       }
-      if (out) ort->ReleaseValue(out);
+      if (!out) {
+        err = "ORT returned no output";
+        return false;
+      }
+      if (verify) {
+        // The product of the two all-ones matrices must equal their inner dimension.
+        void* data = nullptr;
+        st = ort->GetTensorMutableData(out, &data);
+        if (st || !data || *static_cast<const float*>(data) != static_cast<float>(size)) {
+          err = st ? ortStatusToString(ort, st) : "ORT matrix product verification failed";
+          ort->ReleaseValue(out);
+          return false;
+        }
+      }
+      ort->ReleaseValue(out);
       return true;
     };
 
-    // Warmup
-    if (!run_once()) {
+    // Verify the warmup before timing.
+    if (!run_once(true)) {
       ort->ReleaseValue(b_val);
       ort->ReleaseValue(a_val);
       ort->ReleaseMemoryInfo(mem);
@@ -244,41 +264,16 @@ protected:
     ort->ReleaseSessionOptions(opts);
     ort->ReleaseEnv(env);
 
+    if (elapsed_sec <= 0) {
+      err = "Invalid matrix multiplication timing";
+      return -1.0;
+    }
     const double ops_per_matmul = 2.0 * static_cast<double>(size) * static_cast<double>(size) * static_cast<double>(size);
     const double total_ops = ops_per_matmul * static_cast<double>(iterations);
     return (total_ops / elapsed_sec) / 1e9;
   }
 #endif
 
-  double benchMemoryBandwidth(bool use_cuda, size_t bytes, int iterations, std::string& err) const {
-    if (use_cuda) {
-      err = "CUDA provider benchmark not implemented";
-      return -1.0;
-    }
-
-    // Allocate and fill memory
-    const size_t num_floats = bytes / sizeof(float);
-    std::vector<float> data(num_floats, 1.0f);
-
-    const auto start = std::chrono::steady_clock::now();
-
-    for (int i = 0; i < iterations; ++i) {
-      // Simulate memory transfer
-      float sum = 0.0f;
-      for (size_t j = 0; j < num_floats; ++j) {
-        sum += data[j];
-      }
-      // Use sum to prevent optimization
-      if (sum < 0.0f) break;
-    }
-
-    const auto end = std::chrono::steady_clock::now();
-    const double elapsed_sec = std::chrono::duration_cast<std::chrono::duration<double>>(end - start).count();
-
-    const double total_bytes = bytes * iterations;
-    const double gb_per_sec = (total_bytes / elapsed_sec) / 1e9;
-    return gb_per_sec;
-  }
 };
 
 class OrtCpuMatMulBenchmark final : public OrtBenchBase {
@@ -286,8 +281,12 @@ public:
   std::string name() const override { return "ONNX FP32 MatMul"; }
 
   bool isAvailable() const override {
+#if defined(AI_Z_HAS_ONNXRUNTIME_C_API)
     std::string err;
     return checkOrtLoaded(err);
+#else
+    return false;
+#endif
   }
 
   BenchResult run() override {
@@ -303,7 +302,7 @@ public:
     if (gflops < 0.0) return BenchResult{false, err};
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(2) << gflops << " GFLOPS";
-    return BenchResult{true, oss.str()};
+    return BenchResult{true, oss.str(), gflops};
 #else
     return BenchResult{false,
                        "Real ORT execution requires onnxruntime_c_api.h at build time. "
@@ -312,29 +311,35 @@ public:
   }
 };
 
-class OrtCpuMemoryBandwidthBenchmark final : public OrtBenchBase {
+// This measures single-threaded host memory traffic and requires no ONNX session.
+class CpuMemoryBandwidthBenchmark final : public IBenchmark {
 public:
-  std::string name() const override { return "ONNX Memory BW"; }
-
-  bool isAvailable() const override {
-    std::string err;
-    return checkOrtLoaded(err);
-  }
+  std::string name() const override { return "CPU memory copy"; }
+  bool isAvailable() const override { return true; }
 
   BenchResult run() override {
-    std::string err;
-    if (!checkOrtLoaded(err)) {
-      return BenchResult{false, err};
-    }
+    constexpr std::size_t bytes = 128u * 1024 * 1024;
+    constexpr unsigned repeats = 10;
+    std::vector<std::uint8_t> src(bytes, 0x5a), dst(bytes, 0);
+    for (std::size_t i = 0; i < bytes; i += 4096) src[i] = static_cast<std::uint8_t>(i / 4096);
 
-    const double gb_per_sec = benchMemoryBandwidth(false, 256 * 1024 * 1024, 10, err);
-    if (gb_per_sec < 0.0) {
-      return BenchResult{false, err};
+    // Indirect calls keep the compiler from eliding repeated identical copies.
+    auto* volatile copy = &std::memcpy;
+    copy(dst.data(), src.data(), bytes);
+    const auto start = std::chrono::steady_clock::now();
+    for (unsigned i = 0; i < repeats; ++i) {
+      src.front() = static_cast<std::uint8_t>(i + 1);
+      copy(dst.data(), src.data(), bytes);
     }
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    if (seconds <= 0) return {false, "Invalid CPU copy timing"};
+    if (src != dst) return {false, "CPU memory copy verification failed"};
 
-    std::ostringstream oss;
-    oss << std::fixed << std::setprecision(2) << gb_per_sec << " GB/s";
-    return BenchResult{true, oss.str()};
+    // Count bytes read and written, excluding the warmup and verification.
+    const double rate = (2.0 * bytes * repeats) / seconds / 1e9;
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(2) << rate << " GB/s (read + write)";
+    return {true, out.str(), rate};
   }
 };
 
@@ -346,7 +351,7 @@ std::unique_ptr<IBenchmark> makeOrtCpuMatMulBenchmark() {
 }
 
 std::unique_ptr<IBenchmark> makeOrtCpuMemoryBandwidthBenchmark() {
-  return std::make_unique<OrtCpuMemoryBandwidthBenchmark>();
+  return std::make_unique<CpuMemoryBandwidthBenchmark>();
 }
 
 }  // namespace aiz

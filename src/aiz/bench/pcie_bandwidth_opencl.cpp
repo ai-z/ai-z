@@ -1,8 +1,9 @@
 #include <aiz/bench/bench.h>
+#include "transfer_check.h"
 
 #ifdef AI_Z_ENABLE_OPENCL
 
-#include <aiz/dyn/opencl.h>
+#include "gpu_devices.h"
 
 #include <CL/cl.h>
 
@@ -46,48 +47,6 @@ static std::string clErrToString(cl_int e) {
   return "CL_ERROR(" + std::to_string(static_cast<int>(e)) + ")";
 }
 
-static std::optional<std::vector<cl_device_id>> listGpuDevices(std::string& err) {
-  const auto* cl = ::aiz::dyn::opencl::api(&err);
-  if (!cl) return std::nullopt;
-
-  cl_uint numPlatforms = 0;
-  cl_int e = cl->clGetPlatformIDs(0, nullptr, &numPlatforms);
-  if (e != CL_SUCCESS) {
-    err = "clGetPlatformIDs failed: " + clErrToString(e);
-    return std::nullopt;
-  }
-  if (numPlatforms == 0) {
-    err = "No OpenCL platforms found.";
-    return std::nullopt;
-  }
-
-  std::vector<cl_platform_id> platforms(numPlatforms);
-  e = cl->clGetPlatformIDs(numPlatforms, platforms.data(), nullptr);
-  if (e != CL_SUCCESS) {
-    err = "clGetPlatformIDs(list) failed: " + clErrToString(e);
-    return std::nullopt;
-  }
-
-  std::vector<cl_device_id> devices;
-  for (auto p : platforms) {
-    cl_uint n = 0;
-    e = cl->clGetDeviceIDs(p, CL_DEVICE_TYPE_GPU, 0, nullptr, &n);
-    if (e == CL_DEVICE_NOT_FOUND) continue;
-    if (e != CL_SUCCESS) continue;
-    if (n == 0) continue;
-    std::vector<cl_device_id> ds(n);
-    e = cl->clGetDeviceIDs(p, CL_DEVICE_TYPE_GPU, n, ds.data(), nullptr);
-    if (e != CL_SUCCESS) continue;
-    for (auto d : ds) devices.push_back(d);
-  }
-
-  if (devices.empty()) {
-    err = "No OpenCL GPU devices found.";
-    return std::nullopt;
-  }
-  return devices;
-}
-
 static std::optional<double> eventSeconds(cl_event ev, std::string& err) {
   const auto* cl = ::aiz::dyn::opencl::api(&err);
   if (!cl) return std::nullopt;
@@ -119,9 +78,7 @@ public:
   std::string name() const override { return "OpenCL PCIe bandwidth"; }
 
   bool isAvailable() const override {
-    std::string err;
-    auto devs = listGpuDevices(err);
-    return devs && (gpuIndex_ < devs->size());
+    return gpuIndex_ < bench::openClDevices().handles.size();
   }
 
   BenchResult run() override {
@@ -129,11 +86,18 @@ public:
     const auto* cl = ::aiz::dyn::opencl::api(&err);
     if (!cl) return BenchResult{false, err};
 
-    auto devs = listGpuDevices(err);
-    if (!devs) return BenchResult{false, err};
-    if (gpuIndex_ >= devs->size()) return BenchResult{false, "Invalid OpenCL GPU index."};
+    const auto& devs = bench::openClDevices().handles;
+    if (gpuIndex_ >= devs.size()) return BenchResult{false, "Invalid OpenCL GPU index."};
 
-    cl_device_id dev = (*devs)[gpuIndex_];
+    cl_device_id dev = devs[gpuIndex_];
+
+    constexpr std::size_t bytes = 256ull * 1024ull * 1024ull;
+    constexpr int warmup = 2;
+    constexpr int iters = 10;
+
+    // Host pinned memory isn't guaranteed in OpenCL across ICDs; use ordinary host memory.
+    std::vector<std::uint8_t> host(bytes);
+    bench::prepareTransfer(host.data(), bytes);
 
     cl_int e = CL_SUCCESS;
     cl_context ctx = cl->clCreateContext(nullptr, 1, &dev, nullptr, nullptr, &e);
@@ -144,9 +108,8 @@ public:
     if (cl->clCreateCommandQueueWithProperties) {
       const cl_queue_properties props[] = {CL_QUEUE_PROPERTIES, CL_QUEUE_PROFILING_ENABLE, 0};
       q = cl->clCreateCommandQueueWithProperties(ctx, dev, props, &e);
-    } else {
-      q = cl->clCreateCommandQueue(ctx, dev, CL_QUEUE_PROFILING_ENABLE, &e);
     }
+    if (!q) q = cl->clCreateCommandQueue(ctx, dev, CL_QUEUE_PROFILING_ENABLE, &e);
 #else
     cl_command_queue q = cl->clCreateCommandQueue(ctx, dev, CL_QUEUE_PROFILING_ENABLE, &e);
 #endif
@@ -154,14 +117,6 @@ public:
       cl->clReleaseContext(ctx);
       return BenchResult{false, "clCreateCommandQueue failed: " + clErrToString(e)};
     }
-
-    constexpr std::size_t bytes = 256ull * 1024ull * 1024ull;
-    constexpr int warmup = 2;
-    constexpr int iters = 10;
-
-    // Host pinned memory isn't guaranteed in OpenCL across ICDs; use ordinary host memory.
-    std::vector<std::uint8_t> host(bytes);
-    std::memset(host.data(), 0xA5, host.size());
 
     cl_mem buf = cl->clCreateBuffer(ctx, CL_MEM_READ_WRITE, bytes, nullptr, &e);
     if (!buf || e != CL_SUCCESS) {
@@ -222,6 +177,7 @@ public:
     double rx = 0.0;
     double tx = 0.0;
     const bool okRx = measure(true, rx);   // host->device
+    std::memset(host.data(), 0, bytes);
     const bool okTx = okRx ? measure(false, tx) : false;  // device->host
 
     cl->clReleaseMemObject(buf);
@@ -230,11 +186,12 @@ public:
 
     if (!okRx || !okTx) return BenchResult{false, err.empty() ? std::string("transfer failed") : err};
 
+    if (!bench::verifyTransfer(host.data(), bytes)) return {false, "OpenCL transfer verification failed"};
     std::ostringstream out;
     out.setf(std::ios::fixed);
     out.precision(2);
     out << "RX: " << rx << " GB/s, TX: " << tx << " GB/s";
-    return BenchResult{true, out.str()};
+    return BenchResult{true, out.str(), rx, tx};
   }
 
 private:

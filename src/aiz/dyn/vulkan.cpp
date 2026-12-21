@@ -43,8 +43,18 @@ static void initOnce() {
 
   Api api;
   api.handle = g_lib.get();
+#if defined(VK_VERSION_1_1)
+  g_lib->loadSymbol("vkEnumerateInstanceVersion", api.vkEnumerateInstanceVersion);
+  g_lib->loadSymbol("vkGetPhysicalDeviceProperties2", api.vkGetPhysicalDeviceProperties2);
+  g_lib->loadSymbol("vkEnumerateDeviceExtensionProperties", api.vkEnumerateDeviceExtensionProperties);
+  g_lib->loadSymbol("vkGetPhysicalDeviceFeatures2", api.vkGetPhysicalDeviceFeatures2);
+#endif
 
-  if (!loadRequired(*g_lib, "vkCreateInstance", api.vkCreateInstance, g_err) ||
+  if (!loadRequired(*g_lib, "vkCmdPipelineBarrier", api.vkCmdPipelineBarrier, g_err) ||
+      !loadRequired(*g_lib, "vkCmdResetQueryPool", api.vkCmdResetQueryPool, g_err) ||
+      !loadRequired(*g_lib, "vkCmdPushConstants", api.vkCmdPushConstants, g_err) ||
+      !loadRequired(*g_lib, "vkGetPhysicalDeviceFeatures", api.vkGetPhysicalDeviceFeatures, g_err) ||
+      !loadRequired(*g_lib, "vkCreateInstance", api.vkCreateInstance, g_err) ||
       !loadRequired(*g_lib, "vkDestroyInstance", api.vkDestroyInstance, g_err) ||
       !loadRequired(*g_lib, "vkEnumeratePhysicalDevices", api.vkEnumeratePhysicalDevices, g_err) ||
       !loadRequired(*g_lib, "vkGetPhysicalDeviceQueueFamilyProperties", api.vkGetPhysicalDeviceQueueFamilyProperties, g_err) ||

@@ -8,11 +8,6 @@
 #include <limits>
 
 namespace aiz {
-namespace {
-
-namespace msg = i18n;
-using msg::MsgId;
-
 std::wstring wideText(std::string_view text) {
   std::wstring out;
   for (std::size_t i = 0; i < text.size();) {
@@ -39,6 +34,11 @@ std::wstring wideText(std::string_view text) {
   }
   return out;
 }
+
+namespace {
+
+namespace msg = i18n;
+using msg::MsgId;
 
 void line(Frame& frame, int x, int y, int width, std::wstring_view text, Style style = Style::Value) {
   if (width > 0) drawText(frame, x, y, clipToWidth(text, static_cast<std::size_t>(width)), style);

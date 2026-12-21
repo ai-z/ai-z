@@ -2,7 +2,6 @@
 
 #include "tui_widgets.h"
 
-#include <aiz/bench/bench.h>
 #include <aiz/i18n.h>
 #include <aiz/version.h>
 
@@ -12,7 +11,6 @@
 #include <cstdio>
 #include <cwctype>
 #include <limits>
-#include <mutex>
 #include <wchar.h>
 
 #if defined(_WIN32)
@@ -306,6 +304,7 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
       state.screen = Screen::Processes;
       return;
     case Command::Back:
+      if (state.screen == Screen::Benchmarks && handleBenchCommand(state.benchmarks, cmd)) return;
       state.screen = state.screen == Screen::CustomPreview ? Screen::Config : Screen::Timelines;
       return;
     case Command::ViewCustom:
@@ -324,31 +323,7 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
 
   // Screen-local actions.
   if (state.screen == Screen::Benchmarks) {
-    const int maxSel = static_cast<int>(state.benches.size());  // +1 for "run all" (index 0)
-
-    auto selectable = [&](int sel) {
-      if (sel == 0) return true;  // run-all
-      const int row = sel - 1;
-      if (row < 0 || row >= static_cast<int>(state.benches.size())) return false;
-      return state.benches[static_cast<std::size_t>(row)] != nullptr;
-    };
-
-    auto clampToSelectable = [&](int sel, int dir) {
-      sel = std::clamp(sel, 0, maxSel);
-      if (selectable(sel)) return sel;
-      // Walk in requested direction first (dir = +1 down, -1 up).
-      for (int s = sel; s >= 0 && s <= maxSel; s += dir) {
-        if (selectable(s)) return s;
-      }
-      // Fallback: try the other direction.
-      for (int s = sel; s >= 0 && s <= maxSel; s -= dir) {
-        if (selectable(s)) return s;
-      }
-      return 0;
-    };
-
-    if (cmd == Command::Up) state.benchmarksSel = clampToSelectable(state.benchmarksSel - 1, -1);
-    if (cmd == Command::Down) state.benchmarksSel = clampToSelectable(state.benchmarksSel + 1, +1);
+    handleBenchCommand(state.benchmarks, cmd);
     return;
   }
 
@@ -2065,167 +2040,16 @@ static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
   }
 }
 
-static void renderBenchmarks(Frame& out, int bodyTop, const TuiState& state) {
-  // Snapshot benchmark execution state to avoid races with a worker thread.
-  bool running = false;
-  int runningIdx = -1;
-  std::vector<std::string> results;
-  {
-    std::lock_guard<std::mutex> lk(state.benchMutex);
-    running = state.benchmarksRunning;
-    runningIdx = state.runningBenchIndex;
-    results = state.benchResults;
-  }
-
-  int y = bodyTop;
-
-  const auto& titles = (!state.benchRowTitles.empty() && state.benchRowTitles.size() == state.benches.size()) ? state.benchRowTitles : std::vector<std::string>{};
-  const auto& isHeader = (!state.benchRowIsHeader.empty() && state.benchRowIsHeader.size() == state.benches.size()) ? state.benchRowIsHeader : std::vector<bool>{};
-
-  std::size_t maxBenchNameLen = 0;
-  for (std::size_t i = 0; i < state.benches.size(); ++i) {
-    const bool hdr = (!isHeader.empty() ? isHeader[i] : (state.benches[i] == nullptr));
-    if (hdr) continue;
-    const std::string name = (!titles.empty() ? titles[i] : (state.benches[i] ? state.benches[i]->name() : std::string("(null)")));
-    maxBenchNameLen = std::max(maxBenchNameLen, name.size());
-  }
-
-  auto placeholderForName = [&](const std::string& n) -> std::string {
-    if (n.find("PCIe") != std::string::npos || n.find("PCI") != std::string::npos) return "-- GB/s";
-    if (n.find("FP") != std::string::npos || n.find("FLOPS") != std::string::npos) return "-- GFLOPS";
-    if (n.find("INT") != std::string::npos) return "-- GOPS";
-    return "--";
-  };
-
-  auto resultTextForRow = [&](int row) -> std::string {
-    if (row < 0 || row >= static_cast<int>(results.size())) return "--";
-    const auto& s = results[static_cast<std::size_t>(row)];
-    if (!s.empty()) return s;
-    const std::string n = (!titles.empty() && row >= 0 && static_cast<std::size_t>(row) < titles.size()) ? titles[static_cast<std::size_t>(row)] : std::string{};
-    return placeholderForName(n);
-  };
-
-  std::string lastHeaderKind;
-
-  // Special entry: run all.
-  {
-    if (y < out.height - 2) {
-      drawBodyLine(out, y, L"", Style::Default);
-      const std::wstring prefix = L"1";
-      const std::wstring runAll = L"RUN ALL BENCHMARKS";
-      const std::wstring mid = L" 2";
-      const std::wstring gen = L"GENERATE HTML REPORT";
-
-      int x = 0;
-      drawText(out, x, y, prefix, Style::Default);
-      x += static_cast<int>(prefix.size());
-      drawText(out, x, y, runAll, Style::FooterActive);
-      x += static_cast<int>(runAll.size());
-      drawText(out, x, y, mid, Style::Default);
-      x += static_cast<int>(mid.size());
-      drawText(out, x, y, gen, Style::FooterActive);
-      ++y;
-    }
-  }
-
-  for (int row = 0; row < static_cast<int>(state.benches.size()); ++row) {
-    if (y >= out.height - 2) break;
-
-    const int rowIndex = row + 1;  // shifted by run-all
-    const bool hdr = (!isHeader.empty() ? isHeader[static_cast<std::size_t>(row)] : (state.benches[static_cast<std::size_t>(row)] == nullptr));
-    const auto& b = state.benches[static_cast<std::size_t>(row)];
-
-    const std::string name = (!titles.empty() ? titles[static_cast<std::size_t>(row)] : (b ? b->name() : std::string("(null)")));
-    const bool avail = (!hdr && b && b->isAvailable());
-
-    const bool selected = (!hdr && rowIndex == state.benchmarksSel);
-    const std::wstring prefix = selected ? L"> " : L"  ";
-
-    drawBodyLine(out, y, L"", Style::Default);
-    drawText(out, 0, y, prefix, selected ? Style::Hot : Style::Default);
-
-    if (hdr) {
-      const std::string kind = (name.rfind("GPU", 0) == 0) ? "GPU" : ((name.rfind("CPU", 0) == 0) ? "CPU" : "");
-      if (kind == "CPU" && lastHeaderKind == "GPU") {
-        if (y < out.height - 2) {
-          ++y;
-          if (y >= out.height - 2) break;
-          drawBodyLine(out, y, L"", Style::Default);
-        }
-        if (y < out.height - 2) {
-          ++y;
-          if (y >= out.height - 2) break;
-          drawBodyLine(out, y, L"", Style::Default);
-        }
-      }
-
-      drawText(out, static_cast<int>(prefix.size()), y, widenAscii(name), Style::Section);
-      if (!kind.empty()) lastHeaderKind = kind;
-      ++y;
-      continue;
-    }
-
-    // Benchmark rows: show a 1-char spinner and "NAME: value" on a single line.
-    std::string r;
-    std::wstring firstLineW;
-    if (row >= 0 && row < static_cast<int>(results.size()) && !results[static_cast<std::size_t>(row)].empty()) {
-      r = results[static_cast<std::size_t>(row)];
-    } else if (b && !b->isAvailable()) {
-      firstLineW = std::wstring(i18n::tr(i18n::MsgId::BenchUnavailable));
-    } else {
-      r = resultTextForRow(row);
-    }
-
-    const std::size_t end0 = r.find('\n');
-    const std::string firstLine = (end0 == std::string::npos) ? r : r.substr(0, end0);
-    if (firstLineW.empty()) firstLineW = widenAscii(firstLine);
-
-    wchar_t spin = L' ';
-    if (running && runningIdx == row) {
-      static const wchar_t kSpin[4] = {L'|', L'/', L'-', L'\\'};
-      spin = kSpin[static_cast<std::size_t>(state.tick % 4u)];
-    }
-
-    constexpr int kMetricIndent = 4;
-    std::wstring namePart(kMetricIndent, L' ');
-    namePart.push_back(spin);
-    namePart.push_back(L' ');
-    namePart += widenAscii(name);
-
-    const std::size_t targetLen = static_cast<std::size_t>(kMetricIndent) + 2u + maxBenchNameLen;
-    if (namePart.size() < targetLen) namePart.append(targetLen - namePart.size(), L' ');
-
-    const std::wstring valuePart = L": " + firstLineW;
-
-    int x = static_cast<int>(prefix.size());
-    drawText(out, x, y, namePart, avail ? Style::Section : Style::Value);
-    x += static_cast<int>(namePart.size());
-    drawText(out, x, y, valuePart, Style::Default);
-    ++y;
-
-    // Extra result lines (errors/details) underneath, indented.
-    if (!r.empty() && end0 != std::string::npos) {
-      std::size_t start = end0 + 1;
-      while (start <= r.size() && y < out.height - 2) {
-        const std::size_t end = r.find('\n', start);
-        const std::string extra = (end == std::string::npos) ? r.substr(start) : r.substr(start, end - start);
-        drawBodyLine(out, y, L"", Style::Default);
-        const int ix = static_cast<int>(prefix.size()) + 2;
-        drawText(out, ix, y, widenAscii(extra), Style::Default);
-        ++y;
-        if (end == std::string::npos) break;
-        start = end + 1;
-      }
-    }
-  }
-
-}
-
 void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Config& cfg, bool /*debugMode*/) {
   out.resize(vp.width, vp.height);
   out.clear(Cell{L' ', static_cast<std::uint16_t>(Style::Default)});
 
   if (out.width <= 0 || out.height <= 0) return;
+
+  if (state.screen == Screen::Benchmarks) {
+    renderBenchmarks(out, state.benchmarks);
+    return;
+  }
 
   // Header is drawn per-screen; avoid filling with a background color.
   drawBodyLine(out, 0, L"", Style::Default);
@@ -2467,9 +2291,6 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
     case Screen::Hardware:
       renderHardware(out, bodyTop, state);
       break;
-    case Screen::Benchmarks:
-      renderBenchmarks(out, bodyTop, state);
-      break;
     case Screen::Processes:
       renderProcesses(out, bodyTop, state);
       break;
@@ -2479,8 +2300,7 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
   }
 
   // Status line (one row above footer).
-  if ((state.screen == Screen::Benchmarks || state.screen == Screen::Config) &&
-      out.height >= 2 && state.statusLine && !state.statusLine->empty()) {
+  if (state.screen == Screen::Config && out.height >= 2 && state.statusLine && !state.statusLine->empty()) {
     const int y = out.height - 2;
     drawBodyLine(out, y, L"", Style::Default);
     drawText(out, 0, y, widenAscii(*state.statusLine), Style::Warning);

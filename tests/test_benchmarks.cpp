@@ -1,0 +1,288 @@
+#include "test_framework.h"
+#include "../src/aiz/tui/ncurses_bench.h"
+#include "../src/aiz/bench/benchmark_runner.h"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <future>
+#include <stdexcept>
+
+namespace {
+
+using namespace aiz;
+
+struct TestBench final : IBenchmark {
+  std::string title;
+  bool available = true;
+  int calls = 0;
+  std::function<BenchResult()> perform = [] { return BenchResult{true, "12340 GFLOPS", 12340.0}; };
+
+  std::string name() const override { return title; }
+  bool isAvailable() const override { return available; }
+  BenchResult run() override {
+    ++calls;
+    return perform();
+  }
+};
+
+TestBench& add(BenchDevice& device, BenchMetric metric, const std::string& backend, bool available = true) {
+  auto test = std::make_unique<TestBench>();
+  auto& ref = *test;
+  ref.title = backend + " test";
+  ref.available = available;
+  device.tests.emplace_back(BenchSpec{metric, backend, std::move(test)});
+  return ref;
+}
+
+struct ScreenTest {
+  TuiState state;
+  Config config;
+  BenchmarkView& view = state.benchmarks;
+  std::jthread worker;
+
+  ScreenTest() {
+    applyCommand(state, config, Command::NavBenchmarks);
+    view.devices.push_back({"GPU 0", "Example", {}});
+    view.selected = {0, 0};
+  }
+
+  void key(Command command) { applyCommand(state, config, command); }
+
+  std::wstring screen(int w = 80, int h = 24) {
+    Frame frame;
+    renderFrame(frame, {w, h}, state, config, false);
+    std::wstring text;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) text += frame.at(x, y).ch;
+      text += L'\n';
+    }
+    return text;
+  }
+};
+
+TEST_CASE("Reports distinguish unavailable tests and recover from allocation errors") {
+  TestBench test;
+  test.available = false;
+  REQUIRE(bench::reportResult(test) == "n/a");
+  REQUIRE(test.calls == 0);
+  test.available = true;
+  test.perform = []() -> BenchResult { throw std::bad_alloc(); };
+  REQUIRE(bench::reportResult(test) == "FAIL: Insufficient memory for benchmark");
+  test.perform = [] { return BenchResult{true, "42 GB/s"}; };
+  REQUIRE(bench::reportResult(test) == "42 GB/s");
+  REQUIRE(test.calls == 2);
+}
+
+TEST_CASE("Two reports with the same timestamp keep both sets of results") {
+  namespace fs = std::filesystem;
+  const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
+  const auto dir = fs::temp_directory_path() / ("ai-z-reports-" + std::to_string(unique));
+  REQUIRE(fs::create_directory(dir));
+  const auto prefix = (dir / "ai-z-bench-20261221-182200").string();
+  const auto first = bench::saveReport(prefix, "first");
+  const auto second = bench::saveReport(prefix, "second");
+  REQUIRE(first);
+  REQUIRE(second);
+  REQUIRE(first != second);
+  std::string value;
+  std::ifstream(*first) >> value;
+  REQUIRE(value == "first");
+  std::ifstream(*second) >> value;
+  REQUIRE(value == "second");
+  fs::remove_all(dir);
+}
+
+TEST_CASE("Benchmark cells compare API results, with a single PCIe run for both directions") {
+  ScreenTest ui;
+  auto& gpu = ui.view.devices.front();
+  auto& cuda = add(gpu, BenchMetric::Pcie, "CUDA");
+  auto& vk = add(gpu, BenchMetric::Pcie, "Vulkan");
+  vk.perform = [] { return BenchResult{true, "raw transfer", 13.25, 9.75}; };
+  add(gpu, BenchMetric::Fp32, "Vulkan");
+  add(gpu, BenchMetric::Fp32, "CUDA");
+  REQUIRE(!ncurses::benchGenerateHtmlReport(ui.state));
+  REQUIRE(cuda.calls == 0);
+  REQUIRE(vk.calls == 0);
+  ui.key(Command::Right);
+  REQUIRE(ui.view.selected.test == 1);
+  ncurses::benchRun(ui.worker, ui.view, false);
+  ui.worker.join();
+  REQUIRE(vk.calls == 1);
+  REQUIRE(cuda.calls == 0);
+  REQUIRE(ui.view.canExport());
+  const auto text = ui.screen();
+  REQUIRE(text.find(L"PCIe RX") < text.find(L"13.25"));
+  REQUIRE(text.find(L"13.25") < text.find(L"PCIe TX"));
+  REQUIRE(text.find(L"PCIe TX") < text.find(L"9.75"));
+  REQUIRE(text.find(L"9.75") < text.find(L"FP32"));
+  REQUIRE(text.find(L"Timelines") == std::wstring::npos);
+  REQUIRE(text.find(L"Export HTML") != std::wstring::npos);
+  ui.key(Command::Down);
+  REQUIRE(ui.view.selected.test == 2);
+  ui.key(Command::Left);
+  REQUIRE(ui.view.selected.test == 3);
+  ncurses::benchRun(ui.worker, ui.view, false);
+  ui.worker.join();
+  REQUIRE(ui.screen().find(L"12.34") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"TFLOPS") != std::wstring::npos);
+  REQUIRE(vk.calls == 1);
+}
+
+TEST_CASE("GPU memory rows run individually and retain the selected API") {
+  ScreenTest ui;
+  auto& gpu = ui.view.devices.front();
+  for (auto metric : {BenchMetric::VramRead, BenchMetric::VramWrite, BenchMetric::VramCopy}) {
+    add(gpu, metric, "CUDA");
+    auto& vk = add(gpu, metric, "Vulkan");
+    add(gpu, metric, "OpenCL");
+    vk.perform = [] { return BenchResult{true, "244.50 GB/s", 244.50}; };
+  }
+  ui.key(Command::Right);
+  ui.key(Command::Down);
+  REQUIRE(ui.view.selected.test == 4);
+  ncurses::benchRun(ui.worker, ui.view, false);
+  ui.worker.join();
+  REQUIRE(ui.view.total == 1);
+  const auto table = ui.screen();
+  REQUIRE(table.find(L"VRAM Read") < table.find(L"> VRAM Write"));
+  REQUIRE(table.find(L"> VRAM Write") < table.find(L"244.50"));
+  REQUIRE(table.find(L"244.50") < table.find(L"VRAM Copy"));
+  REQUIRE(table.find(L"GB/s") != std::wstring::npos);
+  ui.key(Command::Down);
+  REQUIRE(ui.view.selected.test == 7);
+  const auto compact = ui.screen(40, 10);
+  REQUIRE(compact.find(L"> VRAM C") != std::wstring::npos);
+  REQUIRE(compact.find(L"244.50") != std::wstring::npos);
+  REQUIRE(compact.find(L"CUDA") == std::wstring::npos);
+  for (int i = 0; i < 3; ++i) ui.key(Command::Up);
+  REQUIRE(ui.view.selected.test == -1);
+  REQUIRE(ui.screen(40, 10).find(L"244.50") != std::wstring::npos);
+  ui.key(Command::Down);
+  REQUIRE(ui.view.selected.test == 1);
+}
+
+TEST_CASE("Benchmark details show unavailable tests without making them runnable") {
+  ScreenTest ui;
+  auto& gpu = ui.view.devices.front();
+  auto& hip = add(gpu, BenchMetric::Fp16, "HIP");
+  auto& missing = add(gpu, BenchMetric::Fp32, "OpenCL", false);
+  hip.perform = [] { return BenchResult{true, "14900 GFLOPS", 14900, std::nullopt, true}; };
+  ui.view.devices.push_back({"CPU", "Example CPU", {}});
+  auto& cpu = add(ui.view.devices.back(), BenchMetric::Memory, "ONNX");
+  REQUIRE(ui.screen().find(L"OpenCL") == std::wstring::npos);
+  ui.key(Command::BenchDetails);
+  REQUIRE(ui.screen().find(L"OpenCL") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"n/a") != std::wstring::npos);
+  ui.key(Command::Down);
+  ncurses::benchRun(ui.worker, ui.view, false);
+  REQUIRE(!ui.worker.joinable());
+  ui.key(Command::BenchDetails);
+  ui.key(Command::Toggle);
+  REQUIRE(ui.screen().find(L"FP16") == std::wstring::npos);
+  ncurses::benchRun(ui.worker, ui.view, true);
+  ui.worker.join();
+  REQUIRE(hip.calls == 1);
+  REQUIRE(cpu.calls == 1);
+  REQUIRE(missing.calls == 0);
+  REQUIRE(ui.view.total == 2);
+  REQUIRE(ui.view.completed == 2);
+  ncurses::benchRun(ui.worker, ui.view, false);
+  REQUIRE(!ui.worker.joinable());
+  REQUIRE(ui.screen().find(L"14.90*") != std::wstring::npos);
+  ui.key(Command::Down);
+  REQUIRE(ui.screen().find(L"emulated") != std::wstring::npos);
+}
+
+TEST_CASE("Hiding unsupported backends keeps the selected metric and notices stay readable") {
+  ScreenTest ui;
+  add(ui.view.devices.front(), BenchMetric::Fp16, "CUDA");
+  ui.view.devices.push_back({"GPU 1", "Second card", {}});
+  auto& gpu = ui.view.devices.back();
+  add(gpu, BenchMetric::Pcie, "HIP");
+  add(gpu, BenchMetric::Fp32, "HIP");
+  add(gpu, BenchMetric::Fp32, "OpenCL", false);
+  ui.key(Command::BenchDetails);
+  ui.key(Command::Down);
+  ui.key(Command::Down);
+  ui.key(Command::Down);
+  ui.key(Command::Right);
+  REQUIRE(ui.view.selected.test == 2);
+  ui.key(Command::BenchDetails);
+  REQUIRE(ui.view.selected.device == 1);
+  REQUIRE(ui.view.selected.test == 1);
+  ui.key(Command::Up);
+  ui.key(Command::BenchDetails);
+  REQUIRE(ui.screen(32, 10).find(L"RX and TX run together") != std::wstring::npos);
+  ui.view.notice = L"Saved  /home/example/ai-z-bench-20260601-120000.html";
+  const auto text = ui.screen(40, 10);
+  REQUIRE(text.find(L"Saved  /home/example/") != std::wstring::npos);
+  REQUIRE(text.find(L"ai-z-bench-20260601-120000.html") != std::wstring::npos);
+  REQUIRE(text.find(L"Esc Back") != std::wstring::npos);
+}
+
+TEST_CASE("Stopping benchmarks finishes the active call and keeps partial results") {
+  using namespace std::chrono_literals;
+  std::promise<void> finish;
+  auto gate = finish.get_future();
+  ScreenTest ui;
+  auto& gpu = ui.view.devices.front();
+  auto& first = add(gpu, BenchMetric::Fp32, "CUDA");
+  auto& last = add(gpu, BenchMetric::Fp64, "CUDA");
+  first.perform = [&] {
+    gate.wait_for(5s);
+    return BenchResult{true, "ok", 2000};
+  };
+  ncurses::benchRun(ui.worker, ui.view, true);
+  const auto running = ui.screen();
+  ui.key(Command::Back);
+  const auto stopping = ui.screen();
+  ncurses::benchRun(ui.worker, ui.view, true);
+  const auto path = ncurses::benchGenerateHtmlReport(ui.state);
+  finish.set_value();
+  ui.worker.join();
+  REQUIRE(!path);
+  REQUIRE(running.find(L"Esc Stop") != std::wstring::npos);
+  REQUIRE(running.find(L"GPU 0  CUDA test") != std::wstring::npos);
+  REQUIRE(stopping.find(L"Stopping") != std::wstring::npos);
+  REQUIRE(ui.state.screen == Screen::Benchmarks);
+  REQUIRE(ui.screen().find(L"Stopped  1/2") != std::wstring::npos);
+  REQUIRE(ui.view.canExport());
+  REQUIRE(first.calls == 1);
+  REQUIRE(last.calls == 0);
+  ui.key(Command::Back);
+  REQUIRE(ui.state.screen == Screen::Timelines);
+}
+
+TEST_CASE("Benchmark selection stays visible across devices, small windows and failing tests") {
+  ScreenTest ui;
+  add(ui.view.devices.front(), BenchMetric::Fp32, "HIP", false);
+  ui.view.selected = {};
+  REQUIRE(ui.screen().find(L"No available tests") != std::wstring::npos);
+  ui.key(Command::BenchDetails);
+  REQUIRE(ui.screen().find(L"n/a") != std::wstring::npos);
+  ui.key(Command::BenchDetails);
+  for (int d = 1; d <= 5; ++d) {
+    ui.view.devices.push_back({"GPU " + std::to_string(d), "Card", {}});
+    auto& device = ui.view.devices.back();
+    add(device, BenchMetric::Pcie, "HIP");
+    add(device, BenchMetric::Fp32, "HIP");
+    auto& test = add(device, BenchMetric::Int8, "HIP");
+    test.perform = []() -> BenchResult { throw std::runtime_error("driver error"); };
+  }
+  for (int n = 0; n < 30; ++n) ui.key(Command::Down);
+  REQUIRE(ui.view.selected.device == 5);
+  REQUIRE(ui.view.selected.test == 2);
+  ncurses::benchRun(ui.worker, ui.view, false);
+  ui.worker.join();
+  for (int width : {40, 52, 80, 120}) {
+    const auto text = ui.screen(width, 9);
+    REQUIRE(text.find(L"GPU 5") != std::wstring::npos);
+    REQUIRE(text.find(L"> INT8") != std::wstring::npos);
+    REQUIRE(text.find(L"Failed") != std::wstring::npos);
+    REQUIRE(text.find(L"driver error") != std::wstring::npos);
+  }
+}
+
+}  // namespace

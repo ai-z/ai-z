@@ -1,15 +1,19 @@
 #pragma once
 
 #include <aiz/bench/factory.h>
-#include <aiz/metrics/linux_gpu_sysfs.h>
+#include "../metrics/gpu_inventory.h"
 
 #include <vector>
 
 namespace aiz {
 
-// Shared ordering for the TUI and report. HIP resolves by PCI slot, since
-// HIP_VISIBLE_DEVICES can change runtime indices independently of DRM.
-using GpuBenchmarks = std::vector<std::unique_ptr<IBenchmark>>;
-GpuBenchmarks makeGpuBenchmarks(unsigned int index, const LinuxGpuDevice* device);
+// Shared catalog for the TUI and report. Runtime ordinals belong to
+// individual backends and may differ from the displayed GPU number.
+using GpuBenchmarks = std::vector<BenchSpec>;
+GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, unsigned gpuCount);
+
+std::unique_ptr<IBenchmark> makeCudaCompute(unsigned int index, BenchMetric metric);
+std::unique_ptr<IBenchmark> makeVulkanCompute(unsigned int index, BenchMetric metric);
+std::unique_ptr<IBenchmark> makeOpenClCompute(unsigned int index, BenchMetric metric);
 
 }  // namespace aiz

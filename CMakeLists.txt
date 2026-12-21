@@ -124,6 +124,7 @@ set(AI_Z_CORE_SOURCES
   src/aiz/metrics/npu_info.cpp
   src/aiz/bench/bench_stub.cpp
   src/aiz/bench/gpu_benchmarks.cpp
+  src/aiz/bench/gpu_devices.cpp
   src/aiz/bench/report.cpp
   src/aiz/bench/pcie_bandwidth_cuda_pergpu.cpp
   src/aiz/bench/onnxruntime_bench.cpp
@@ -185,8 +186,6 @@ target_compile_definitions(aiz-core PUBLIC
 target_compile_definitions(aiz-core PUBLIC
   $<$<BOOL:${AI_Z_ENABLE_NVML}>:AI_Z_ENABLE_NVML>
   $<$<BOOL:${AI_Z_ENABLE_CUDA}>:AI_Z_ENABLE_CUDA>
-  $<$<BOOL:${AI_Z_ENABLE_OPENCL}>:AI_Z_ENABLE_OPENCL>
-  $<$<BOOL:${AI_Z_ENABLE_VULKAN}>:AI_Z_ENABLE_VULKAN>
   $<$<BOOL:${AI_Z_ENABLE_HIP}>:AI_Z_ENABLE_HIP>
   $<$<BOOL:${AI_Z_ENABLE_LIBTORCH}>:AI_Z_ENABLE_LIBTORCH>
   $<$<BOOL:${AI_Z_ENABLE_LEVEL_ZERO}>:AI_Z_ENABLE_LEVEL_ZERO>
@@ -355,6 +354,7 @@ if (AI_Z_BUILD_CLI)
   target_sources(ai-z PRIVATE
     src/aiz/tui/ftxui_ui.cpp
     src/aiz/tui/tui_core.cpp
+    src/aiz/tui/tui_benchmarks.cpp
     src/aiz/tui/tui_custom_view.cpp
     # Shared helpers
     src/aiz/tui/ncurses_probe.cpp
@@ -471,6 +471,7 @@ if (AI_Z_ENABLE_OPENCL)
       set(AI_Z_ENABLE_OPENCL OFF CACHE BOOL "Enable OpenCL benchmarks/backends" FORCE)
     endif()
   else()
+    target_compile_definitions(aiz-core PUBLIC AI_Z_ENABLE_OPENCL)
     target_sources(aiz-core PRIVATE
       src/aiz/dyn/opencl.cpp
       src/aiz/bench/pcie_bandwidth_opencl.cpp
@@ -510,6 +511,7 @@ if (AI_Z_ENABLE_VULKAN)
       set(AI_Z_ENABLE_VULKAN OFF CACHE BOOL "Enable Vulkan benchmarks/backends" FORCE)
     endif()
   else()
+    target_compile_definitions(aiz-core PUBLIC AI_Z_ENABLE_VULKAN)
     target_sources(aiz-core PRIVATE
       src/aiz/dyn/vulkan.cpp
       src/aiz/bench/pcie_bandwidth_vulkan.cpp

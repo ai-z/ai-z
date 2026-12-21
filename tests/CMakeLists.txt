@@ -67,6 +67,7 @@ add_executable(ai-z-tests
   test_timeline.cpp
   test_version.cpp
   test_snapshot.cpp
+  test_gpu_compute.cpp
 )
 target_link_libraries(ai-z-tests PRIVATE aiz-core)
 
@@ -77,9 +78,12 @@ if (AI_Z_BUILD_CLI)
   target_link_libraries(ai-z-tests PRIVATE aiz-custom-view aiz-inference)
   target_sources(ai-z-tests PRIVATE
     test_cpu_bars.cpp
+    test_benchmarks.cpp
+    ../src/aiz/tui/ncurses_bench.cpp
     test_custom_view.cpp
     test_inference.cpp
     ../src/aiz/tui/tui_core.cpp
+    ../src/aiz/tui/tui_benchmarks.cpp
     ../src/aiz/tui/tui_custom_view.cpp
   )
 endif()

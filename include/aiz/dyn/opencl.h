@@ -12,6 +12,7 @@ namespace aiz::dyn::opencl {
 
 struct Api {
   void* handle = nullptr;
+  decltype(&::clGetDeviceInfo) clGetDeviceInfo = nullptr;
 
   decltype(&::clGetPlatformIDs) clGetPlatformIDs = nullptr;
   decltype(&::clGetDeviceIDs) clGetDeviceIDs = nullptr;

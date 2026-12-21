@@ -1,5 +1,6 @@
 #pragma once
 
+#include <aiz/bench/bench.h>
 #include <aiz/config/config.h>
 #include <aiz/metrics/process_list.h>
 #include <aiz/tui/custom_view.h>
@@ -10,6 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <aiz/tui/telemetry.h>
@@ -17,8 +19,6 @@
 #include <aiz/metrics/timeline.h>
 
 namespace aiz {
-
-class IBenchmark;
 
 enum class Screen {
   Timelines,
@@ -73,6 +73,7 @@ enum class Command {
 
   BenchRunAll,
   BenchReport,
+  BenchDetails,
 
   ViewTimelines,
   ViewBars,
@@ -125,6 +126,46 @@ struct CustomViewHistory {
   std::vector<CustomGpuHistory> gpus;
 };
 
+struct BenchEntry {
+  BenchSpec spec;
+  std::string title;
+  bool available;
+  std::optional<BenchResult> result;
+
+  explicit BenchEntry(BenchSpec test)
+      : spec(std::move(test)), title(spec.benchmark->name()), available(spec.benchmark->isAvailable()) {}
+};
+
+struct BenchDevice {
+  std::string label;
+  std::string name;
+  std::vector<BenchEntry> tests;
+  bool collapsed = false;
+  std::string selectedBackend;  // Retain the column when moving to a header or another device.
+};
+
+struct BenchCursor {
+  int device = -1;
+  int test = -1;  // A device header has no test.
+  bool operator==(const BenchCursor&) const = default;
+};
+
+struct BenchmarkView {
+  // The catalog is built once, before any worker starts. The worker updates
+  // results and progress under this lock, and runs the test outside it.
+  mutable std::mutex mutex;
+  std::vector<BenchDevice> devices;
+  BenchCursor selected;
+  bool details = false;
+  std::optional<BenchCursor> active;
+  int completed = 0;
+  int total = 0;
+  bool stopping = false;
+  std::wstring notice;
+
+  bool canExport() const;
+};
+
 struct TuiState {
   enum class ProcessSort {
     Name,
@@ -139,7 +180,6 @@ struct TuiState {
   std::size_t cpuBarsPage = 0;
 
   // Simple per-screen cursors.
-  int benchmarksSel = 0;
   int configSel = 0;
   int configCol = 0;  // Timelines, H. Bars, Custom View, Inference
   int inferenceSel = 0;
@@ -163,19 +203,7 @@ struct TuiState {
   std::vector<CpuProcessInfo> customCpuProcesses;
   std::vector<CpuProcessInfo> customRamProcesses;
 
-  // Benchmarks screen.
-  std::vector<std::unique_ptr<IBenchmark>> benches;
-  // Benchmarks UI rows mirror `benches` 1:1 (including header rows represented by nullptr benches).
-  std::vector<std::string> benchRowTitles;
-  std::vector<bool> benchRowIsHeader;
-  std::vector<std::string> benchResults;
-  std::string lastBenchResult;
-
-  // Benchmarks execution state (updated from a worker thread in some backends).
-  // Protected by benchMutex.
-  bool benchmarksRunning = false;
-  int runningBenchIndex = -1;  // 0-based index into benches, or -1 when idle.
-  mutable std::mutex benchMutex;
+  BenchmarkView benchmarks;
 
   // UI messages.
   std::optional<std::string> statusLine;
@@ -267,6 +295,7 @@ enum class Style : std::uint16_t {
   Section = 4,
   Value = 5,
   Warning = 6,
+  Muted = 10,
 };
 
 struct Viewport {
