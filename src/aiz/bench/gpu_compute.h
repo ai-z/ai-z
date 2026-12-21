@@ -6,6 +6,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <iomanip>
 #include <sstream>
 
@@ -79,10 +80,13 @@ inline std::int32_t expectedDot(unsigned id, unsigned bits) {
 inline bool verified(BenchMetric metric, const Sample& sample) {
   for (unsigned i = 0; i < sample.size(); ++i) {
     if (integer(metric)) {
-      if (std::bit_cast<std::int32_t>(sample[i]) != expectedDot(i, metric == BenchMetric::Int4 ? 4 : 8))
-        return false;
+      const auto expected = expectedDot(i, metric == BenchMetric::Int4 ? 4 : 8);
+      if (sample[i] != static_cast<std::uint32_t>(expected)) return false;
     } else {
-      const float x = std::bit_cast<float>(sample[i]);
+      // The manylinux2014 wheel toolchain lacks std::bit_cast.
+      float x;
+      static_assert(sizeof(x) == sizeof(sample[i]));
+      std::memcpy(&x, &sample[i], sizeof(x));
       const float expected = metric == BenchMetric::Fp64 ? expectedFma<double>(i, multiplier(metric))
                                                          : expectedFma<float>(i, multiplier(metric));
       // Some Vulkan drivers contract the FMA differently. Allow rounding noise.
