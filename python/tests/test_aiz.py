@@ -182,6 +182,8 @@ def test_probe_hardware():
     # to_lines should return a list of strings
     lines = hw.to_lines()
     assert isinstance(lines, list)
+    assert isinstance(hw.per_gpu_lines, list)
+    assert all(isinstance(line, str) and line in lines for line in hw.per_gpu_lines)
 
 
 def test_gpu_vendor_enum():

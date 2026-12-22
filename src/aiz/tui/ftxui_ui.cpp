@@ -524,11 +524,11 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
     }
   }
   
-  // Refresh (Hardware screen)
   if (currentScreen == Screen::Hardware) {
-    if (event == Event::Character('r') || event == Event::Character('R')) {
-      return Command::Refresh;
-    }
+    if (event == Event::Character('r') || event == Event::Character('R')) return Command::Refresh;
+    if (event == Event::Character('d') || event == Event::Character('D')) return Command::HardwareDetails;
+    if (event == Event::PageUp) return Command::HardwarePageUp;
+    if (event == Event::PageDown) return Command::HardwarePageDown;
   }
   
   // Process sort keys
@@ -689,8 +689,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
 
   // Hardware probe cache
   HardwareInfo hwCache;
-  std::vector<std::string> hwLines = {"(Press W / F2 to probe hardware)", "(Press B / F3 to load benchmarks)"};
-  bool hwReady = false;
 
   // Boot-time hardware probe
   ncurses::BootHardwareProbe bootProbe;
@@ -701,20 +699,48 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   const bool enableBootProbeThread = true;
 #endif
 
-  if (!debugMode && !disableBootProbe && enableBootProbeThread) {
-    bootProbe.start();
-  }
+  const bool backgroundProbe = !debugMode && !disableBootProbe && enableBootProbeThread;
+  auto applyHardware = [&]() {
+    updateHardwareView(state, hwCache);
+    applyTimelineDevicesFromHw(state, hwCache);
+    if (debugMode) return;
+    if (!hwCache.cpuName.empty() && hwCache.cpuName != "--" && hwCache.cpuName != "unknown") {
+      state.cpuDevice = hwCache.cpuName;
+    }
+    if (!ncurses::hasRealDeviceNames(state.gpuDeviceNames)) {
+      auto names = ncurses::parseGpuNames(hwCache, gpuCount);
+      if (ncurses::hasRealDeviceNames(names)) state.gpuDeviceNames = std::move(names);
+    }
+    if (ncurses::hasRealDeviceNames(state.gpuDeviceNames)) state.customGpuCount = gpuCount;
+  };
+  auto refreshHardware = [&]() {
+    if (state.hardware.refreshing) return;
+    if (backgroundProbe) {
+      bootProbe.start();
+      state.hardware.refreshing = true;
+    } else {
+      hwCache = HardwareInfo::probe();
+      state.hardwareLines = hwCache.toLines();
+      applyHardware();
+    }
+  };
+  auto consumeProbe = [&]() {
+    if (!state.hardware.refreshing || !bootProbe.tryConsume(hwCache, state.hardwareLines)) return;
+    bootProbe.stop();
+    state.hardware.refreshing = false;
+    applyHardware();
+  };
+  if (backgroundProbe) refreshHardware();
 
   // Benchmark runner state
   std::jthread benchThread;
   auto ensureHardwareAndBenches = [&]() {
-    if (!hwReady) {
-      hwCache = HardwareInfo::probe();
-      hwLines = hwCache.toLines();
-      state.hardwareLines = hwLines;
-      state.hardwareDirty = false;
-      applyTimelineDevicesFromHw(state, hwCache);
-      hwReady = true;
+    if (state.hardwareLines.empty()) {
+      if (!state.hardware.refreshing) refreshHardware();
+      // The benchmark catalog needs device names. Hardware can show the
+      // pending probe without blocking navigation or probing twice.
+      if (state.screen == Screen::Benchmarks && state.hardware.refreshing) bootProbe.stop();
+      consumeProbe();
     }
     // A late boot probe must never replace a running test or erase results.
     if (state.screen == Screen::Benchmarks && state.benchmarks.devices.empty()) {
@@ -999,8 +1025,13 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       return true;
     }
     
-    if (cmd == Command::Refresh && state.screen == Screen::Hardware) {
-      ensureHardwareAndBenches();
+    if (state.screen == Screen::Hardware) {
+      if (cmd == Command::Refresh) {
+        refreshHardware();
+      } else {
+        const auto size = ftxui::Terminal::Size();
+        applyCommand(state, cfg, cmd, {size.dimx, size.dimy});
+      }
       return true;
     }
     
@@ -1353,8 +1384,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       state.pcieRxTl.push(pcieRx ? pcieRx->value : std::numeric_limits<double>::quiet_NaN());
       state.pcieTxTl.push(pcieTx ? pcieTx->value : std::numeric_limits<double>::quiet_NaN());
       
-      state.hardwareLines = hwLines;
-      
       // Process list
       if (showProcesses && state.screen == Screen::Processes) {
         int rows = ftxui::Terminal::Size().dimy;
@@ -1391,24 +1420,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         state.processes = std::move(procRows);
       }
       
-      // Boot probe
-      static bool bootApplied = false;
-      if (!bootApplied && bootProbe.tryConsume(hwCache, hwLines)) {
-        state.hardwareLines = hwLines;
-        state.hardwareDirty = false;
-        hwReady = true;
-
-        if (!hwCache.cpuName.empty() && hwCache.cpuName != "--" && hwCache.cpuName != "unknown") {
-          state.cpuDevice = hwCache.cpuName;
-        }
-        if (!ncurses::hasRealDeviceNames(state.gpuDeviceNames)) {
-          std::vector<std::string> fromHw = ncurses::parseGpuNames(hwCache, gpuCount);
-          if (ncurses::hasRealDeviceNames(fromHw)) state.gpuDeviceNames = std::move(fromHw);
-        }
-        if (ncurses::hasRealDeviceNames(state.gpuDeviceNames)) state.customGpuCount = gpuCount;
-        applyTimelineDevicesFromHw(state, hwCache);
-        bootApplied = true;
-      }
+      consumeProbe();
       
       // Per-GPU timelines
       for (unsigned int i = 0; i < gpuCount; ++i) {

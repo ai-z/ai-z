@@ -109,6 +109,7 @@ set(AI_Z_CORE_SOURCES
   src/aiz/config/config.cpp
   src/aiz/dyn/cuda.cpp
   src/aiz/dyn/onnxruntime.cpp
+  src/aiz/hw/nvidia_specs.cpp
   src/aiz/metrics/cpu_usage.cpp
   src/aiz/metrics/disk_bandwidth.cpp
   src/aiz/metrics/network_bandwidth.cpp
@@ -355,6 +356,7 @@ if (AI_Z_BUILD_CLI)
     src/aiz/tui/ftxui_ui.cpp
     src/aiz/tui/tui_core.cpp
     src/aiz/tui/tui_benchmarks.cpp
+    src/aiz/tui/tui_hardware.cpp
     src/aiz/tui/tui_custom_view.cpp
     # Shared helpers
     src/aiz/tui/ncurses_probe.cpp

@@ -78,6 +78,29 @@ reports from regular files or the systemd journal.
 Open F4 > Inference to disable monitoring, discovery or log access,
 supply an HTTP(S) server URL or a log file, or map Prometheus token counters.
 Press S to save. Debug mode uses simulated inference data.
+.SH HARDWARE
+Press W or F2 for a hardware overview. Use Up and Down to select a section
+or scroll through a long section. In wide terminals, use Left and Right to
+move between columns. Page Up and Page Down move through the list.
+Press Space or Enter to collapse or expand the selection.
+.PP
+Press D to see clock speeds, CPU caches, instruction sets, driver details
+and unavailable readings. Press R to refresh the hardware information.
+.PP
+On NVIDIA GPUs, the PCIe link shows the current generation and width
+alongside the maximum reported by the driver. Maximum clocks and peak
+bandwidth use driver limits, so they do not change with GPU load.
+Peak GPU memory bandwidth marked (est.) is a theoretical estimate.
+Use the VRAM tests in Benchmarks to measure effective bandwidth.
+.PP
+For recognized desktop GeForce RTX models, details include Tensor Core
+and RT Core generations and AV1 support. The memory type appears next to
+VRAM when the model identifies it unambiguously.
+.PP
+AI capabilities lists native Tensor Core input formats when known.
+Emulated tests lists successful benchmarks that used emulation on this
+GPU during this session. A shader test can emulate INT4 even when the
+GPU supports native INT4 matrix operations.
 .SH BENCHMARKS
 Press B or F3 to open Benchmarks. Use Up and Down to choose a test and
 Left and Right to choose a backend. Press Enter to run the selection.

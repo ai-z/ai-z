@@ -83,6 +83,7 @@ static void initOnce() {
   }
 
   loadOptional(*g_lib, "cuDeviceGetPCIBusId", api.cuDeviceGetPCIBusId);
+  loadOptional(*g_lib, "cuDeviceGetAttribute", api.cuDeviceGetAttribute);
   loadOptional(*g_lib, "cuGetErrorString", g_cuGetErrorString);
 
   // Best-effort init probe.
