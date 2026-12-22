@@ -5,6 +5,8 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
+#include <sstream>
 #include <string>
 
 namespace fs = std::filesystem;
@@ -175,6 +177,9 @@ Config Config::load() {
     else if (key == "showPcieTxBars") { cfg.showPcieTxBars = parseBool(val, cfg.showPcieTxBars); }
     else if (key == "showRamBars") { cfg.showRamBars = parseBool(val, cfg.showRamBars); }
     else if (key == "showVramBars") { cfg.showVramBars = parseBool(val, cfg.showVramBars); }
+    else if (key == "showGpuMinimal") cfg.showGpuMinimal = parseBool(val, true);
+    else if (key == "showDiskMinimal") cfg.showDiskMinimal = parseBool(val, true);
+    else if (key == "showNetworkMinimal") cfg.showNetworkMinimal = parseBool(val, true);
     else if (key == "refreshMs") cfg.refreshMs = static_cast<std::uint32_t>(std::stoul(val));
     else if (key == "timelineSamples") cfg.timelineSamples = static_cast<std::uint32_t>(std::stoul(val));
     else if (key == "showPeakValues") cfg.showPeakValues = parseBool(val, cfg.showPeakValues);
@@ -189,7 +194,19 @@ Config Config::load() {
     else if (key == "llmLogFile") cfg.inference.logFile = val;
     else if (key == "llmGenerationCounter") cfg.inference.generationCounter = val;
     else if (key == "llmPromptCounter") cfg.inference.promptCounter = val;
-    else if (key == "customView" && !val.empty()) cfg.customView = val;
+    else if (key == "customView" && !val.empty() && val != kSystemOverview) cfg.customView = val;
+    else if (key == "fahrenheit") cfg.fahrenheit = parseBool(val, false);
+    else if (key == "language" && (val == "en" || val == "zh-CN")) cfg.language = val;
+    else if (key == "showInference") cfg.showInference = parseBool(val, true);
+    else if (key == "compactGraphs") cfg.compactGraphs = parseBool(val, false);
+    else if (key == "viewOption") {
+      std::istringstream fields(val);
+      std::string id, option;
+      int value;
+      if (fields >> std::quoted(id) >> std::quoted(option) >> value && !id.empty() && !option.empty() &&
+          id.find_first_of("\r\n") == id.npos && option.find_first_of("\r\n") == option.npos)
+        cfg.viewOptions[id][option] = value;
+    }
   }
 
   return cfg;
@@ -199,9 +216,11 @@ std::string Config::path() {
   return configPath().string();
 }
 
-void Config::save() const {
+bool Config::save() const {
   const fs::path path = configPath();
-  fs::create_directories(path.parent_path());
+  std::error_code ec;
+  fs::create_directories(path.parent_path(), ec);
+  if (ec) return false;
 
   std::ofstream out(path);
   out << "# ai-z config\n";
@@ -240,6 +259,9 @@ void Config::save() const {
   out << "showPcieTxBars=" << (showPcieTxBars ? "true" : "false") << "\n";
   out << "showRamBars=" << (showRamBars ? "true" : "false") << "\n";
   out << "showVramBars=" << (showVramBars ? "true" : "false") << "\n";
+  out << "showGpuMinimal=" << showGpuMinimal << "\n";
+  out << "showDiskMinimal=" << showDiskMinimal << "\n";
+  out << "showNetworkMinimal=" << showNetworkMinimal << "\n";
   out << "refreshMs=" << refreshMs << "\n";
   out << "timelineSamples=" << timelineSamples << "\n";
   out << "showPeakValues=" << (showPeakValues ? "true" : "false") << "\n";
@@ -255,6 +277,16 @@ void Config::save() const {
   out << "llmGenerationCounter=" << inference.generationCounter << "\n";
   out << "llmPromptCounter=" << inference.promptCounter << "\n";
   out << "customView=" << customView << "\n";
+  out << "language=" << language << "\n";
+  out << "fahrenheit=" << fahrenheit << "\n";
+  out << "showInference=" << showInference << "\n";
+  out << "compactGraphs=" << compactGraphs << "\n";
+  for (const auto& [id, options] : viewOptions) {
+    for (const auto& [key, value] : options)
+      out << "viewOption=" << std::quoted(id) << ' ' << std::quoted(key) << ' ' << value << '\n';
+  }
+  out.close();
+  return !out.fail();
 }
 
 }  // namespace aiz

@@ -49,7 +49,7 @@ Benchmarks
 .B F4
 or
 .B C
-Config display
+App settings for sampling, appearance, language and inference sources.
 .TP
 .B F5
 or
@@ -62,13 +62,30 @@ or
 .B Q
 Quit
 .TP
+.B 1
+System Overview, the default home screen.
+.TP
+.B 2
+Timelines.
+.TP
+.B 3
+H. Bars.
+.TP
 .B 4
-Open the Custom dashboard. Choose a preset under Config > Custom View.
-In the picker, press 4 to preview, then use Left/Right to browse, Enter to select, or Esc to return.
-Press I in the picker to import a local JSON file or a direct HTTPS link to one.
+Open Custom. Press 4 again or Enter to choose a dashboard.
+In the picker, press 4 to preview, then use Left/Right to browse, Enter to save and open, or Esc to return.
+Press I in Custom or the picker to import a local JSON file or a direct HTTPS link to one.
 .TP
 .B 5
-Cycle through available custom dashboards without changing the saved selection.
+Cycle through custom dashboards. Key 4 returns to the last one visited in this session.
+.TP
+.B M
+Minimal display.
+.TP
+.B V
+Configure the current dashboard. Wide terminals show a live preview.
+Use arrows and Space to edit, Tab to change sections, D to reset this view,
+S to save or Esc to cancel. Custom view preferences are stored separately from the JSON file.
 .SH INFERENCE
 Timelines and System Overview show available LLM servers and token rates.
 On Linux, AI-Z discovers local llama.cpp, vLLM and Ollama servers owned by

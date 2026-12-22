@@ -28,10 +28,18 @@ void drawHorizontalBarNoClear(Frame& frame, int y, int leftX, int width, double 
 std::optional<std::size_t> selectedCustomView(const TuiState& state, const Config& cfg);
 std::optional<std::size_t> configuredCustomView(const TuiState& state, const Config& cfg);
 const ViewEntry* highlightedCustomView(const TuiState& state);
-const ViewDefinition* activeCustomView(const TuiState& state, const Config& cfg);
+const ViewEntry* currentCustomEntry(const TuiState& state, const Config& cfg);
+std::optional<ViewDefinition> activeCustomView(const TuiState& state, const Config& cfg);
+void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd);
+void renderSettings(Frame& frame, const TuiState& state);
+void renderDashboard(Frame& frame, const TuiState& state, const Config& cfg);
+Style metricNameStyle(const Config& cfg);
+inline double displayTemperature(double celsius, const Config& cfg) {
+  return cfg.fahrenheit ? celsius * 1.8 + 32.0 : celsius;
+}
 int maxCustomScroll(const TuiState& state, const Config& cfg, const Viewport& vp);
 int renderInferenceSummary(Frame& frame, const TuiState& state, const Config& cfg, int top, int available);
-void renderInferenceConfig(Frame& frame, int top, const TuiState& state, const Config& cfg);
+void renderInferenceEditor(Frame& frame, int top, const TuiState& state);
 std::string& inferenceSetting(InferenceConfig& cfg, int row);
 void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg);
 void renderCustomViewPicker(Frame& frame, int bodyTop, const TuiState& state, const Config& cfg);

@@ -28,11 +28,15 @@
       },
       { "type": "bar", "label": "All CPUs", "metric": "cpu.usage" },
       { "type": "bar", "label": "RAM", "metric": "ram.usage" },
-      { "type": "text", "text": "Primary GPU" },
-      { "type": "value", "label": "Device", "metric": "gpu.name" },
-      { "type": "bar", "label": "GPU", "metric": "gpu.usage" },
-      { "type": "bar", "label": "VRAM", "metric": "gpu.vram.usage" },
-      { "type": "value", "label": "Temperature", "metric": "gpu.temperature" }
+      {
+        "type": "column", "title": "Primary GPU",
+        "children": [
+          { "type": "value", "label": "Device", "metric": "gpu.name" },
+          { "type": "bar", "label": "GPU", "metric": "gpu.usage" },
+          { "type": "bar", "label": "VRAM", "metric": "gpu.vram.usage" },
+          { "type": "value", "label": "Temperature", "metric": "gpu.temperature" }
+        ]
+      }
     ]
   }
 }

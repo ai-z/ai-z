@@ -252,7 +252,7 @@ TEST_CASE("Stopping benchmarks finishes the active call and keeps partial result
   REQUIRE(first.calls == 1);
   REQUIRE(last.calls == 0);
   ui.key(Command::Back);
-  REQUIRE(ui.state.screen == Screen::Timelines);
+  REQUIRE(ui.state.screen == Screen::Overview);
 }
 
 TEST_CASE("Benchmark selection stays visible across devices, small windows and failing tests") {

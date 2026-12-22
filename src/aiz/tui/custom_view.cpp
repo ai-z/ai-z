@@ -311,13 +311,27 @@ std::optional<ViewDefinition> loadCustomView(const std::filesystem::path& path, 
   return definition;
 }
 
+static ViewEntry bundledView(std::string_view id, std::string_view text) {
+  std::string error;
+  auto definition = parseCustomView(text, error);
+  auto title = definition ? definition->title : std::string(id);
+  return {std::string(id), std::move(title), std::move(definition), std::move(error), true};
+}
+
+const ViewEntry& systemOverview() {
+  static const auto overview = [] {
+    for (const auto& [id, text] : kBundled) {
+      if (id == kSystemOverview) return bundledView(id, text);
+    }
+    return ViewEntry{};
+  }();
+  return overview;
+}
+
 std::vector<ViewEntry> loadCustomViews(const std::filesystem::path& userDirectory) {
   std::vector<ViewEntry> entries;
   for (const auto& [id, text] : kBundled) {
-    std::string error;
-    auto definition = parseCustomView(text, error);
-    auto title = definition ? definition->title : std::string(id);
-    entries.push_back({std::string(id), std::move(title), std::move(definition), std::move(error), true});
+    if (id != kSystemOverview) entries.push_back(bundledView(id, text));
   }
 
   std::vector<std::filesystem::path> paths;

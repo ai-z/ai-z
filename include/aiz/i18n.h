@@ -8,9 +8,48 @@ namespace aiz::i18n {
 // Keep this intentionally tiny: compiled-in tables only.
 // UI strings only (logs/errors remain English).
 enum class MsgId {
-  FooterNav,
-  FooterNavCompact,
-  FooterNavShort,
+  Overview,
+  OverviewShort,
+  HardwareShort,
+  BenchShort,
+  ConfigureView,
+  Edit,
+  Quit,
+  SettingsSampling,
+  SettingsHistory,
+  SettingsAppearance,
+  SettingsLanguage,
+  SettingsAuto,
+  SettingsTemperature,
+  SettingsInference,
+  SettingsMonitoring,
+  SettingsDiscover,
+  SettingsLogs,
+  SettingsEndpoint,
+  SettingsLogPath,
+  SettingsGen,
+  SettingsPrompt,
+  SettingsPanels,
+  SettingsMetrics,
+  SettingsSort,
+  SettingsRows,
+  SettingsLayout,
+  SettingsGpuColumns,
+  SettingsCoreColumns,
+  SettingsLlmColumns,
+  SettingsVideo,
+  SettingsCompact,
+  SettingsCharts,
+  SettingsEmpty,
+  SettingsSave,
+  SettingsSaveApp,
+  SettingsCancel,
+  SettingsKeys,
+  SettingsKeysShort,
+  SettingsSaveError,
+  SettingsReturn,
+  SettingsScroll,
+  SettingsSources,
 
   FooterViewTimelines,
   FooterViewBars,
@@ -49,9 +88,6 @@ enum class MsgId {
   CpuMetersUnavailable,
 
   ConfigTitle,
-  ConfigSectionTimelines,
-  ConfigSectionBars,
-  ConfigSectionMisc,
 
   ConfigToggleCpuUsage,
   ConfigToggleCpuHotCoreUsage,
@@ -74,14 +110,9 @@ enum class MsgId {
   ConfigToggleOff,
   ConfigTogglePeakValues,
   ConfigReadonlyPeakWindow,
-  ConfigResetToDefaults,
-  ConfigResetTag,
-  ConfigReadonlySamplesPerBucket,
   ConfigReadonlySamplingRate,
-  ConfigReadonlyValueColor,
   ConfigReadonlyMetricNameColor,
   ConfigReadonlyGraphStyle,
-  ConfigFooterKeys,
 
   HwRefresh,
   HwRefreshing,
@@ -167,6 +198,7 @@ enum class Lang {
 };
 
 // Accepts tags like: "en", "zh", "zh-CN", "zh_CN", "zh-Hans".
+std::string systemLanguageTag();
 void setLanguageTag(std::string_view langTag);
 Lang language();
 

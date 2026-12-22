@@ -100,7 +100,7 @@ static std::optional<std::string_view> flagValue(int argc, char** argv, std::str
   return std::nullopt;
 }
 
-static void initUiLanguage(int argc, char** argv) {
+static void initUiLanguage(int argc, char** argv, const Config& config) {
   if (const auto cli = flagValue(argc, argv, "--lang")) {
     i18n::setLanguageTag(*cli);
     return;
@@ -113,19 +113,7 @@ static void initUiLanguage(int argc, char** argv) {
     }
   }
 
-  // Fall back to process locale env vars; common values include zh_CN.UTF-8.
-  if (const char* lcAll = std::getenv("LC_ALL")) {
-    if (*lcAll != '\0') {
-      i18n::setLanguageTag(lcAll);
-      return;
-    }
-  }
-  if (const char* lang = std::getenv("LANG")) {
-    if (*lang != '\0') {
-      i18n::setLanguageTag(lang);
-      return;
-    }
-  }
+  i18n::setLanguageTag(config.language.empty() ? i18n::systemLanguageTag() : config.language);
 }
 
 int App::run(int argc, char** argv) {
@@ -251,8 +239,6 @@ int App::run(int argc, char** argv) {
     return 0;
   }
 
-  initUiLanguage(argc, argv);
-
   const auto view = flagValue(argc, argv, "--view");
   if ((hasFlag(argc, argv, "--view") || view) &&
       (!view || view->empty() || (hasFlag(argc, argv, "--view") && view->starts_with("--")))) {
@@ -264,6 +250,7 @@ int App::run(int argc, char** argv) {
   setTerminalTitle(kAppDisplayName);
 
   Config config = Config::load();
+  initUiLanguage(argc, argv, config);
   const bool debugMode = hasFlag(argc, argv, "--debug");
   
   if (debugMode) {

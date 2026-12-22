@@ -85,6 +85,7 @@ if (AI_Z_BUILD_CLI)
     test_custom_view.cpp
     test_inference.cpp
     ../src/aiz/tui/tui_core.cpp
+    ../src/aiz/tui/tui_settings.cpp
     ../src/aiz/tui/tui_benchmarks.cpp
     ../src/aiz/tui/tui_hardware.cpp
     ../src/aiz/tui/tui_custom_view.cpp

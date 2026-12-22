@@ -355,6 +355,7 @@ if (AI_Z_BUILD_CLI)
   target_sources(ai-z PRIVATE
     src/aiz/tui/ftxui_ui.cpp
     src/aiz/tui/tui_core.cpp
+    src/aiz/tui/tui_settings.cpp
     src/aiz/tui/tui_benchmarks.cpp
     src/aiz/tui/tui_hardware.cpp
     src/aiz/tui/tui_custom_view.cpp

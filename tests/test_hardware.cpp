@@ -99,7 +99,7 @@ TEST_CASE("Hardware leads with GPU memory and peak estimates and keeps the compl
   REQUIRE(ui.screen().find(L"16 GiB") == text.npos);
   REQUIRE(ui.state.hardwareLines == report);
   ui.key(Command::Back);
-  REQUIRE(ui.state.screen == Screen::Timelines);
+  REQUIRE(ui.state.screen == Screen::Overview);
 }
 
 TEST_CASE("GPU hardware separates native Tensor Core formats from actual emulated tests") {

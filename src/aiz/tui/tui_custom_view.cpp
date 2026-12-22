@@ -193,6 +193,7 @@ struct CustomCanvas {
   Frame& frame;
   int first;
   int last;
+  Style labelStyle;
 
   bool visible(int y, int height = 1) const { return y < last && y + height > first; }
   int screenY(int y) const { return y - first + 1; }
@@ -215,7 +216,7 @@ struct CustomCanvas {
 
   void heading(int x, int y, int w, std::wstring_view content) const {
     if (!visible(y) || w <= 0) return;
-    text(x, y, w, content, Style::Section);
+    text(x, y, w, content, labelStyle);
     const auto size = textWidth(content) + 1;
     if (size < static_cast<std::size_t>(w)) {
       const auto offset = static_cast<int>(size);
@@ -238,7 +239,7 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
       canvas.text(x, y, w, msg::tr(MsgId::CustomUnavailable));
       return;
     }
-    const bool showBoth = w >= 42;
+    const bool showBoth = w >= 34;
     std::wstring header = node.sortByRam ? L"RAM MiB " : L"CPU %  ";
     if (showBoth) header += node.sortByRam ? L"CPU %  " : L"RAM MiB ";
     header += L"PID    ";
@@ -260,13 +261,19 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
     return;
   }
 
-  const auto reading = readMetric(state, node.metric, binding);
+  auto reading = readMetric(state, node.metric, binding);
+  const bool convert = cfg.fahrenheit && reading.unit == "\xC2\xB0" "C";
+  if (convert) {
+    if (reading.number) reading.number = displayTemperature(*reading.number, cfg);
+    reading.unit = "\xC2\xB0" "F";
+  }
   const bool hasNumber = reading.number && std::isfinite(*reading.number);
   const auto value = hasNumber ? numberText(*reading.number, reading.unit)
       : reading.text.empty() ? std::wstring(msg::tr(MsgId::CustomUnavailable)) : wideText(reading.text);
   const auto title = label + L": " + value;
   if (node.type == ViewWidget::Value || node.type == ViewWidget::Bar) {
     canvas.text(x, y, w, title);
+    canvas.text(x, y, w, label, canvas.labelStyle);
     if (node.type == ViewWidget::Bar && hasNumber && canvas.visible(y)) {
       const auto titleWidth = static_cast<int>(textWidth(title));
       const int offset = titleWidth + 2;
@@ -283,17 +290,24 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   }
 
   const auto* history = timelineFor(state, node.metric, binding);
+  std::optional<Timeline> converted;
+  if (history && convert) {
+    converted.emplace(history->capacity());
+    for (const auto sample : history->values()) converted->push(displayTemperature(sample, cfg));
+    history = &*converted;
+  }
   const int sampleWindow = static_cast<int>(std::clamp<std::size_t>(cfg.timelineSamples, 1, 4096));
   const bool percent = isPercentViewMetric(node.metric);
-  const double peak = history ? history->maxLast(static_cast<std::size_t>(std::max(sampleWindow, w))) : 0;
+  const double peak = history ? history->maxLast(static_cast<std::size_t>(sampleWindow)) : 0;
   const double maxValue = percent ? 100.0 : std::max(1.0, peak);
   auto heading = title;
   if (!percent && std::isfinite(peak) && peak >= 0 && history && history->size() != 0) {
-    heading += L" / " + numberText(maxValue, reading.unit);
+    const auto suffix = L" / " + numberText(maxValue, reading.unit);
+    if (textWidth(heading) + textWidth(suffix) <= static_cast<std::size_t>(w)) heading += suffix;
   }
   canvas.heading(x, y, w, heading);
   if (history) canvas.graph(x, y + 1, w, node.height, *history, maxValue, sampleWindow,
-                            cfg.timelineAgg, node.graphStyle.value_or(cfg.timelineGraphStyle));
+                            cfg.timelineAgg, node.graphStyle.value_or(TimelineGraphStyle::Braille));
 }
 
 // Use the same rows in Timelines and in scrollable custom dashboards.
@@ -344,8 +358,8 @@ int inferencePanel(const CustomCanvas* canvas, const TuiState& state, const Conf
       const auto* history = timelineFor(state, ViewMetric::LlmGeneration, Binding{.llm = i});
       if (history) {
         const int window = std::clamp<int>(cfg.timelineSamples, 1, 4096);
-        const auto peak = std::max(1.0, history->maxLast(std::max(width, window)));
-        canvas->graph(x, y, width, height, *history, peak, window, cfg.timelineAgg, cfg.timelineGraphStyle);
+        const auto peak = std::max(1.0, history->maxLast(window));
+        canvas->graph(x, y, width, height, *history, peak, window, cfg.timelineAgg, TimelineGraphStyle::Braille);
       }
     }
     y += height;
@@ -438,17 +452,13 @@ int layout(const ViewNode& node, const TuiState& state, const Config& cfg, const
   return height;
 }
 
-int contentRows(const TuiState& state, const Config& cfg, int width) {
-  const auto* view = activeCustomView(state, cfg);
-  return view && width > 0 ? layout(view->layout, state, cfg, nullptr, {}, 0, 0, width) : 0;
-}
-
 }  // namespace
 
 std::optional<std::size_t> configuredCustomView(const TuiState& state, const Config& cfg) {
+  const auto& id = state.cycledCustomView.empty() ? cfg.customView : state.cycledCustomView;
   for (std::size_t i = 0; i < state.customViews.size(); ++i) {
     const auto& entry = state.customViews[i];
-    if (entry.id == cfg.customView && entry.definition) return i;
+    if (entry.id == id && entry.definition) return i;
   }
   return std::nullopt;
 }
@@ -467,31 +477,29 @@ const ViewEntry* highlightedCustomView(const TuiState& state) {
   return &state.customViews[index];
 }
 
-const ViewDefinition* activeCustomView(const TuiState& state, const Config& cfg) {
-  if (state.screen == Screen::CustomPreview) {
-    const auto* entry = highlightedCustomView(state);
-    return entry ? &*entry->definition : nullptr;
-  }
-  if (state.cycledCustomView && *state.cycledCustomView < state.customViews.size()) {
-    const auto& entry = state.customViews[*state.cycledCustomView];
-    if (entry.definition) return &*entry.definition;
-  }
-  if (state.overrideView) return &*state.overrideView;
+const ViewEntry* currentCustomEntry(const TuiState& state, const Config& cfg) {
+  if (state.dashboard() == Screen::Overview) return &systemOverview();
+  if (state.dashboard() == Screen::CustomPreview) return highlightedCustomView(state);
+  if (state.overrideView && state.cycledCustomView.empty()) return nullptr;
   const auto selected = selectedCustomView(state, cfg);
-  return selected ? &*state.customViews[*selected].definition : nullptr;
+  return selected ? &state.customViews[*selected] : nullptr;
 }
 
 int maxCustomScroll(const TuiState& state, const Config& cfg, const Viewport& vp) {
-  return std::max(0, contentRows(state, cfg, vp.width) - std::max(0, vp.height - 3));
+  const auto view = activeCustomView(state, cfg);
+  if (!view || vp.width <= 0) return 0;
+  const auto rows = layout(view->layout, state, cfg, nullptr, {}, 0, 0, vp.width);
+  return std::max(0, rows - std::max(0, vp.height - 3));
 }
 
 void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg) {
-  const auto* view = activeCustomView(state, cfg);
+  const auto view = activeCustomView(state, cfg);
   if (!view) {
     if (frame.height >= 3) line(frame, 0, 1, frame.width, msg::tr(MsgId::CustomNoViews), Style::Warning);
     return;
   }
-  const bool preview = state.screen == Screen::CustomPreview;
+  const bool preview = state.dashboard() == Screen::CustomPreview;
+  const bool overview = state.dashboard() == Screen::Overview;
   std::wstring heading;
   if (preview) {
     int total = 0;
@@ -503,29 +511,35 @@ void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg) {
     }
     heading = std::wstring(msg::tr(MsgId::CustomPreviewTitle)) + L" " +
               std::to_wstring(position) + L"/" + std::to_wstring(total);
+  } else if (overview) {
+    heading = L"AI-Z  " + std::wstring(msg::tr(MsgId::Overview));
   } else {
     heading = msg::tr(MsgId::FooterViewCustom);
   }
-  heading += L" | " + wideText(view->title);
-  if (!preview && !state.cycledCustomView && !state.overrideView && !configuredCustomView(state, cfg)) {
-    heading += L" (" + std::wstring(msg::tr(MsgId::CustomFallback)) + L")";
-  }
+  if (!overview) heading += L" | " + wideText(view->title);
   line(frame, 0, 0, frame.width, heading, Style::Header);
   if (frame.height < 3) return;
-  const int bodyRows = frame.height - 3;
-  const int maxScroll = maxCustomScroll(state, cfg, {frame.width, frame.height});
+  const int bodyRows = frame.height - (state.editingSettings() ? 1 : 3);
+  const int total = layout(view->layout, state, cfg, nullptr, {}, 0, 0, frame.width);
+  const int maxScroll = std::max(0, total - bodyRows);
   const int scroll = std::clamp(state.customScroll, 0, maxScroll);
   if (bodyRows > 0) {
-    const CustomCanvas canvas{frame, scroll, scroll + bodyRows};
+    const CustomCanvas canvas{frame, scroll, scroll + bodyRows, metricNameStyle(cfg)};
     layout(view->layout, state, cfg, &canvas, {}, 0, 0, frame.width);
+    if (!total) line(frame, 0, 1, frame.width, msg::tr(MsgId::SettingsEmpty), Style::Muted);
   }
-  line(frame, 0, frame.height - 2, frame.width,
-       msg::tr(preview ? MsgId::CustomPreviewHint : maxScroll ? MsgId::CustomScrollHint : MsgId::CustomConfigHint),
-       Style::Section);
+  if (state.editingSettings()) return;
+  if (!preview && !overview && !state.overrideView && !configuredCustomView(state, cfg)) {
+    line(frame, 0, frame.height - 2, frame.width, msg::tr(MsgId::CustomFallback), Style::Warning);
+  } else if (!overview || maxScroll) {
+    line(frame, 0, frame.height - 2, frame.width,
+         msg::tr(overview ? MsgId::SettingsScroll : preview ? MsgId::CustomPreviewHint :
+                 maxScroll ? MsgId::CustomScrollHint : MsgId::CustomConfigHint), Style::Section);
+  }
 }
 
 int renderInferenceSummary(Frame& frame, const TuiState& state, const Config& cfg, int top, int available) {
-  const CustomCanvas canvas{frame, 1 - top, 1 - top + available};
+  const CustomCanvas canvas{frame, 1 - top, 1 - top + available, metricNameStyle(cfg)};
   return inferencePanel(&canvas, state, cfg, 0, 0, frame.width, available);
 }
 
@@ -555,38 +569,15 @@ std::string& inferenceSetting(InferenceConfig& cfg, int row) {
   return cfg.promptCounter;
 }
 
-void renderInferenceConfig(Frame& frame, int top, const TuiState& state, const Config& cfg) {
-  const auto& settings = cfg.inference;
-  const auto toggle = [](bool on) { return on ? L"On" : L"Off"; };
-  const std::wstring labels[] = {L"Monitoring", L"Local discovery (Linux)", L"Read timing logs",
-      L"Server URL", L"Timing log path", L"Generation counter", L"Prompt counter"};
-  const std::wstring values[] = {toggle(settings.enabled), toggle(settings.discover), toggle(settings.logs),
-      wideText(settings.endpoint), wideText(settings.logFile), wideText(settings.generationCounter),
-      wideText(settings.promptCounter)};
-  const auto write = [&](const std::wstring& value, Style style) {
-    if (top < frame.height - 1) line(frame, 0, top++, frame.width, value, style);
-  };
-  if (state.inferenceEditing) {
-    write(labels[state.inferenceSel], Style::Section);
-    if (top < frame.height - 1) editLine(frame, top++, state.inferenceInput, state.inferenceCursor);
-    write(L"Enter to apply   Ctrl+U to clear   Esc to cancel", Style::Section);
-    if (!state.inferenceError.empty()) write(wideText(state.inferenceError), Style::Warning);
-    return;
-  }
-  write(L"Space or Enter to change   Tab to switch sections   S to save   D to reset", Style::Section);
-  for (int i = 0; i < 7; ++i) {
-    const bool selected = i == state.inferenceSel;
-    std::wstring label = (selected ? L"> " : L"  ") + labels[i];
-    label.resize(29, L' ');
-    write(label + (values[i].empty() ? L"--" : values[i]), selected ? Style::FooterActive : Style::Value);
-  }
-  write(L"", Style::Section);
-  write(L"Optional HTTP(S) base URL, e.g. http://127.0.0.1:8000", Style::Section);
-  write(L"Use a regular file for llama.cpp or vLLM. Counter names are optional", Style::Section);
-  write(L"for Prometheus servers with custom token metrics.", Style::Section);
-  write(L"", Style::Section);
-  for (const auto& row : state.latest.inference)
-    write(wideText(row.engine + "  " + row.address + "  [" + row.source + "]  " + row.model), Style::Value);
+void renderInferenceEditor(Frame& frame, int top, const TuiState& state) {
+  const MsgId labels[] = {MsgId::SettingsEndpoint, MsgId::SettingsLogPath,
+                          MsgId::SettingsGen, MsgId::SettingsPrompt};
+  line(frame, 0, top++, frame.width, msg::tr(labels[state.inferenceSel - 3]), Style::Section);
+  if (top < frame.height) editLine(frame, top++, state.inferenceInput, state.inferenceCursor);
+  line(frame, 0, top++, frame.width, L"Enter Apply   Ctrl+U Clear   Esc Cancel", Style::FooterKey);
+  if (!state.inferenceError.empty()) line(frame, 0, top, frame.width, wideText(state.inferenceError), Style::Warning);
+  else if (state.inferenceSel == 3)
+    line(frame, 0, top, frame.width, L"HTTP(S) base URL, e.g. http://127.0.0.1:8000", Style::Muted);
 }
 
 void renderCustomViewPicker(Frame& frame, int bodyTop, const TuiState& state, const Config& cfg) {
