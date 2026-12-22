@@ -481,6 +481,16 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
     return Command::Toggle;
   }
   
+  if (currentScreen == Screen::Processes) {
+    if (event == Event::Tab) return Command::CycleProcessGpu;
+    if (event == Event::PageUp) return Command::ProcessPageUp;
+    if (event == Event::PageDown) return Command::ProcessPageDown;
+    if (event.is_character() && event.character().size() == 1) {
+      const auto command = processKey(event.character()[0]);
+      if (command != Command::None) return command;
+    }
+  }
+
   // Function keys and shortcuts
   if (event == Event::F1 || event == Event::Character('?')) {
     return Command::NavHelp;
@@ -554,28 +564,6 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
     if (event == Event::Character('d') || event == Event::Character('D')) return Command::HardwareDetails;
     if (event == Event::PageUp) return Command::HardwarePageUp;
     if (event == Event::PageDown) return Command::HardwarePageDown;
-  }
-  
-  // Process sort keys
-  if (currentScreen == Screen::Processes) {
-    if (event == Event::Character('n') || event == Event::Character('N')) {
-      return Command::SortProcessName;
-    }
-    if (event == Event::Character('c') || event == Event::Character('C')) {
-      return Command::SortCpu;
-    }
-    if (event == Event::Character('g') || event == Event::Character('G')) {
-      return Command::SortGpu;
-    }
-    if (event == Event::Character('m') || event == Event::Character('M')) {
-      return Command::SortRam;
-    }
-    if (event == Event::Character('v') || event == Event::Character('V')) {
-      return Command::SortVram;
-    }
-    if (event == Event::Character('o') || event == Event::Character('O')) {
-      return Command::ToggleGpuOnly;
-    }
   }
   
   return Command::None;
@@ -823,6 +811,12 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   inferenceOptions.cursor_position = &state.inferenceCursor;
   inferenceOptions.multiline = false;
   auto inferenceInput = ftxui::Input(std::move(inferenceOptions));
+  ftxui::InputOption searchOptions;
+  searchOptions.content = &state.processes.query;
+  searchOptions.cursor_position = &state.processes.cursor;
+  searchOptions.multiline = false;
+  auto processSearch = ftxui::Input(std::move(searchOptions));
+  bool searchPasting = false;
   bool importPasting = false;
   bool inferencePasting = false;
   bool importPasteInvalid = false;
@@ -913,6 +907,25 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       return false;
     }
     std::lock_guard lock(stateMutex);
+
+    auto& processes = state.processes;
+    if (state.screen == Screen::Processes && processes.searching) {
+      using ftxui::Event;
+      if (event == Event::Special("\x1b[200~")) searchPasting = true;
+      else if (event == Event::Special("\x1b[201~")) searchPasting = false;
+      else if (searchPasting && !event.is_character()) return true;
+      else if (event == Event::Return) processes.searching = false;
+      else if (event == Event::Escape || event == Event::CtrlU) {
+        processes.query.clear();
+        processes.cursor = 0;
+        processes.searching = event != Event::Escape;
+      } else if (!event.is_mouse() && (!event.is_character() ||
+                 processes.query.size() + event.character().size() <= 256)) {
+        processSearch->OnEvent(event);
+      }
+      filterProcesses(processes);
+      return true;
+    }
 
     if (state.inferenceEditing) {
       using ftxui::Event;
@@ -1039,7 +1052,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     
     if (state.screen == Screen::Custom && cmd == Command::Activate) cmd = Command::ChooseCustomView;
     if (cmd == Command::ChooseCustomView) state.customViews = loadCustomViews(viewsDir);
-    if (state.editingSettings() || state.screen == Screen::CustomPicker ||
+    if (state.screen == Screen::Processes || state.editingSettings() || state.screen == Screen::CustomPicker ||
         cmd == Command::NavHelp || cmd == Command::NavHardware || cmd == Command::NavBenchmarks ||
         cmd == Command::NavConfig || cmd == Command::NavProcesses || cmd == Command::Back ||
         state.screen == Screen::Timelines || state.screen == Screen::Minimal || isCustomDashboard(state.screen)) {
@@ -1071,13 +1084,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       return true;
     }
 
-    if (state.screen == Screen::Processes &&
-        (cmd == Command::SortProcessName || cmd == Command::SortCpu || cmd == Command::SortGpu ||
-         cmd == Command::SortRam || cmd == Command::SortVram || cmd == Command::ToggleGpuOnly)) {
-      applyCommand(state, cfg, cmd);
-      return true;
-    }
-    
     return false;
   });
 
@@ -1126,7 +1132,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       int ramProcessRows = 0;
       {
         std::lock_guard lock(stateMutex);
-        showProcesses = state.screen == Screen::Processes;
+        showProcesses = state.screen == Screen::Processes && !state.processes.paused;
         if (isCustomDashboard(state.dashboard())) {
           if (const auto view = activeCustomView(state, state.editingSettings() ? state.draft : cfg)) {
             cpuProcessRows = view->cpuProcessRows;
@@ -1280,16 +1286,17 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       }
 
       // Read /proc outside the render lock. Keep a separate row per (PID, GPU).
-      std::vector<TuiState::ProcessEntry> procRows;
+      std::vector<ProcessEntry> procRows;
 #if defined(AI_Z_PLATFORM_LINUX)
       if (!showProcesses) amdProcesses.reset();
 #endif
       if (showProcesses) {
-        const auto processes = procSampler.sampleTop(std::numeric_limits<std::size_t>::max());
+        const auto processes = debugMode ? demoProcesses() :
+            procSampler.sampleTop(std::numeric_limits<std::size_t>::max());
         std::unordered_map<int, std::size_t> cpuRows;
         for (const auto& p : processes) {
           cpuRows.emplace(p.pid, procRows.size());
-          TuiState::ProcessEntry entry;
+          ProcessEntry entry;
           entry.pid = p.pid;
           entry.name = p.name;
           entry.cmdline = p.cmdline;
@@ -1312,14 +1319,23 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           entry.vramUsedGiB = vram;
           entry.gttUsedGiB = gtt;
         };
-        for (const auto& gp : readNvmlProcessInfo()) {
-          attach(static_cast<int>(gp.pid), gp.gpuIndex, gp.gpuUtilPct,
-                 gp.vramUsedGiB > 0 ? std::optional{gp.vramUsedGiB} : std::nullopt, std::nullopt);
-        }
+        if (debugMode) {
+          procRows.front().cmdline = "llama-server --model demo-8b.gguf --ctx-size 32768 --port 8080";
+          for (unsigned int i = 0; i < 8; ++i) {
+            const auto& device = *gpuTel[i % gpuCount];
+            const double share = i < gpuCount ? 0.75 : 0.1;
+            attach(1000 + i, i % gpuCount, *device.utilPct * share, *device.vramUsedGiB * share, std::nullopt);
+          }
+        } else {
+          for (const auto& gp : readNvmlProcessInfo()) {
+            attach(static_cast<int>(gp.pid), gp.gpuIndex, gp.gpuUtilPct,
+                   gp.vramUsedGiB > 0 ? std::optional{gp.vramUsedGiB} : std::nullopt, std::nullopt);
+          }
 #if defined(AI_Z_PLATFORM_LINUX)
-        for (const auto& gp : amdProcesses.sample(processes))
-          attach(gp.pid, gp.gpuIndex, gp.gpuUtilPct, gp.vramGiB, gp.gttGiB);
+          for (const auto& gp : amdProcesses.sample(processes))
+            attach(gp.pid, gp.gpuIndex, gp.gpuUtilPct, gp.vramGiB, gp.gttGiB);
 #endif
+        }
       }
 
       // Publish telemetry and histories together so rendering sees one sample.
@@ -1408,42 +1424,9 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       state.pcieRxTl.push(pcieRx ? pcieRx->value : std::numeric_limits<double>::quiet_NaN());
       state.pcieTxTl.push(pcieTx ? pcieTx->value : std::numeric_limits<double>::quiet_NaN());
       
-      // Process list
-      if (showProcesses && state.screen == Screen::Processes) {
-        int rows = ftxui::Terminal::Size().dimy;
-        const int availRows = std::max(0, rows - 4);
-        const std::size_t maxCount = (availRows > 0) ? static_cast<std::size_t>(availRows) : 0u;
-        if (state.processesGpuOnly)
-          std::erase_if(procRows, [](const auto& row) { return !row.gpuIndex; });
+      if (showProcesses && state.screen == Screen::Processes)
+        updateProcesses(state, std::move(procRows));
 
-        auto toLower = [](const std::string& s) {
-          std::string out;
-          out.reserve(s.size());
-          for (unsigned char ch : s) out.push_back(static_cast<char>(std::tolower(ch)));
-          return out;
-        };
-        
-        std::sort(procRows.begin(), procRows.end(), [&](const TuiState::ProcessEntry& a, const TuiState::ProcessEntry& b) {
-          switch (state.processSort) {
-            case TuiState::ProcessSort::Name:
-              return toLower(a.name) < toLower(b.name);
-            case TuiState::ProcessSort::Cpu:
-              return a.cpuPct > b.cpuPct;
-            case TuiState::ProcessSort::Gpu:
-              return a.gpuUtilPct.value_or(0.0) > b.gpuUtilPct.value_or(0.0);
-            case TuiState::ProcessSort::Ram:
-              return a.ramBytes > b.ramBytes;
-            case TuiState::ProcessSort::Vram:
-              return a.vramUsedGiB.value_or(0.0) > b.vramUsedGiB.value_or(0.0);
-            default:
-              return a.pid < b.pid;
-          }
-        });
-        
-        if (maxCount > 0 && procRows.size() > maxCount) procRows.resize(maxCount);
-        state.processes = std::move(procRows);
-      }
-      
       consumeProbe();
       
       // Per-GPU timelines

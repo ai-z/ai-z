@@ -52,7 +52,7 @@ static void printHelp(std::ostream& os) {
         "  ai-z --snapshot [--format json] [--snapshot-loop [MS]]\n"
         "\n"
         "Options:\n"
-        "  --debug      Run with synthetic/fake timelines\n"
+        "  --debug      Simulate timelines, processes and inference\n"
         "  --view FILE  Open a custom dashboard from a JSON file without changing the saved selection\n"
         "  --check-view FILE  Validate a dashboard and exit without opening the UI\n"
         "  --agent guide|prompt|paths|schema|defaults  Print local assistant resources and exit\n"

@@ -375,6 +375,7 @@ if (AI_Z_BUILD_CLI)
     src/aiz/tui/tui_settings.cpp
     src/aiz/tui/tui_benchmarks.cpp
     src/aiz/tui/tui_hardware.cpp
+    src/aiz/tui/tui_processes.cpp
     src/aiz/tui/tui_custom_view.cpp
     # Shared helpers
     src/aiz/tui/ncurses_probe.cpp

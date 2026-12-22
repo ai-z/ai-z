@@ -1142,101 +1142,38 @@ std::vector<NvmlProcessInfo> readNvmlProcessInfo() {
   const auto graphicsFn = chooseGraphicsProcFn(a);
   const auto computeFn = chooseComputeProcFn(a);
 
-  std::unordered_map<unsigned int, NvmlProcessInfo> merged;
-
   for (unsigned int gi = 0; gi < gpuCount; ++gi) {
     nvmlDevice_t dev{};
     if (a.nvmlDeviceGetHandleByIndex_v2(gi, &dev) != NVML_SUCCESS) continue;
 
     const auto utilMap = readNvmlProcessUtilMap(a, dev);
 
-    auto addProcessListGraphics = [&](nvmlDeviceGetGraphicsRunningProcesses_t fn) {
+    // Graphics and compute can report the same PID on this device. A PID
+    // using two devices must retain both sets of utilization and VRAM readings.
+    std::unordered_map<unsigned int, NvmlProcessInfo> merged;
+    auto addProcesses = [&](auto fn) {
       if (!fn) return;
       unsigned int count = 0;
-      nvmlReturn_t r = fn(dev, &count, nullptr);
+      fn(dev, &count, nullptr);
       if (count == 0) return;
-      if (r != NVML_SUCCESS && count == 0) return;
-
       std::vector<nvmlProcessInfo_t> infos(count);
-      r = fn(dev, &count, infos.data());
-      if (r != NVML_SUCCESS) return;
-
+      if (fn(dev, &count, infos.data()) != NVML_SUCCESS) return;
       for (unsigned int i = 0; i < count; ++i) {
         const auto& info = infos[i];
         if (info.pid == 0) continue;
-
-        double vramGiB = 0.0;
-        if (info.usedGpuMemory != 0 && info.usedGpuMemory != std::numeric_limits<unsigned long long>::max()) {
-          vramGiB = static_cast<double>(info.usedGpuMemory) / (1024.0 * 1024.0 * 1024.0);
+        auto& entry = merged[info.pid];
+        entry.pid = info.pid;
+        entry.gpuIndex = gi;
+        if (info.usedGpuMemory != std::numeric_limits<unsigned long long>::max()) {
+          const auto gib = static_cast<double>(info.usedGpuMemory) / (1024.0 * 1024.0 * 1024.0);
+          entry.vramUsedGiB = std::max(entry.vramUsedGiB, gib);
         }
-
-        auto it = merged.find(info.pid);
-        if (it == merged.end()) {
-          NvmlProcessInfo entry;
-          entry.pid = info.pid;
-          entry.gpuIndex = gi;
-          entry.vramUsedGiB = vramGiB;
-          const auto utilIt = utilMap.find(info.pid);
-          if (utilIt != utilMap.end()) entry.gpuUtilPct = utilIt->second;
-          merged.emplace(info.pid, std::move(entry));
-        } else {
-          if (vramGiB > it->second.vramUsedGiB) {
-            it->second.vramUsedGiB = vramGiB;
-            it->second.gpuIndex = gi;
-          }
-          const auto utilIt = utilMap.find(info.pid);
-          if (utilIt != utilMap.end()) it->second.gpuUtilPct = utilIt->second;
-        }
+        if (const auto it = utilMap.find(info.pid); it != utilMap.end()) entry.gpuUtilPct = it->second;
       }
     };
-
-    auto addProcessListCompute = [&](nvmlDeviceGetComputeRunningProcesses_t fn) {
-      if (!fn) return;
-      unsigned int count = 0;
-      nvmlReturn_t r = fn(dev, &count, nullptr);
-      if (count == 0) return;
-      if (r != NVML_SUCCESS && count == 0) return;
-
-      std::vector<nvmlProcessInfo_t> infos(count);
-      r = fn(dev, &count, infos.data());
-      if (r != NVML_SUCCESS) return;
-
-      for (unsigned int i = 0; i < count; ++i) {
-        const auto& info = infos[i];
-        if (info.pid == 0) continue;
-
-        double vramGiB = 0.0;
-        if (info.usedGpuMemory != 0 && info.usedGpuMemory != std::numeric_limits<unsigned long long>::max()) {
-          vramGiB = static_cast<double>(info.usedGpuMemory) / (1024.0 * 1024.0 * 1024.0);
-        }
-
-        auto it = merged.find(info.pid);
-        if (it == merged.end()) {
-          NvmlProcessInfo entry;
-          entry.pid = info.pid;
-          entry.gpuIndex = gi;
-          entry.vramUsedGiB = vramGiB;
-          const auto utilIt = utilMap.find(info.pid);
-          if (utilIt != utilMap.end()) entry.gpuUtilPct = utilIt->second;
-          merged.emplace(info.pid, std::move(entry));
-        } else {
-          if (vramGiB > it->second.vramUsedGiB) {
-            it->second.vramUsedGiB = vramGiB;
-            it->second.gpuIndex = gi;
-          }
-          const auto utilIt = utilMap.find(info.pid);
-          if (utilIt != utilMap.end()) it->second.gpuUtilPct = utilIt->second;
-        }
-      }
-    };
-
-    addProcessListGraphics(graphicsFn);
-    addProcessListCompute(computeFn);
-  }
-
-  out.reserve(merged.size());
-  for (auto& kv : merged) {
-    out.push_back(std::move(kv.second));
+    addProcesses(graphicsFn);
+    addProcesses(computeFn);
+    for (const auto& kv : merged) out.push_back(kv.second);
   }
   return out;
 }

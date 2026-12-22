@@ -82,6 +82,7 @@ if (AI_Z_BUILD_CLI)
     test_cpu_bars.cpp
     test_benchmarks.cpp
     test_hardware.cpp
+    test_processes.cpp
     ../src/aiz/tui/ncurses_bench.cpp
     test_custom_view.cpp
     test_inference.cpp
@@ -89,6 +90,7 @@ if (AI_Z_BUILD_CLI)
     ../src/aiz/tui/tui_settings.cpp
     ../src/aiz/tui/tui_benchmarks.cpp
     ../src/aiz/tui/tui_hardware.cpp
+    ../src/aiz/tui/tui_processes.cpp
     ../src/aiz/tui/tui_custom_view.cpp
   )
 endif()

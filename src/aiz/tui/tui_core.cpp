@@ -233,6 +233,8 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     return;
   }
 
+  if (state.screen == Screen::Processes && handleProcessCommand(state.processes, cmd, vp)) return;
+
   switch (cmd) {
     case Command::Quit: return;
     case Command::NavHelp: state.screen = Screen::Help; return;
@@ -298,16 +300,6 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     }
     if (cmd == Command::Activate || cmd == Command::Toggle || cmd == Command::Save)
       selectHighlightedCustomView(state, cfg);
-    return;
-  }
-
-  if (state.screen == Screen::Processes) {
-    if (cmd == Command::SortProcessName) state.processSort = TuiState::ProcessSort::Name;
-    if (cmd == Command::SortCpu) state.processSort = TuiState::ProcessSort::Cpu;
-    if (cmd == Command::SortGpu) state.processSort = TuiState::ProcessSort::Gpu;
-    if (cmd == Command::SortRam) state.processSort = TuiState::ProcessSort::Ram;
-    if (cmd == Command::SortVram) state.processSort = TuiState::ProcessSort::Vram;
-    if (cmd == Command::ToggleGpuOnly) state.processesGpuOnly = !state.processesGpuOnly;
     return;
   }
 
@@ -506,16 +498,6 @@ static std::string fmt1(double v) {
   char buf[64]{};
   std::snprintf(buf, sizeof(buf), "%.1f", v);
   return std::string(buf);
-}
-
-static std::string fmtBytes(std::uint64_t bytes) {
-  const double gib = static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0);
-  if (gib >= 1.0) return fmt1(gib) + "G";
-  const double mib = static_cast<double>(bytes) / (1024.0 * 1024.0);
-  if (mib >= 1.0) return fmt0(mib) + "M";
-  const double kib = static_cast<double>(bytes) / 1024.0;
-  if (kib >= 1.0) return fmt0(kib) + "K";
-  return fmt0(static_cast<double>(bytes)) + "B";
 }
 
 static void drawSectionTitleLineSplit(
@@ -1608,11 +1590,12 @@ static void renderHelp(Frame& out, int bodyTop) {
       "  Benchmarks Run AI and bandwidth benchmarks",
       "  F4 Config  App settings and colors. P copies the AI prompt.",
       "  5 Cycle    Switch to the next custom dashboard",
-      "  Processes  Per-process CPU/GPU usage (when available)",
+      "  F5 or P    Processes    G GPU only    Tab GPU    / Search    1-5 Sort",
+      "             Enter Details    P Pin    Space Pause    Esc Back",
       "  Help       This help screen",
       "",
       "Options:",
-      "  --debug      Run with synthetic/fake timelines",
+      "  --debug      Simulate timelines, processes and inference",
       "  --view FILE  Preview a custom JSON dashboard",
       "  --check-view FILE  Validate a dashboard without opening it",
       "  --agent guide      Read the local AI assistant guide",
@@ -1670,135 +1653,6 @@ static void renderHelp(Frame& out, int bodyTop) {
 
   if (out.height >= 3) {
     drawBodyLine(out, out.height - 2, L"Esc: back", Style::FooterKey);
-  }
-}
-
-static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
-  const bool showGtt = out.width >= 74 && std::any_of(state.processes.begin(), state.processes.end(),
-      [](const auto& entry) { return entry.gttUsedGiB.has_value(); });
-  const int sortY = bodyTop;
-  const int headerY = bodyTop + 1;
-  const int listStart = bodyTop + 2;
-  const int listEnd = out.height - 2;
-
-  if (sortY < out.height) {
-    const std::wstring left = L"SORT BY: 1PROCESS NAME 2CPU 3GPU 4RAM 5VRAM";
-    const std::wstring right = state.processesGpuOnly
-        ? L"FILTER: G GPU ONLY [ON]"
-        : L"FILTER: G GPU ONLY [OFF]";
-
-    const int width = std::max(0, out.width);
-    std::wstring line(static_cast<std::size_t>(width), L' ');
-    std::vector<Style> styles(static_cast<std::size_t>(width), Style::Default);
-
-    auto writeAt = [&](int x, std::wstring_view text) {
-      if (x < 0 || x >= width) return;
-      const int n = std::min<int>(static_cast<int>(text.size()), width - x);
-      for (int i = 0; i < n; ++i) line[static_cast<std::size_t>(x + i)] = text[static_cast<std::size_t>(i)];
-    };
-
-    auto markAt = [&](int x, std::wstring_view text) {
-      if (x < 0 || x >= width) return;
-      const int n = std::min<int>(static_cast<int>(text.size()), width - x);
-      for (int i = 0; i < n; ++i) styles[static_cast<std::size_t>(x + i)] = Style::FooterBlock;
-    };
-
-    auto markIn = [&](std::wstring_view hay, std::wstring_view needle, int offset) {
-      const std::size_t pos = hay.find(needle);
-      if (pos == std::wstring::npos) return;
-      markAt(offset + static_cast<int>(pos), needle);
-    };
-
-    const int rightX = std::max(0, width - static_cast<int>(right.size()));
-    writeAt(0, left);
-    writeAt(rightX, right);
-
-    markIn(left, L"SORT BY:", 0);
-    markIn(left, L"PROCESS NAME", 0);
-    markIn(left, L"CPU", 0);
-    markIn(left, L"GPU", 0);
-    markIn(left, L"RAM", 0);
-    markIn(left, L"VRAM", 0);
-    markIn(right, L"FILTER:", rightX);
-    markIn(right, L"GPU ONLY", rightX);
-    markIn(right, L"G", rightX);
-
-    drawTextStyled(out, 0, sortY, line, styles);
-  }
-
-  if (headerY < out.height) {
-    const int pidW = 6;
-    const int whereW = 8;
-    const int cpuW = 7;
-    const int ramW = 9;
-    const int gpuW = 7;
-    const int vramW = 9;
-    const int fixed = pidW + whereW + cpuW + ramW + gpuW + vramW + 6 + (showGtt ? 10 : 0);
-    const int remaining = std::max(0, out.width - fixed);
-    int cmdW = 0;
-    int nameW = remaining;
-    if (remaining > 10) {
-      cmdW = remaining / 2;
-      nameW = remaining - cmdW;
-    }
-
-    std::string header =
-        fit("PID", pidW, Align::Right) + " " +
-        fit("Where", whereW, Align::Left) + " " +
-        fit("Process", static_cast<std::size_t>(nameW), Align::Left) + " " +
-        fit("CPU", cpuW, Align::Right) + " " +
-        fit("RAM", ramW, Align::Right) + " " +
-        fit("GPU", gpuW, Align::Right) + " " +
-      fit("VRAM", vramW, Align::Right);
-    if (showGtt) header += " " + fit("GTT", vramW, Align::Right);
-    if (cmdW > 0) header += " " + fit("Cmd", static_cast<std::size_t>(cmdW), Align::Left);
-    drawBodyLine(out, headerY, widenAscii(header), Style::Section);
-  }
-
-  int y = listStart;
-  if (y >= listEnd) return;
-
-  if (state.processes.empty()) {
-    drawBodyLine(out, y, L"No process data available.", Style::Value);
-    return;
-  }
-
-  for (const auto& p : state.processes) {
-    if (y >= listEnd) break;
-    const int pidW = 6;
-    const int whereW = 8;
-    const int cpuW = 7;
-    const int ramW = 9;
-    const int gpuW = 7;
-    const int vramW = 9;
-    const int fixed = pidW + whereW + cpuW + ramW + gpuW + vramW + 6 + (showGtt ? 10 : 0);
-    const int remaining = std::max(0, out.width - fixed);
-    int cmdW = 0;
-    int nameW = remaining;
-    if (remaining > 10) {
-      cmdW = remaining / 2;
-      nameW = remaining - cmdW;
-    }
-
-    const std::string pidStr = fit(std::to_string(p.pid), pidW, Align::Right);
-    const std::string whereStr = fit(p.gpuIndex ? ("GPU" + std::to_string(*p.gpuIndex)) : "CPU", whereW, Align::Left);
-    const std::string nameStr = fit(p.name.empty() ? std::string("?") : p.name, static_cast<std::size_t>(nameW), Align::Left);
-    const std::string cpuStr = fit((p.cpuPct > 0.0) ? (fmt1(p.cpuPct) + "%") : std::string("--"), cpuW, Align::Right);
-    const std::string ramStr = fit(p.ramBytes > 0 ? fmtBytes(p.ramBytes) : std::string("--"), ramW, Align::Right);
-    const std::string gpuStr = fit(p.gpuUtilPct ? (fmt1(*p.gpuUtilPct) + "%") : std::string("--"), gpuW, Align::Right);
-    const auto gpuMemory = [vramW](std::optional<double> gib) {
-      return fit(gib ? (*gib < 1 ? fmt1(*gib * 1024) + "M" : fmt1(*gib) + "G") : "--", vramW, Align::Right);
-    };
-    const std::string vramStr = gpuMemory(p.vramUsedGiB);
-
-    std::string line = pidStr + " " + whereStr + " " + nameStr + " " + cpuStr + " " + ramStr + " " + gpuStr + " " + vramStr;
-    if (showGtt) line += " " + gpuMemory(p.gttUsedGiB);
-    if (cmdW > 0) {
-      const std::string cmdStr = fit(p.cmdline.empty() ? std::string("--") : p.cmdline, static_cast<std::size_t>(cmdW), Align::Left);
-      line += " " + cmdStr;
-    }
-    drawBodyLine(out, y, widenAscii(line), Style::Value);
-    ++y;
   }
 }
 
@@ -1887,7 +1741,7 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
       drawText(out, 0, out.height - 1, std::wstring(i18n::tr(i18n::MsgId::SettingsReturn)), Style::FooterKey);
       return;
     case Screen::Help: renderHelp(out, 1); break;
-    case Screen::Processes: renderProcesses(out, 1, state); break;
+    case Screen::Processes: renderProcesses(out, state.processes, cfg); return;
     default: renderDashboard(out, state, cfg); break;
   }
   if (out.height >= 2) renderFooter(out, state);
