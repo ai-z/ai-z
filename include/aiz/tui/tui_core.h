@@ -75,6 +75,10 @@ enum class Command {
   BenchReport,
   BenchDetails,
 
+  HardwareDetails,
+  HardwarePageUp,
+  HardwarePageDown,
+
   ViewTimelines,
   ViewBars,
   ViewMinimal,
@@ -164,6 +168,28 @@ struct BenchmarkView {
   std::wstring notice;
 
   bool canExport() const;
+};
+
+struct HardwareField {
+  std::wstring label;
+  std::wstring value;
+  bool detail = false;
+};
+
+struct HardwareSection {
+  std::wstring label;
+  std::wstring name;
+  std::vector<HardwareField> fields;
+  std::wstring nativeTensorInputs;
+  bool collapsed = false;
+};
+
+struct HardwareView {
+  std::vector<HardwareSection> sections;
+  int selected = 0;
+  int scroll = 0;
+  bool details = false;
+  bool refreshing = false;
 };
 
 struct TuiState {
@@ -256,9 +282,9 @@ struct TuiState {
   // Debug: increments each rendered frame.
   std::uint64_t tick = 0;
 
-  // Hardware screen: cache probe output and refresh on demand.
+  HardwareView hardware;
+  // Keep the complete probe output for benchmark reports.
   std::vector<std::string> hardwareLines;
-  bool hardwareDirty = true;
 };
 
 struct Cell {

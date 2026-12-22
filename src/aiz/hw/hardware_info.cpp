@@ -1,4 +1,5 @@
 #include <aiz/hw/hardware_info.h>
+#include "nvidia_specs.h"
 
 #include <array>
 #include <algorithm>
@@ -117,163 +118,6 @@ static std::optional<std::string> runCommand(const std::string& cmd) {
   out = trim(out);
   if (out.empty()) return std::nullopt;
   return out;
-}
-
-static std::optional<unsigned int> cudaCoresPerSm(unsigned int major, unsigned int minor) {
-  // Best-effort mapping from CUDA compute capability to FP32 "CUDA cores" per SM.
-  // This is not an NVML-provided attribute; it is derived from NVIDIA architecture.
-  // If an unknown/unsupported architecture is encountered, return nullopt.
-  switch (major) {
-    case 2:  // Fermi
-      return (minor == 1) ? 48u : 32u;
-    case 3:  // Kepler
-      return 192u;
-    case 5:  // Maxwell
-      return 128u;
-    case 6:  // Pascal
-      return (minor == 0) ? 64u : 128u;
-    case 7:  // Volta/Turing
-      return 64u;
-    case 8:  // Ampere/Ada
-      if (minor == 0) return 64u;  // A100-class
-      if (minor == 6 || minor == 7 || minor == 9) return 128u;  // GA10x/Orin/Ada
-      return std::nullopt;
-    case 9:  // Hopper
-      return 128u;
-    default:
-      return std::nullopt;
-  }
-}
-
-static std::vector<std::string> probePerGpuLinesNvidia(unsigned int count) {
-  if (!count) return {};
-
-  auto fmtGFromGiB = [](double gib) -> std::string {
-    const long rounded = static_cast<long>(std::llround(gib));
-    if (std::abs(gib - static_cast<double>(rounded)) < 0.05) {
-      return std::to_string(rounded) + "G";
-    }
-    std::ostringstream oss;
-    oss.setf(std::ios::fixed);
-    oss.precision(1);
-    oss << gib << "G";
-    return oss.str();
-  };
-
-  // Match the requested formatting:
-  // GPU0: <name>
-  //  Memory: 10G
-  //  Max Graphics Clock: 2100 MHz
-  //  Max Memory Clock: 10501 MHz
-  //  Max Memory Transfer Rate: 21000 MT/s
-  //  Max Memory Data Rate: 21.0 Gb/s
-  //  Max Power Limit: 450 W
-  //  Max Memory Bandwidth (est.): 1008.0 GB/s
-  //  SM: 8.6
-  const std::string indent = " ";
-  std::vector<std::string> lines;
-  lines.reserve(static_cast<std::size_t>(count) * 3);
-
-  for (unsigned int gpuIndex = 0; gpuIndex < count; ++gpuIndex) {
-    const std::string name = readNvmlGpuNameForGpu(gpuIndex).value_or(std::string(kUnknown));
-
-    {
-      std::ostringstream l;
-      l << "GPU" << gpuIndex << ": " << name;
-      lines.push_back(l.str());
-    }
-
-    if (const auto t = readNvmlTelemetryForGpu(gpuIndex)) {
-      if (t->memTotalGiB > 0.0) {
-        std::ostringstream l;
-        l << indent << "Memory: " << fmtGFromGiB(t->memTotalGiB);
-        lines.push_back(l.str());
-      }
-
-      {
-        std::string cudaCoresStr = "not available";
-        if (t->multiprocessorCount > 0 && t->smMajor > 0) {
-          if (const auto cpsm = cudaCoresPerSm(t->smMajor, t->smMinor)) {
-            const unsigned long long cores =
-                static_cast<unsigned long long>(t->multiprocessorCount) * static_cast<unsigned long long>(*cpsm);
-            if (cores > 0) cudaCoresStr = std::to_string(cores);
-          }
-        }
-        std::ostringstream l;
-        l << indent << "CUDA Cores: " << cudaCoresStr;
-        lines.push_back(l.str());
-      }
-
-      if (t->gpuClockMHz > 0) {
-        std::ostringstream l;
-        l << indent << "Max Graphics Clock: " << t->gpuClockMHz << " MHz";
-        lines.push_back(l.str());
-      }
-
-      if (t->memClockMHz > 0) {
-        std::ostringstream l;
-        l << indent << "Max Memory Clock: " << t->memClockMHz << " MHz";
-        lines.push_back(l.str());
-      }
-
-      if (t->memTransferRateMHz > 0) {
-        std::ostringstream l;
-        l << indent << "Max Memory Transfer Rate: " << t->memTransferRateMHz << " MT/s";
-        lines.push_back(l.str());
-
-        {
-          std::ostringstream lr;
-          lr.setf(std::ios::fixed);
-          lr.precision(1);
-          lr << indent << "Max Memory Data Rate: " << (static_cast<double>(t->memTransferRateMHz) / 1000.0) << " Gb/s";
-          lines.push_back(lr.str());
-        }
-      } else if (t->memClockMHz > 0) {
-        // Fallback: estimate effective data rate as 2x memory clock.
-        std::ostringstream lr;
-        lr.setf(std::ios::fixed);
-        lr.precision(1);
-        lr << indent << "Max Memory Data Rate (est.): " << (static_cast<double>(t->memClockMHz) * 2.0 / 1000.0) << " Gb/s";
-        lines.push_back(lr.str());
-      }
-
-      if (t->maxPowerLimitWatts > 0.0) {
-        std::ostringstream l;
-        l.setf(std::ios::fixed);
-        l.precision(0);
-        l << indent << "Max Power Limit: " << t->maxPowerLimitWatts << " W";
-        lines.push_back(l.str());
-      }
-
-      if (t->maxMemBandwidthGBps > 0.0) {
-        std::ostringstream l;
-        l.setf(std::ios::fixed);
-        l.precision(1);
-        l << indent << "Max Memory Bandwidth (est.): " << t->maxMemBandwidthGBps << " GB/s";
-        lines.push_back(l.str());
-      }
-
-      if (t->smMajor > 0) {
-        std::ostringstream l;
-        l << indent << "SM: " << t->smMajor << "." << t->smMinor;
-        lines.push_back(l.str());
-      }
-    } else {
-      std::ostringstream l;
-      l << indent << "CUDA Cores: not available";
-      lines.push_back(l.str());
-    }
-
-    if (const auto link = readNvmlPcieLinkForGpu(gpuIndex)) {
-      std::ostringstream l;
-      l.setf(std::ios::fixed);
-      l.precision(1);
-      l << indent << "PCIe: " << link->width << "x@" << static_cast<double>(link->generation);
-      lines.push_back(l.str());
-    }
-  }
-
-  return lines;
 }
 
 // Read static board information without starting a PCIe measurement. Keep the
@@ -1143,7 +987,7 @@ HardwareInfo HardwareInfo::probe() {
   info.gpuName = probeGpuName();
   info.gpuDriver = probeGpuDriver();
   const auto inventory = detectGpus();
-  info.perGpuLines = probePerGpuLinesNvidia(inventory.nvmlCount);
+  info.perGpuLines = hw::probeNvidiaGpus(inventory.nvmlCount);
   info.perNicLines = probePerNicLinesLinux();
   info.perDiskLines = probePerDiskLinesLinux();
   info.vramSummary = probeVramSummary();

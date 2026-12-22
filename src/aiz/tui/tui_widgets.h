@@ -4,6 +4,11 @@
 
 namespace aiz {
 
+struct HardwareInfo;
+void updateHardwareView(TuiState& state, const HardwareInfo& info);
+void handleHardwareCommand(TuiState& state, Command cmd, const Viewport& vp);
+void renderHardware(Frame& frame, const TuiState& state);
+
 bool handleBenchCommand(BenchmarkView& view, Command cmd);
 void renderBenchmarks(Frame& frame, const BenchmarkView& view);
 

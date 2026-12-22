@@ -1,4 +1,5 @@
 #include <aiz/hw/hardware_info.h>
+#include "nvidia_specs.h"
 
 #include <aiz/dyn/cuda.h>
 #include <aiz/metrics/amd_adlx.h>
@@ -267,28 +268,6 @@ static std::string probeVramSummary() {
   return kUnknown;
 }
 
-static std::vector<std::string> probePerGpuLinesNvidia() {
-  const auto n = nvmlGpuCount();
-  if (!n || *n == 0) return {};
-
-  std::vector<std::string> lines;
-  const std::string indent = " ";
-  for (unsigned int gpuIndex = 0; gpuIndex < *n; ++gpuIndex) {
-    const std::string name = readNvmlGpuNameForGpu(gpuIndex).value_or(std::string(kUnknown));
-    lines.push_back("GPU" + std::to_string(gpuIndex) + ": " + name);
-    if (const auto t = readNvmlTelemetryForGpu(gpuIndex)) {
-      if (t->memTotalGiB > 0.0) {
-        std::ostringstream l;
-        l.setf(std::ios::fixed);
-        l.precision(1);
-        l << indent << "Memory: " << t->memTotalGiB << " GiB";
-        lines.push_back(l.str());
-      }
-    }
-  }
-  return lines;
-}
-
 static std::vector<std::string> probePerGpuLinesDxgi(const std::vector<DxgiGpuInfo>& gpus) {
   std::vector<std::string> lines;
   const std::string indent = " ";
@@ -453,7 +432,7 @@ HardwareInfo HardwareInfo::probe() {
   info.ramSummary = probeRamSummary();
   info.gpuName = probeGpuName();
   info.gpuDriver = probeGpuDriver();
-  info.perGpuLines = probePerGpuLinesNvidia();
+  info.perGpuLines = hw::probeNvidiaGpus(nvmlGpuCount().value_or(0));
   info.vramSummary = probeVramSummary();
   info.cudaVersion = probeCudaVersion();
   info.nvmlVersion = probeNvmlVersion();

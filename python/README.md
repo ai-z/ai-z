@@ -98,6 +98,11 @@ for gpu in aiz.sample_all_gpus():
 
 - `aiz.probe_hardware() -> HardwareInfo` - Probe system hardware
 
+`aiz.probe_hardware().per_gpu_lines` returns the GPU sections of the hardware
+report as a list of strings. NVIDIA entries can include architecture, memory
+bus width, L2 cache, estimated peak bandwidth, PCIe link limits and native
+Tensor Core input formats. Available fields depend on the GPU and driver.
+
 ## Requirements
 
 - Linux (x86_64)

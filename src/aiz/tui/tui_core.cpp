@@ -322,6 +322,11 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
   }
 
   // Screen-local actions.
+  if (state.screen == Screen::Hardware) {
+    handleHardwareCommand(state, cmd, vp);
+    return;
+  }
+
   if (state.screen == Screen::Benchmarks) {
     handleBenchCommand(state.benchmarks, cmd);
     return;
@@ -1690,7 +1695,7 @@ static void renderHelp(Frame& out, int bodyTop) {
       "",
       "Pages:",
       "  Timelines  Live performance timelines (CPU/GPU/RAM/IO/Net/PCIe)",
-      "  Hardware   OS/CPU/RAM/GPU/driver information",
+      "  Hardware   Device overview. D for details, Space to fold, R to refresh",
       "  Benchmarks Run AI and bandwidth benchmarks",
       "  Config     Toggle timelines and view sampling settings",
       "  Minimal    Condensed live metrics view",
@@ -1871,46 +1876,6 @@ static void renderConfig(Frame& out, int bodyTop, const Config& cfg, const TuiSt
 
 }
 
-static void renderHardware(Frame& out, int bodyTop, const TuiState& state) {
-  struct Item {
-    std::string key;
-    std::string value;
-  };
-
-  std::vector<Item> items;
-  items.reserve(state.hardwareLines.size());
-
-  std::size_t maxKeyLen = 0;
-  for (const auto& line : state.hardwareLines) {
-    const std::size_t sep = line.find(": ");
-    if (sep == std::string::npos) {
-      items.push_back(Item{line, ""});
-      maxKeyLen = std::max(maxKeyLen, line.size());
-      continue;
-    }
-
-    const std::string key = line.substr(0, sep + 1);
-    const std::string value = line.substr(sep + 2);
-    items.push_back(Item{key, value});
-    maxKeyLen = std::max(maxKeyLen, key.size());
-  }
-
-  const int yStart = bodyTop;
-  const int yEnd = out.height - 2;
-  const int valueCol = std::min(out.width - 1, static_cast<int>(maxKeyLen) + 2);
-
-  int y = yStart;
-  for (const auto& it : items) {
-    if (y >= yEnd) break;
-    drawBodyLine(out, y, widenAscii(it.key), Style::Section);
-    if (!it.value.empty() && valueCol < out.width) {
-      drawText(out, valueCol, y, widenAscii(it.value), Style::Default);
-    }
-    ++y;
-  }
-
-}
-
 static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
   const bool showGtt = out.width >= 74 && std::any_of(state.processes.begin(), state.processes.end(),
       [](const auto& entry) { return entry.gttUsedGiB.has_value(); });
@@ -2045,6 +2010,11 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
   out.clear(Cell{L' ', static_cast<std::uint16_t>(Style::Default)});
 
   if (out.width <= 0 || out.height <= 0) return;
+
+  if (state.screen == Screen::Hardware) {
+    renderHardware(out, state);
+    return;
+  }
 
   if (state.screen == Screen::Benchmarks) {
     renderBenchmarks(out, state.benchmarks);
@@ -2287,9 +2257,6 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
         drawTextStyled(out, 0, bodyTop, hint, hintStyles);
       }
       renderConfig(out, bodyTop, cfg, state);
-      break;
-    case Screen::Hardware:
-      renderHardware(out, bodyTop, state);
       break;
     case Screen::Processes:
       renderProcesses(out, bodyTop, state);

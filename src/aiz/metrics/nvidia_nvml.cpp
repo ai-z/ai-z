@@ -1,6 +1,7 @@
 #include <aiz/metrics/nvidia_nvml.h>
 
 #include <aiz/platform/dynlib.h>
+#include "../hw/nvidia_specs.h"
 
 #if defined(AI_Z_PLATFORM_LINUX)
 #include <errno.h>
@@ -11,12 +12,15 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <cstring>
 #include <chrono>
 #include <limits>
 #include <memory>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -224,7 +228,12 @@ using nvmlDeviceGetMaxClockInfo_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int 
 using nvmlDeviceGetSupportedMemoryClocks_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int* /*count*/, unsigned int* /*clocksMHz*/);
 using nvmlDeviceGetSupportedGraphicsClocks_t = nvmlReturn_t (*) (
   nvmlDevice_t, unsigned int /*memoryClockMHz*/, unsigned int* /*count*/, unsigned int* /*clocksMHz*/);
-using nvmlDeviceGetPerformanceModes_t = nvmlReturn_t (*)(nvmlDevice_t, char* /*perfModes*/, unsigned int /*length*/);
+// NVML uses a versioned structure for this query, even on older drivers.
+struct nvmlDevicePerfModes_v1_t {
+  unsigned version;
+  char str[2048];
+};
+using nvmlDeviceGetPerformanceModes_t = nvmlReturn_t (*)(nvmlDevice_t, nvmlDevicePerfModes_v1_t*);
 using nvmlDeviceGetCudaComputeCapability_t = nvmlReturn_t (*)(nvmlDevice_t, int* /*major*/, int* /*minor*/);
 using nvmlDeviceGetPowerManagementLimitConstraints_t = nvmlReturn_t (*)(
   nvmlDevice_t, unsigned int* /*minLimitMilliWatts*/, unsigned int* /*maxLimitMilliWatts*/);
@@ -277,9 +286,7 @@ struct NvmlApi {
   nvmlDeviceGetProcessUtilization_t nvmlDeviceGetProcessUtilization = nullptr;
 
   bool ok() const {
-    return lib && nvmlInit_v2 && nvmlShutdown && nvmlDeviceGetCount_v2 && nvmlDeviceGetHandleByIndex_v2 &&
-        nvmlDeviceGetUtilizationRates && nvmlDeviceGetMemoryInfo && nvmlDeviceGetPowerUsage &&
-        nvmlDeviceGetTemperature && nvmlDeviceGetPowerState;
+    return lib && nvmlInit_v2 && nvmlShutdown && nvmlDeviceGetCount_v2 && nvmlDeviceGetHandleByIndex_v2;
   }
 };
 
@@ -295,11 +302,8 @@ static void* loadSym(platform::DynamicLibrary* lib, const char* name) {
   return lib ? lib->getSymbol(name) : nullptr;
 }
 
-static NvmlApi& api() {
-  static NvmlApi a;
-  static bool attempted = false;
-  if (attempted) return a;
-  attempted = true;
+static NvmlApi loadNvmlApi() {
+  NvmlApi a;
 
   std::vector<const char*> candidates;
   candidates.push_back(platform::nvmlLibraryName());
@@ -372,11 +376,13 @@ static NvmlApi& api() {
     a.nvmlDeviceGetCurrPcieLinkWidth = reinterpret_cast<nvmlDeviceGetCurrPcieLinkWidth_t>(
       loadSym(a.lib.get(), "nvmlDeviceGetCurrPcieLinkWidth"));
 
-  if (!a.ok()) {
-    // Keep lib open; just mark unusable.
-    return a;
-  }
   return a;
+}
+
+static NvmlApi& api() {
+  // A hardware refresh and the sampler can request their first session concurrently.
+  static NvmlApi instance = loadNvmlApi();
+  return instance;
 }
 
 struct NvmlSession {
@@ -431,23 +437,6 @@ static std::optional<unsigned int> parsePstateNumber(const std::string& p) {
   return v;
 }
 
-static unsigned int parseMaxU32Token(const char* s, const char* key) {
-  if (!s || !key) return 0;
-  const std::size_t keyLen = std::strlen(key);
-  unsigned int best = 0;
-
-  const char* p = s;
-  while ((p = std::strstr(p, key)) != nullptr) {
-    p += keyLen;
-    char* end = nullptr;
-    const unsigned long v = std::strtoul(p, &end, 10);
-    if (end != p && v > best) best = static_cast<unsigned int>(v);
-    if (!end || *end == '\0') break;
-    p = end;
-  }
-  return best;
-}
-
 static std::optional<unsigned int> maxSupportedMemoryClockMHz(nvmlDevice_t dev, NvmlApi& a) {
   if (!a.nvmlDeviceGetSupportedMemoryClocks) return std::nullopt;
 
@@ -493,21 +482,26 @@ static std::optional<unsigned int> maxSupportedGraphicsClockMHz(nvmlDevice_t dev
   return (best > 0) ? std::optional<unsigned int>(best) : std::nullopt;
 }
 
-static std::optional<unsigned int> maxMemoryTransferRateMHz(nvmlDevice_t dev, NvmlApi& a) {
-  if (!a.nvmlDeviceGetPerformanceModes) return std::nullopt;
+static unsigned maxClockMHz(nvmlDevice_t device, NvmlApi& a, unsigned type) {
+  unsigned mhz = 0;
+  if (a.nvmlDeviceGetMaxClockInfo &&
+      a.nvmlDeviceGetMaxClockInfo(device, type, &mhz) == NVML_SUCCESS && mhz) return mhz;
+  return (type == NVML_CLOCK_MEM ? maxSupportedMemoryClockMHz(device, a)
+                                 : maxSupportedGraphicsClockMHz(device, a)).value_or(0);
+}
 
-  // NVML returns a semicolon-separated list of perf levels, each with token=value pairs.
-  // We prefer memtransferratemax when present (may be more comparable to spec figures).
-  char buf[8192]{};
-  if (a.nvmlDeviceGetPerformanceModes(dev, buf, static_cast<unsigned int>(sizeof(buf))) != NVML_SUCCESS) return std::nullopt;
-
-  const unsigned int maxA = parseMaxU32Token(buf, "memtransferratemax=");
-  const unsigned int maxB = parseMaxU32Token(buf, "memtransferrate=");
-  const unsigned int best = std::max(maxA, maxB);
-  return (best > 0) ? std::optional<unsigned int>(best) : std::nullopt;
+static unsigned maxMemoryTransferRateMTs(nvmlDevice_t dev, NvmlApi& a) {
+  if (!a.nvmlDeviceGetPerformanceModes) return 0;
+  nvmlDevicePerfModes_v1_t modes{};
+  modes.version = sizeof(modes) | (1u << 24);  // NVML_STRUCT_VERSION(DevicePerfModes, 1)
+  if (a.nvmlDeviceGetPerformanceModes(dev, &modes) != NVML_SUCCESS) return 0;
+  modes.str[sizeof(modes.str) - 1] = 0;
+  return hw::maxTransferRateMTs(modes.str);
 }
 
 static std::optional<NvmlTelemetry> readNvmlTelemetryWithSession(nvmlDevice_t dev, NvmlApi& a) {
+  if (!a.nvmlDeviceGetUtilizationRates || !a.nvmlDeviceGetMemoryInfo || !a.nvmlDeviceGetPowerUsage ||
+      !a.nvmlDeviceGetTemperature || !a.nvmlDeviceGetPowerState) return std::nullopt;
   nvmlUtilization_t util{};
   nvmlMemory_t mem{};
   unsigned int mw = 0;
@@ -555,31 +549,7 @@ static std::optional<NvmlTelemetry> readNvmlTelemetryWithSession(nvmlDevice_t de
     }
   }
 
-  // Fallback to max clocks only if current clocks are unavailable.
-  if (t.gpuClockMHz == 0 || t.memClockMHz == 0) {
-    if (t.gpuClockMHz == 0) {
-      if (const auto mhz = maxSupportedGraphicsClockMHz(dev, a)) t.gpuClockMHz = *mhz;
-    }
-    if (t.memClockMHz == 0) {
-      if (const auto mhz = maxSupportedMemoryClockMHz(dev, a)) t.memClockMHz = *mhz;
-    }
-
-    if ((t.gpuClockMHz == 0 || t.memClockMHz == 0) && a.nvmlDeviceGetMaxClockInfo) {
-      unsigned int mhz = 0;
-      if (t.gpuClockMHz == 0 && a.nvmlDeviceGetMaxClockInfo(dev, NVML_CLOCK_GRAPHICS, &mhz) == NVML_SUCCESS && mhz > 0) {
-        t.gpuClockMHz = mhz;
-      }
-
-      mhz = 0;
-      if (t.memClockMHz == 0 && a.nvmlDeviceGetMaxClockInfo(dev, NVML_CLOCK_MEM, &mhz) == NVML_SUCCESS && mhz > 0) {
-        t.memClockMHz = mhz;
-      }
-    }
-  }
-
-  if (const auto mt = maxMemoryTransferRateMHz(dev, a)) {
-    t.memTransferRateMHz = *mt;
-  }
+  t.memTransferRateMHz = maxMemoryTransferRateMTs(dev, a);
 
   if (a.nvmlDeviceGetCudaComputeCapability) {
     int major = 0;
@@ -615,14 +585,9 @@ static std::optional<NvmlTelemetry> readNvmlTelemetryWithSession(nvmlDevice_t de
   }
 
   if (t.memBusWidthBits > 0) {
-    // Prefer transfer rate if NVML provides it.
-    // BW(GB/s) = (transferRate(MT/s) * busWidth(bits)) / 8 / 1000.
-    if (t.memTransferRateMHz > 0) {
-      t.maxMemBandwidthGBps = (static_cast<double>(t.memTransferRateMHz) * (static_cast<double>(t.memBusWidthBits) / 8.0)) / 1000.0;
-    } else if (t.memClockMHz > 0) {
-      // DDR-style estimate: BW(GB/s) = memClock(MHz) * (busWidth/8 bytes) * 2 / 1000.
-      t.maxMemBandwidthGBps = (static_cast<double>(t.memClockMHz) * (static_cast<double>(t.memBusWidthBits) / 8.0) * 2.0) / 1000.0;
-    }
+    // Never use the live clock to estimate a hardware limit.
+    const auto rate = t.memTransferRateMHz ? t.memTransferRateMHz : 2.0 * maxClockMHz(dev, a, NVML_CLOCK_MEM);
+    t.maxMemBandwidthGBps = rate * t.memBusWidthBits / 8000;
   }
 
   return t;
@@ -821,6 +786,91 @@ static std::optional<NvmlPcieLink> readNvmlPcieLinkWithSession(nvmlDevice_t dev,
 }
 
 }  // namespace
+
+unsigned hw::maxTransferRateMTs(std::string_view modes) {
+  // Drivers use both memTransferRatemax and lowercase spellings. Read only
+  // complete numeric fields across all performance states.
+  unsigned best = 0;
+  while (!modes.empty()) {
+    const auto sep = modes.find_first_of(",; \t\r\n");
+    const auto token = modes.substr(0, sep);
+    modes.remove_prefix(sep == modes.npos ? modes.size() : sep + 1);
+    const auto eq = token.find('=');
+    if (eq == token.npos) continue;
+    const auto key = token.substr(0, eq);
+    if (key != "memTransferRatemax" && key != "memTransferRate" &&
+        key != "memtransferratemax" && key != "memtransferrate") continue;
+    const char* end = token.data() + token.size();
+    unsigned rate = 0;
+    const auto [ptr, error] = std::from_chars(token.data() + eq + 1, end, rate);
+    if (error == std::errc{} && ptr == end) best = std::max(best, rate);
+  }
+  return best;
+}
+
+// One session per board, independent of the live utilization, temperature and
+// power counters. A failed optional query must not hide the other properties.
+std::optional<hw::NvidiaSpecs> hw::readNvmlSpecs(unsigned index) {
+  struct Message {
+    bool valid = false;
+    NvidiaSpecs specs;
+  };
+  static_assert(std::is_trivially_copyable_v<Message>);
+  const auto msg = callWithTimeout<Message>([&](Message& out) {
+    auto& a = api();
+    NvmlSession session;
+    nvmlDevice_t device{};
+    if (!session.inited || a.nvmlDeviceGetHandleByIndex_v2(index, &device) != NVML_SUCCESS) return;
+    out.valid = true;
+    auto& s = out.specs;
+    auto scalar = [&](const char* symbol) {
+      nvmlReturn_t (*get)(nvmlDevice_t, unsigned*) = nullptr;
+      unsigned value = 0;
+      return a.lib->loadSymbol(symbol, get) && get(device, &value) == NVML_SUCCESS ? value : 0u;
+    };
+    auto string = [&](const char* symbol, auto& buffer) {
+      nvmlDeviceGetName_t get = nullptr;
+      if (a.lib->loadSymbol(symbol, get) && get(device, buffer, sizeof(buffer)) != NVML_SUCCESS)
+        buffer[0] = 0;
+      buffer[sizeof(buffer) - 1] = 0;
+    };
+    string("nvmlDeviceGetName", s.name);
+    string("nvmlDeviceGetVbiosVersion", s.vbios);
+    nvmlPciInfo_t pci{};
+    if (a.nvmlDeviceGetPciInfo_v3 && a.nvmlDeviceGetPciInfo_v3(device, &pci) == NVML_SUCCESS)
+      std::memcpy(s.pci, pci.busId, sizeof(s.pci) - 1);
+    nvmlMemory_t memory{};
+    if (a.nvmlDeviceGetMemoryInfo && a.nvmlDeviceGetMemoryInfo(device, &memory) == NVML_SUCCESS)
+      s.memoryBytes = memory.total;
+    s.architecture = scalar("nvmlDeviceGetArchitecture");
+    s.cores = scalar("nvmlDeviceGetNumGpuCores");
+    s.busBits = scalar("nvmlDeviceGetMemoryBusWidth");
+    s.powerLimitMw = scalar("nvmlDeviceGetPowerManagementLimit");
+    s.maxLinkGen = scalar("nvmlDeviceGetMaxPcieLinkGeneration");
+    s.maxLinkWidth = scalar("nvmlDeviceGetMaxPcieLinkWidth");
+    if (const auto link = readNvmlPcieLinkWithSession(device, a)) {
+      s.linkWidth = link->width;
+      s.linkGen = link->generation;
+    }
+    int major = 0, minor = 0;
+    if (a.nvmlDeviceGetCudaComputeCapability &&
+        a.nvmlDeviceGetCudaComputeCapability(device, &major, &minor) == NVML_SUCCESS && major > 0 && minor >= 0) {
+      s.major = major;
+      s.minor = minor;
+    }
+    unsigned low = 0, high = 0;
+    if (a.nvmlDeviceGetPowerManagementLimitConstraints &&
+        a.nvmlDeviceGetPowerManagementLimitConstraints(device, &low, &high) == NVML_SUCCESS) {
+      s.minPowerMw = low;
+      s.maxPowerMw = high;
+    }
+    s.graphicsMaxMHz = maxClockMHz(device, a, NVML_CLOCK_GRAPHICS);
+    s.memoryMaxMHz = maxClockMHz(device, a, NVML_CLOCK_MEM);
+    s.transferMaxMTs = maxMemoryTransferRateMTs(device, a);
+  }, kNvmlCallTimeout);
+  if (!msg || !msg->valid) return std::nullopt;
+  return msg->specs;
+}
 
 std::optional<unsigned int> nvmlGpuCount() {
 #if defined(__linux__)
