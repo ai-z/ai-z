@@ -1,0 +1,38 @@
+# AI-Z documentation
+
+Monitor CPU, GPU and memory usage, track LLM inference, and benchmark your hardware from the terminal on Linux and Windows.
+
+## Quick start
+
+[Install AI-Z](installation.md) and run `ai-z` in a terminal to see your machine. To explore the dashboards without a running model, use the built-in demo.
+
+```sh
+ai-z --debug
+```
+
+Press **2** for Timelines, **3** for H. Bars or **F5** for Processes. Press **1** on a dashboard to return to System Overview. Use **F1** for help and **Q** to quit.
+
+## Monitor a workload
+
+Start a model and watch the generation rate alongside GPU activity in [Timelines](monitoring.md). If VRAM fills up, open [Processes](processes.md) to find the PID that owns the allocation. Check the device and driver in [Hardware](hardware.md).
+
+[Custom views](custom-views/index.md) let you put the readings you care about on one screen. Start with GPU Fleet for a multi-GPU rig or Compact Meters for a small terminal.
+
+## Run benchmarks
+
+Press **F3** to [compare GPU backends](benchmarks.md), test CPU memory bandwidth or measure transfers between the host and a GPU. [Under the hood](methodology.md) explains how AI-Z counts operations, times transfers and checks results.
+
+## Connect a coding assistant
+
+Open **Config** with **F4**, then press **P**. Paste the prompt into Claude Code, Codex or Copilot and ask for a custom dashboard or a summary of local readings. [Follow the assistant guide](assistants.md) for examples and a read-only first task.
+
+## Use the Python API
+
+The [Linux Python package](python.md) exposes the C++ collectors directly. Log numeric readings next to training steps or inference timings. See the [API reference](python-api.md) for fields and units.
+
+```python
+import aiz
+
+for gpu in aiz.sample_all_gpus():
+    print(gpu.name, gpu.vram_used_gib, gpu.vram_total_gib)
+```

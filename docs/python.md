@@ -1,0 +1,92 @@
+# Python guide
+
+Use `aiz` to sample hardware from a Python process on Linux. The package calls the same C++ collectors as the terminal app through native bindings. You can use it without running AI-Z in a second terminal.
+
+## Install the library
+
+The [PyPI package](https://pypi.org/project/ai-z/) provides Linux x86-64 wheels for CPython 3.9 through 3.12 in release 0.4.0. Install **ai-z** and import **aiz**.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade ai-z
+python -c "import aiz; print(aiz.__version__)"
+```
+
+If you used the command installed by the older 0.3.1 package, install the [standalone app](installation.md) separately before upgrading. Use the app for dashboards, process inspection and benchmarks.
+
+## Take your first sample
+
+CPU utilization and I/O rates need two observations. Prime the collectors once, allow some work to happen and take a sample on the same thread.
+
+```python
+import time
+import aiz
+
+metrics = aiz.Metrics()
+metrics.prime()
+time.sleep(0.5)
+sample = metrics.sample()
+
+cpu = sample["cpu_pct"]
+ram = sample["ram"]
+if cpu is not None:
+    print(f"CPU  {cpu:.1f}%")
+if ram is not None:
+    print(f"RAM  {ram.used_gib:.1f} / {ram.total_gib:.1f} GiB")
+```
+
+A missing value is `None`. Zero is valid, so test explicitly before formatting. A first rate sample without a baseline may return zero or `None`.
+
+## Inspect every GPU
+
+```python
+import aiz
+
+for gpu in aiz.sample_all_gpus():
+    print(f"GPU {gpu.index}  {gpu.name}  ({gpu.source})")
+    if gpu.util_pct is not None:
+        print(f"  Busy  {gpu.util_pct:.1f}%")
+    if gpu.vram_used_gib is not None:
+        print(f"  VRAM  {gpu.vram_used_gib:.2f} GiB")
+    if gpu.power_watts is not None:
+        print(f"  Power {gpu.power_watts:.1f} W")
+```
+
+The loop also works on hosts with no visible GPU. If a device is missing, compare `aiz.enumerate_gpus()` with the driver inventory. See [GPU discovery](python-api.md#gpu-discovery) for the difference between Linux DRM and AI-Z indices.
+
+## Log a short run
+
+Save this as `monitor.py` and run `python monitor.py > samples.csv` alongside your workload. This example writes one row per sample for ten samples. It records the highest reported GPU load, leaving the cell empty if no GPU reports utilization.
+
+```python
+import csv
+import sys
+import time
+import aiz
+
+writer = csv.writer(sys.stdout)
+writer.writerow(["elapsed_s", "cpu_pct", "ram_gib", "max_gpu_pct"])
+metrics = aiz.Metrics()
+metrics.prime()
+start = time.monotonic()
+
+for _ in range(10):
+    time.sleep(1)
+    sample = metrics.sample()
+    ram = sample["ram"]
+    loads = [gpu.util_pct for gpu in sample["gpus"]
+             if gpu.util_pct is not None]
+    writer.writerow([
+        round(time.monotonic() - start, 3),
+        sample["cpu_pct"],
+        ram.used_gib if ram is not None else None,
+        max(loads, default=None),
+    ])
+```
+
+Use measured elapsed time because the collectors themselves take time. For a training loop, prime once before the loop and sample every few steps, recording the step number alongside the readings.
+
+## Choose a collector
+
+Use `Metrics` for related readings or call just the function you need, such as `aiz.sample_ram()`. The rate collectors keep state per thread. Calling `sample_cpu()` between two `Metrics.sample()` calls changes the CPU baseline for the next sample on that thread. See the [API reference](python-api.md) for the exact return types.

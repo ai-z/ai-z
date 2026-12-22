@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}AI-Z · Terminal monitoring and benchmarks for AI workloads{% endblock %}
+{% block description %}Monitor CPU, GPU, VRAM and LLM token rates in your terminal. Compare hardware benchmarks on Linux and Windows or collect metrics from Python on Linux.{% endblock %}
+{% block head %}
+  <link rel="stylesheet" href="/assets/docs/landing.css">
+  <meta property="og:image" content="{{ origin }}/screenshots/gpu-fleet.png">
+{% endblock %}
+{% block content %}
+<header class="wrap">
+  {{ brand() }}
+  <nav aria-label="Main">
+    <a href="/docs/">Documentation</a>
+    <a href="/docs/benchmarks/">Benchmarks</a>
+    <a href="/docs/python-api/">Python API</a>
+  </nav>
+  <div class="tools">
+    <a href="https://github.com/ai-z/ai-z" aria-label="AI-Z on GitHub">{{ icon("github") }}<span>GitHub</span>{{ icon("external") }}</a>
+    {{ theme_button() }}
+  </div>
+</header>
+<main id="content">
+  <section class="hero" aria-labelledby="title">
+    <div class="wrap">
+      <div class="intro">
+        <p class="eyebrow">{{ icon("terminal") }} Open-source terminal tool</p>
+        <h1 id="title">Monitor your<br><span>AI workloads.</span></h1>
+        <p class="lede">Track CPU, GPU and memory usage alongside LLM token rates. Benchmark compute speed and memory bandwidth from your terminal.</p>
+        <div class="actions">
+          <a class="button primary" href="#download">{{ icon("download") }} Download AI-Z</a>
+          <a class="button" href="/docs/">Read the docs {{ icon("right") }}</a>
+        </div>
+        <p class="support">Linux &amp; Windows <span></span> NVIDIA, AMD &amp; Intel</p>
+      </div>
+
+      <div class="gallery" role="radiogroup" aria-label="AI-Z screenshots">
+        {% for file, name, glyph, alt in [
+          ("gpu-fleet", "GPU Fleet", "activity", "GPU Fleet showing an RTX 4060 Ti, load history, memory activity and power"),
+          ("benchmark-results", "Benchmarks", "gauge", "Completed GPU and CPU tests with side-by-side CUDA, Vulkan and OpenCL results"),
+          ("hardware", "Hardware", "chip", "Hardware report with GPU and CPU specifications, software versions and I/O devices")
+        ] %}
+        <input type="radio" name="screenshot" id="{{ file }}"{% if loop.first %} checked{% endif %}>
+        <label for="{{ file }}">{{ icon(glyph) }}{{ name }}</label>
+        <a href="/screenshots/{{ file }}.png" title="Open full-size screenshot">
+          <img src="/screenshots/{{ file }}.png" alt="{{ alt }}">
+          <span>{{ icon("expand") }}<span class="visually-hidden">Open full-size screenshot</span></span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="features wrap" aria-label="Features">
+    <a href="/docs/monitoring/">
+      {{ icon("activity") }}
+      <h2>Live monitoring {{ icon("right") }}</h2>
+      <p>Follow a model’s token rate, spot a busy CPU core or find the process filling your VRAM.</p>
+    </a>
+    <a href="/docs/benchmarks/">
+      {{ icon("gauge") }}
+      <h2>Benchmarks {{ icon("right") }}</h2>
+      <p>Compare CUDA, Vulkan, OpenCL and HIP on supported GPUs. Export your results as HTML.</p>
+    </a>
+    <a href="/docs/assistants/">
+      {{ icon("sparkles") }}
+      <h2>Coding assistants {{ icon("right") }}</h2>
+      <p>Ask Claude Code, Codex or Copilot to build a custom dashboard or inspect local metrics.</p>
+    </a>
+    <a href="/docs/python/">
+      {{ icon("code") }}
+      <h2>Python API {{ icon("right") }}</h2>
+      <p>Log GPU power, memory and utilization from a training script with the Linux Python library.</p>
+    </a>
+  </section>
+
+  {% set release = "https://github.com/ai-z/ai-z/releases/latest" %}
+  <section class="downloads wrap" id="download" aria-labelledby="download-heading">
+    <div>
+      <h2 id="download-heading">Download AI-Z</h2>
+      <p>Get the terminal app for Linux or Windows.</p>
+      {% if version == "Development" %}
+      <p class="note">This preview shows the development build. Some features are newer than the latest release.</p>
+      {% endif %}
+      <a href="/docs/installation/">Installation and source builds {{ icon("right") }}</a>
+    </div>
+    <div class="packages">
+      <a href="{{ release }}/download/ai-z-linux-amd64.deb"><strong>Ubuntu / Debian</strong> <span>x86-64 · .deb</span> {{ icon("download") }}</a>
+      <a href="{{ release }}/download/ai-z-windows-x64-setup.exe"><strong>Windows installer</strong> <span>x64 · .exe</span> {{ icon("download") }}</a>
+      <a href="{{ release }}/download/ai-z-windows-x64.zip"><strong>Windows portable</strong> <span>x64 · .zip</span> {{ icon("download") }}</a>
+      <a href="https://pypi.org/project/ai-z/"><strong>Python library</strong> <span>Linux · PyPI</span> {{ icon("external") }}</a>
+    </div>
+  </section>
+</main>
+<footer class="wrap">
+  {{ brand() }}
+  <a href="https://github.com/ai-z/ai-z/blob/master/LICENSE">MIT License</a>
+  <a href="/docs/">Documentation</a>
+  <a href="https://github.com/ai-z/ai-z/releases">Releases</a>
+  <a href="https://github.com/ai-z/ai-z/issues">Issues</a>
+</footer>
+{% endblock %}
