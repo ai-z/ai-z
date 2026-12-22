@@ -1,6 +1,6 @@
 # Custom views
 
-AI-Z starts on **System Overview**. Press `1` to return home, `2` for Timelines, `3` for H. Bars or `4` for Custom. Press `M` for the compact Minimal display. A file passed with `--view` opens directly.
+AI-Z starts on **System Overview**. Press `1` to return home, `2` for Timelines, `3` for H. Bars or `4` for Custom. A file passed with `--view` opens directly.
 
 ## Configure this view
 

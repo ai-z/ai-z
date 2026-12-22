@@ -233,15 +233,7 @@ Rows settingsRows(const TuiState& state) {
   if (state.screen == Screen::Config) appRows(rows, state.draft);
   else if (state.settingsFrom == Screen::Timelines)
     metricRows(rows, state.draft, state.timelineView == TimelineView::Bars);
-  else if (state.settingsFrom == Screen::Minimal) {
-    const auto add = [&](MsgId name, bool Config::*field) {
-      rows.push_back({label(MsgId::SettingsPanels), label(name), toggle(state.draft.*field),
-                      [field](Config& c, int) { c.*field = !(c.*field); }});
-    };
-    add(MsgId::ConfigToggleGpuUsage, &Config::showGpuMinimal);
-    add(MsgId::HwDisk, &Config::showDiskMinimal);
-    add(MsgId::HwNetwork, &Config::showNetworkMinimal);
-  } else configuredDashboard(state, state.draft, &rows);
+  else configuredDashboard(state, state.draft, &rows);
   return rows;
 }
 
@@ -269,10 +261,6 @@ void resetSettings(TuiState& state) {
       draft.timelineGraphStyle = defaults.timelineGraphStyle;
       draft.compactGraphs = defaults.compactGraphs;
     }
-  } else if (state.settingsFrom == Screen::Minimal) {
-    draft.showGpuMinimal = defaults.showGpuMinimal;
-    draft.showDiskMinimal = defaults.showDiskMinimal;
-    draft.showNetworkMinimal = defaults.showNetworkMinimal;
   } else {
     draft.viewOptions.erase(viewId(state, draft));
   }
@@ -425,7 +413,6 @@ void renderSettings(Frame& out, const TuiState& state) {
   if (!global) {
     if (state.settingsFrom == Screen::Timelines)
       title = label(state.timelineView == TimelineView::Bars ? MsgId::FooterViewBars : MsgId::FooterViewTimelines);
-    else if (state.settingsFrom == Screen::Minimal) title = label(MsgId::FooterViewMinimal);
     else if (state.settingsFrom == Screen::Overview) title = label(MsgId::Overview);
     else if (const auto* entry = currentCustomEntry(state, state.draft)) title = wideText(entry->title);
     else if (state.overrideView) title = wideText(state.overrideView->title);

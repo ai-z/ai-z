@@ -94,7 +94,6 @@ constexpr std::wstring_view en(MsgId id) {
 
     case MsgId::FooterViewTimelines: return L"Timelines";
     case MsgId::FooterViewBars: return L"H. Bars";
-    case MsgId::FooterViewMinimal: return L"Minimal";
     case MsgId::FooterViewCustom: return L"Custom";
     case MsgId::CycleViews: return L"Cycle views";
     case MsgId::CycleShort: return L"Cycle";
@@ -124,6 +123,28 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::ScreenHardwareTitle: return L"Hardware";
     case MsgId::ScreenBenchmarksTitle: return L"Benchmarks";
     case MsgId::ScreenProcessesTitle: return L"Processes";
+    case MsgId::ProcGpuOnly: return L"GPU only";
+    case MsgId::ProcSearch: return L"Search";
+    case MsgId::ProcDevice: return L"Device";
+    case MsgId::ProcName: return L"Name";
+    case MsgId::ProcAll: return L"All";
+    case MsgId::ProcPaused: return L"PAUSED";
+    case MsgId::ProcResume: return L"Resume";
+    case MsgId::ProcPause: return L"Pause";
+    case MsgId::ProcPin: return L"Pin";
+    case MsgId::ProcUnpin: return L"Unpin";
+    case MsgId::ProcEmpty: return L"No GPU processes reported. Press G to show all.";
+    case MsgId::ProcNoData: return L"No process data available.";
+    case MsgId::ProcWaiting: return L"Reading processes…";
+    case MsgId::ProcNoMatch: return L"No matches. Esc clears search.";
+    case MsgId::ProcSearchKeys: return L"Enter Apply   Esc Clear   Ctrl+U Reset text";
+    case MsgId::ProcCommand: return L"Command";
+    case MsgId::ProcContext: return L"Context";
+    case MsgId::ProcLast: return L"Last";
+    case MsgId::ProcClear: return L"Clear";
+    case MsgId::ProcScroll: return L"Scroll details";
+    case MsgId::ProcCount: return L"processes";
+    case MsgId::ProcSingle: return L"process";
 
     case MsgId::TimelinesTitle: return L"Timelines";
     case MsgId::TimelinesNoneEnabled: return L"No metrics enabled. Press V to configure this view.";
@@ -298,7 +319,6 @@ constexpr std::wstring_view zhCN(MsgId id) {
 
     case MsgId::FooterViewTimelines: return L"时间线";
     case MsgId::FooterViewBars: return L"柱状";
-    case MsgId::FooterViewMinimal: return L"简洁";
     case MsgId::FooterViewCustom: return L"自定义";
     case MsgId::CycleViews: return L"轮换视图";
     case MsgId::CycleShort: return L"轮换";
@@ -328,6 +348,28 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::ScreenHardwareTitle: return L"硬件";
     case MsgId::ScreenBenchmarksTitle: return L"基准测试";
     case MsgId::ScreenProcessesTitle: return L"进程";
+    case MsgId::ProcGpuOnly: return L"仅 GPU";
+    case MsgId::ProcSearch: return L"搜索";
+    case MsgId::ProcDevice: return L"设备";
+    case MsgId::ProcName: return L"名称";
+    case MsgId::ProcAll: return L"全部";
+    case MsgId::ProcPaused: return L"已暂停";
+    case MsgId::ProcResume: return L"继续";
+    case MsgId::ProcPause: return L"暂停";
+    case MsgId::ProcPin: return L"置顶";
+    case MsgId::ProcUnpin: return L"取消置顶";
+    case MsgId::ProcEmpty: return L"没有可用的 GPU 进程数据。按 G 显示全部。";
+    case MsgId::ProcNoData: return L"没有可用的进程数据。";
+    case MsgId::ProcWaiting: return L"正在读取进程…";
+    case MsgId::ProcNoMatch: return L"无匹配结果。按 Esc 清除搜索。";
+    case MsgId::ProcSearchKeys: return L"Enter 应用   Esc 清除   Ctrl+U 重置输入";
+    case MsgId::ProcCommand: return L"命令";
+    case MsgId::ProcContext: return L"上下文";
+    case MsgId::ProcLast: return L"上次";
+    case MsgId::ProcClear: return L"清除";
+    case MsgId::ProcScroll: return L"滚动详情";
+    case MsgId::ProcCount: return L"个进程";
+    case MsgId::ProcSingle: return L"个进程";
 
     case MsgId::TimelinesTitle: return L"时间线";
     case MsgId::TimelinesNoneEnabled: return L"没有启用指标，按 V 配置当前视图。";

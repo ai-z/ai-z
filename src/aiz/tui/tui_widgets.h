@@ -9,6 +9,12 @@ void updateHardwareView(TuiState& state, const HardwareInfo& info);
 void handleHardwareCommand(TuiState& state, Command cmd, const Viewport& vp);
 void renderHardware(Frame& frame, const TuiState& state);
 
+Command processKey(char key);
+void updateProcesses(TuiState& state, std::vector<ProcessEntry> rows);
+void filterProcesses(ProcessView& view);
+bool handleProcessCommand(ProcessView& view, Command cmd, const Viewport& vp);
+void renderProcesses(Frame& frame, const ProcessView& view, const Config& cfg);
+
 bool handleBenchCommand(BenchmarkView& view, Command cmd);
 void renderBenchmarks(Frame& frame, const BenchmarkView& view);
 

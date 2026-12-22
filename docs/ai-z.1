@@ -17,7 +17,7 @@ Print help and exit.
 Print version and exit.
 .TP
 .BR \-\-debug
-Run with synthetic/fake timelines (useful for debugging the timeline renderer).
+Run with simulated timelines, processes and inference data.
 .TP
 .BI \-\-view " FILE"
 Preview a custom JSON dashboard without changing the saved selection.
@@ -63,8 +63,7 @@ Press P in Config to copy a prompt for a coding assistant.
 .B F5
 or
 .B P
-Processes outside Config. Linux AMD GPUs can show per-process VRAM, GTT and engine activity
-when the driver supplies DRM client counters.
+Open Processes from a dashboard. On the Processes page, P pins or unpins a process.
 .TP
 .B F10
 or
@@ -88,13 +87,32 @@ Press I in Custom or the picker to import a local JSON file or a direct HTTPS li
 .B 5
 Cycle through custom dashboards. Key 4 returns to the last one visited in this session.
 .TP
-.B M
-Minimal display.
-.TP
 .B V
 Configure the current dashboard. Wide terminals show a live preview.
 Use arrows and Space to edit, Tab to change sections, D to reset this view,
 S to save or Esc to cancel. Custom view preferences are stored separately from the JSON file.
+.SH PROCESSES
+Press F5 or P from a dashboard. The list initially shows GPU processes
+sorted by VRAM. Press G to include CPU processes or Tab to cycle through GPUs.
+Press 1 for name, 2 for CPU, 3 for GPU, 4 for RAM or 5 for VRAM.
+Press the same key again to reverse the order.
+.PP
+Press / to filter by name, PID, command, inference engine or model.
+Enter keeps the filter and Esc clears it.
+Use Up, Down, Page Up and Page Down to select a row. P pins the selected
+PID at the top of the matching rows. Space pauses or resumes the process
+display. You can still search and change the sort order while paused.
+.PP
+Enter opens details beside the table or below the selected row.
+Use Left and Right to scroll long details. Esc closes details before
+clearing a filter or returning to System Overview.
+Details include recent activity and memory history, the available command
+or executable path, and inference data for matching local server PIDs.
+.PP
+A process using multiple GPUs can have one row per device. CPU and RAM
+are shared by those rows. The summary counts distinct PIDs and uses
+device readings for VRAM. Linux AMD GPUs can show per-process VRAM, GTT
+and engine activity when the driver supplies DRM client counters.
 .SH INFERENCE
 Timelines and System Overview show available LLM servers and token rates.
 On Linux, AI-Z discovers local llama.cpp, vLLM and Ollama servers owned by

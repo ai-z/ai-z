@@ -384,10 +384,6 @@ TEST_CASE("PCIe views distinguish per-direction capacity, combined traffic and u
   REQUIRE(shows(frame, L"Gen4 x16 31.5 GB/s each way"));
   REQUIRE(shows(frame, L"GPU1 PCIe RX+TX: 0.0 GB/s"));
   REQUIRE(!shows(frame, L"Total PCIe RX:"));
-  aiz::applyCommand(state, cfg, aiz::Command::ViewMinimal);
-  aiz::renderFrame(frame, {80, 24}, state, cfg, false);
-  REQUIRE(shows(frame, L"Gen4 x16 31.5 GB/s each way  RX/TX N/A"));
-  REQUIRE(shows(frame, L"Gen5 x16 63.0 GB/s each way  RX+TX 0.0 GB/s"));
 
   radeon.pcieTrafficNote.clear();
   radeon.pcieEstimated = true;
@@ -519,7 +515,7 @@ TEST_CASE("Adaptive video bars preserve split counters and keep mixed GPU rows v
   REQUIRE(!shows(frame, L"Video (VCN): 43.0%"));
 }
 
-TEST_CASE("Combined-only video replaces the split panels in bars, timelines and minimal") {
+TEST_CASE("Combined-only video replaces the split panels in bars and timelines") {
   aiz::Config cfg;
   cfg.showGpuEnc = true;
   cfg.showGpuDec = false;
@@ -540,18 +536,6 @@ TEST_CASE("Combined-only video replaces the split panels in bars, timelines and 
   }
   cfg.showGpuEnc = false;
   aiz::renderFrame(frame, {120, 90}, state, cfg, false);
-  REQUIRE(!shows(frame, L"Video (VCN)"));
-
-  aiz::applyCommand(state, cfg, aiz::Command::ViewMinimal);
-  aiz::renderFrame(frame, {175, 24}, state, cfg, false);
-  REQUIRE(shows(frame, L"Video (VCN):31%"));
-  REQUIRE(!shows(frame, L"ENC:"));
-  REQUIRE(!shows(frame, L"DEC:"));
-  state.latest.gpus[0].encoderUtilPct = 0;
-  state.latest.gpus[0].decoderUtilPct = 66;
-  aiz::renderFrame(frame, {175, 24}, state, cfg, false);
-  REQUIRE(shows(frame, L"ENC:0%"));
-  REQUIRE(shows(frame, L"DEC:66%"));
   REQUIRE(!shows(frame, L"Video (VCN)"));
 }
 
@@ -883,7 +867,7 @@ TEST_CASE("Settings keep the cursor visible on short terminals and allow a faile
   REQUIRE(cfg.peakWindowSec == 30);
 }
 
-TEST_CASE("Minimal and custom dashboard settings stay separate across restarts") {
+TEST_CASE("GPU Fleet settings survive a restart without affecting other dashboards") {
   TemporaryConfig temp;
   aiz::Config cfg;
   aiz::TuiState state;
@@ -891,19 +875,6 @@ TEST_CASE("Minimal and custom dashboard settings stay separate across restarts")
   const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
   state.latest.gpus.resize(1);
   state.latest.gpus[0].tempC = 30;
-  press(aiz::Command::ViewMinimal);
-  press(aiz::Command::ConfigureView);
-  press(aiz::Command::Toggle);
-  press(aiz::Command::Save);
-  cfg = aiz::Config::load();
-  REQUIRE(!cfg.showGpuMinimal);
-  REQUIRE(cfg.showGpu);
-  REQUIRE(cfg.showGpuBars);
-  aiz::renderFrame(frame, {120, 12}, state, cfg, false);
-  REQUIRE(!shows(frame, L"GPU0:"));
-  REQUIRE(shows(frame, L"Disk 0"));
-  REQUIRE(shows(frame, L"V Configure this view"));
-
   state.customViews = aiz::loadCustomViews({});
   cfg.customView = "builtin:gpu-fleet";
   cfg.fahrenheit = true;
@@ -919,6 +890,8 @@ TEST_CASE("Minimal and custom dashboard settings stay separate across restarts")
   press(aiz::Command::Save);
   cfg = aiz::Config::load();
   aiz::renderFrame(frame, {140, 40}, state, cfg, false);
+  REQUIRE(cfg.showGpu);
+  REQUIRE(cfg.showGpuBars);
   REQUIRE(!shows(frame, L"Board sensors"));
   REQUIRE(!shows(frame, L"Hotspot"));
   REQUIRE(shows(frame, L"PCIe details"));

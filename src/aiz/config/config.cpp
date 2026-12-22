@@ -177,9 +177,6 @@ Config Config::load() {
     else if (key == "showPcieTxBars") { cfg.showPcieTxBars = parseBool(val, cfg.showPcieTxBars); }
     else if (key == "showRamBars") { cfg.showRamBars = parseBool(val, cfg.showRamBars); }
     else if (key == "showVramBars") { cfg.showVramBars = parseBool(val, cfg.showVramBars); }
-    else if (key == "showGpuMinimal") cfg.showGpuMinimal = parseBool(val, true);
-    else if (key == "showDiskMinimal") cfg.showDiskMinimal = parseBool(val, true);
-    else if (key == "showNetworkMinimal") cfg.showNetworkMinimal = parseBool(val, true);
     else if (key == "refreshMs") cfg.refreshMs = static_cast<std::uint32_t>(std::stoul(val));
     else if (key == "timelineSamples") cfg.timelineSamples = static_cast<std::uint32_t>(std::stoul(val));
     else if (key == "showPeakValues") cfg.showPeakValues = parseBool(val, cfg.showPeakValues);
@@ -266,9 +263,6 @@ void Config::write(std::ostream& out) const {
   out << "showPcieTxBars=" << (showPcieTxBars ? "true" : "false") << "\n";
   out << "showRamBars=" << (showRamBars ? "true" : "false") << "\n";
   out << "showVramBars=" << (showVramBars ? "true" : "false") << "\n";
-  out << "showGpuMinimal=" << showGpuMinimal << "\n";
-  out << "showDiskMinimal=" << showDiskMinimal << "\n";
-  out << "showNetworkMinimal=" << showNetworkMinimal << "\n";
   out << "refreshMs=" << refreshMs << "\n";
   out << "timelineSamples=" << timelineSamples << "\n";
   out << "showPeakValues=" << (showPeakValues ? "true" : "false") << "\n";

@@ -11,7 +11,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,7 +24,6 @@ namespace aiz {
 enum class Screen {
   Overview,
   Timelines,
-  Minimal,
   Custom,
   CustomPreview,
   CustomPicker,
@@ -74,6 +72,11 @@ enum class Command {
   SortRam,
   SortVram,
   ToggleGpuOnly,
+  CycleProcessGpu,
+  SearchProcesses,
+  PinProcess,
+  ProcessPageUp,
+  ProcessPageDown,
 
   BenchRunAll,
   BenchReport,
@@ -88,7 +91,6 @@ enum class Command {
   ChooseCustomView,
   ViewTimelines,
   ViewBars,
-  ViewMinimal,
   ViewCustom,
   CycleCustomViews,
   CustomPageUp,
@@ -199,15 +201,59 @@ struct HardwareView {
   bool refreshing = false;
 };
 
-struct TuiState {
-  enum class ProcessSort {
-    Name,
-    Cpu,
-    Gpu,
-    Ram,
-    Vram,
-  };
+using ProcessKey = std::pair<int, std::optional<int>>;
 
+struct ProcessEntry {
+  int pid = 0;
+  std::string name;
+  std::string cmdline;
+  double cpuPct = 0.0;
+  std::uint64_t ramBytes = 0;
+  std::optional<double> gpuUtilPct;
+  std::optional<double> vramUsedGiB;
+  std::optional<double> gttUsedGiB;
+  std::optional<int> gpuIndex;
+  ProcessKey key() const { return {pid, gpuIndex}; }
+};
+
+struct ProcessHistory {
+  Timeline utilization{48};
+  Timeline memory{48};
+};
+
+struct ProcessDevice {
+  std::string name;
+  std::optional<double> usedGiB;
+  std::optional<double> totalGiB;
+};
+
+struct ProcessView {
+  // Keep the sample intact so filtering and sorting also work when paused.
+  std::vector<ProcessEntry> rows;
+  std::vector<std::size_t> visible;
+  std::size_t visiblePids = 0;
+  std::vector<ProcessDevice> devices;
+  std::map<int, InferenceTelemetry> inference;
+  std::map<ProcessKey, ProcessHistory> history;
+  Command sort = Command::SortVram;
+  bool descending = true;
+  bool explicitSort = false;
+  bool gpuOnly = true;
+  std::optional<int> device;
+  bool onlyGpuProcesses() const { return gpuOnly || device.has_value(); }
+  std::optional<int> pinnedPid;
+  int selected = 0;
+  bool followSelection = false;
+  bool details = false;
+  int detailScroll = 0;
+  bool paused = false;
+  bool sampled = false;
+  bool searching = false;
+  std::string query;
+  int cursor = 0;
+};
+
+struct TuiState {
   Screen screen = Screen::Overview;
   Screen settingsFrom = Screen::Overview;
   Config draft;
@@ -245,21 +291,7 @@ struct TuiState {
   bool settingsSaveFailed = false;
   std::optional<i18n::MsgId> promptNotice;
 
-  // Processes screen: latest snapshot of top processes.
-  ProcessSort processSort = ProcessSort::Cpu;
-  bool processesGpuOnly = true;
-  struct ProcessEntry {
-    int pid = 0;
-    std::string name;
-    std::string cmdline;
-    double cpuPct = 0.0;
-    std::uint64_t ramBytes = 0;
-    std::optional<double> gpuUtilPct;
-    std::optional<double> vramUsedGiB;
-    std::optional<double> gttUsedGiB;
-    std::optional<int> gpuIndex;
-  };
-  std::vector<ProcessEntry> processes;
+  ProcessView processes;
 
   // Timelines screen: latest telemetry snapshot.
   TelemetrySnapshot latest;

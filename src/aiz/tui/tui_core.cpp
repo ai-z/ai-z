@@ -233,6 +233,8 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     return;
   }
 
+  if (state.screen == Screen::Processes && handleProcessCommand(state.processes, cmd, vp)) return;
+
   switch (cmd) {
     case Command::Quit: return;
     case Command::NavHelp: state.screen = Screen::Help; return;
@@ -242,7 +244,7 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     case Command::ConfigureView:
     case Command::NavConfig:
       if (cmd == Command::ConfigureView && state.screen != Screen::Timelines &&
-          state.screen != Screen::Overview && state.screen != Screen::Minimal && state.screen != Screen::Custom) return;
+          state.screen != Screen::Overview && state.screen != Screen::Custom) return;
       state.draft = cfg;
       state.settingsFrom = state.screen;
       state.configSel = 0;
@@ -301,16 +303,6 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     return;
   }
 
-  if (state.screen == Screen::Processes) {
-    if (cmd == Command::SortProcessName) state.processSort = TuiState::ProcessSort::Name;
-    if (cmd == Command::SortCpu) state.processSort = TuiState::ProcessSort::Cpu;
-    if (cmd == Command::SortGpu) state.processSort = TuiState::ProcessSort::Gpu;
-    if (cmd == Command::SortRam) state.processSort = TuiState::ProcessSort::Ram;
-    if (cmd == Command::SortVram) state.processSort = TuiState::ProcessSort::Vram;
-    if (cmd == Command::ToggleGpuOnly) state.processesGpuOnly = !state.processesGpuOnly;
-    return;
-  }
-
   if (state.screen == Screen::CustomPreview) {
     if (cmd == Command::Activate) {
       selectHighlightedCustomView(state, cfg);
@@ -335,7 +327,7 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     return;
   }
 
-  if (state.screen == Screen::Timelines || state.screen == Screen::Minimal || isCustomDashboard(state.screen)) {
+  if (state.screen == Screen::Timelines || isCustomDashboard(state.screen)) {
     if (cmd == Command::CycleCustomViews) {
       auto next = selectedCustomView(state, cfg);
       if (state.screen == Screen::Custom && next && (!state.overrideView || !state.cycledCustomView.empty()))
@@ -360,10 +352,6 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     if (cmd == Command::ViewBars) {
       state.screen = Screen::Timelines;
       state.timelineView = TimelineView::Bars;
-      return;
-    }
-    if (cmd == Command::ViewMinimal) {
-      state.screen = Screen::Minimal;
       return;
     }
     if (state.screen == Screen::Timelines && state.timelineView == TimelineView::Bars && cfg.showCpuBars &&
@@ -396,32 +384,13 @@ static std::wstring widenAscii(const std::string& s) {
   return w;
 }
 
-enum class Align {
-  Left,
-  Right,
-};
-
-static std::string fit(std::string s, std::size_t w, Align a) {
+static std::string rightAlign(std::string s, std::size_t w) {
   if (s.size() > w) s.resize(w);
-  if (s.size() < w) {
-    const std::size_t pad = w - s.size();
-    if (a == Align::Right) s = std::string(pad, ' ') + s;
-    else s += std::string(pad, ' ');
-  }
+  if (s.size() < w) s.insert(0, w - s.size(), ' ');
   return s;
 }
 
 static std::string fmt1(double v);
-
-static std::string fmtSampleOrDash(const std::optional<Sample>& s) {
-  if (!s) return std::string("--");
-  return fmt1(s->value) + s->unit;
-}
-
-static std::string fmtSampleOrDashSpaced(const std::optional<Sample>& s) {
-  if (!s) return std::string("--");
-  return fmt1(s->value) + " " + s->unit;
-}
 
 std::string pcieLinkText(const GpuTelemetrySnapshot& gpu) {
   if (!gpu.pcieLinkGen || !gpu.pcieLinkWidth) return {};
@@ -506,16 +475,6 @@ static std::string fmt1(double v) {
   char buf[64]{};
   std::snprintf(buf, sizeof(buf), "%.1f", v);
   return std::string(buf);
-}
-
-static std::string fmtBytes(std::uint64_t bytes) {
-  const double gib = static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0);
-  if (gib >= 1.0) return fmt1(gib) + "G";
-  const double mib = static_cast<double>(bytes) / (1024.0 * 1024.0);
-  if (mib >= 1.0) return fmt0(mib) + "M";
-  const double kib = static_cast<double>(bytes) / 1024.0;
-  if (kib >= 1.0) return fmt0(kib) + "K";
-  return fmt0(static_cast<double>(bytes)) + "B";
 }
 
 static void drawSectionTitleLineSplit(
@@ -1013,7 +972,7 @@ static int drawCpuMeters(Frame& out, int top, const TuiState& state, const Confi
     const auto& cpu = cores[i];
     const int x = static_cast<int>((i - start) % columns) * (columnWidth + kCpuMeterGap);
     const int y = top + static_cast<int>((i - start) / columns);
-    const auto label = fit(cpuMeterLabel(cpu, layout.showGroup), layout.labelWidth, Align::Right);
+    const auto label = rightAlign(cpuMeterLabel(cpu, layout.showGroup), layout.labelWidth);
     drawText(out, x, y, widenAscii(label + " ["), metricNameStyle(cfg));
 
     int filled = 0;
@@ -1024,7 +983,7 @@ static int drawCpuMeters(Frame& out, int top, const TuiState& state, const Confi
     }
     const int barX = x + layout.labelWidth + 2;
     drawText(out, barX, y, std::wstring(filled, L'|'), cfg.colorTheme == ColorTheme::Colorful ? Style::Cpu : Style::Hot);
-    drawText(out, barX + barWidth, y, widenAscii(fit(value, 4, Align::Right) + "]"), Style::Default);
+    drawText(out, barX + barWidth, y, widenAscii(rightAlign(value, 4) + "]"), Style::Default);
   }
 
   const int rows = static_cast<int>((end - start + columns - 1) / columns);
@@ -1367,232 +1326,6 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
   }
 }
 
-static void renderMinimal(Frame& out, const TuiState& state, const Config& cfg) {
-  int nextRow = 1;
-  {
-    // Row 0
-    drawBodyLine(out, 0, L"", Style::Default);
-
-    int x = 0;
-    auto addLabelTight = [&](const std::string& label) {
-      drawText(out, x, 0, widenAscii(label), Style::FooterBlock);
-      x += static_cast<int>(label.size());
-    };
-    auto addLabelSpaced = [&](const std::string& label) {
-      drawText(out, x, 0, widenAscii(label), Style::FooterBlock);
-      x += static_cast<int>(label.size());
-      if (x < out.width) {
-        drawText(out, x, 0, L" ", Style::Default);
-        ++x;
-      }
-    };
-    auto addValueField = [&](std::string value, std::size_t w, Align a) {
-      (void)a;
-      if (value.size() > w) value.resize(w);
-      drawText(out, x, 0, widenAscii(value), Style::Default);
-      x += static_cast<int>(value.size());
-      if (x + 1 < out.width) {
-        drawText(out, x, 0, L"  ", Style::Default);
-        x += 2;
-      }
-    };
-
-    const std::string cpuStr = state.latest.cpu ? (fmt0(state.latest.cpu->value) + "%") : std::string("--");
-    addLabelTight("CPU0:");
-    addValueField(cpuStr, 4, Align::Right);
-
-    addLabelTight("RAM:");
-    addValueField(!state.latest.ramText.empty() ? state.latest.ramText : std::string("--"), 18, Align::Left);
-  }
-
-  for (int i = 0; cfg.showGpuMinimal && i < static_cast<int>(state.latest.gpus.size()); ++i) {
-    const int row = nextRow++;
-    if (row >= out.height) break;
-    drawBodyLine(out, row, L"", Style::Default);
-
-    int x = 0;
-    auto addLabelTight = [&](const std::string& label) {
-      drawText(out, x, row, widenAscii(label), Style::FooterBlock);
-      x += static_cast<int>(label.size());
-    };
-    auto addLabelSpaced = [&](const std::string& label) {
-      drawText(out, x, row, widenAscii(label), Style::FooterBlock);
-      x += static_cast<int>(label.size());
-      if (x < out.width) {
-        drawText(out, x, row, L" ", Style::Default);
-        ++x;
-      }
-    };
-    auto addValueField = [&](std::string value, std::size_t w, Align a) {
-      (void)a;
-      if (value.size() > w) value.resize(w);
-      drawText(out, x, row, widenAscii(value), Style::Default);
-      x += static_cast<int>(value.size());
-      if (x + 1 < out.width) {
-        drawText(out, x, row, L"  ", Style::Default);
-        x += 2;
-      }
-    };
-
-    const auto& gt = state.latest.gpus[static_cast<std::size_t>(i)];
-    const std::string gpuPrefix = "GPU" + std::to_string(i) + ":";
-    addLabelTight(gpuPrefix);
-
-    addValueField(gt.utilPct ? (fmt0(*gt.utilPct) + "%") : std::string("--"), 4, Align::Right);
-
-    std::string vramStr = "--";
-    if (gt.vramUsedGiB && gt.vramTotalGiB) {
-      const double used = *gt.vramUsedGiB;
-      const double total = *gt.vramTotalGiB;
-      const double pct = total > 0.0 ? (100.0 * used / total) : 0.0;
-      vramStr = fmt1(used) + "/" + fmt1(total) + "G(" + fmt0(pct) + "%)";
-    }
-    addLabelTight("VRAM:");
-    addValueField(vramStr, 18, Align::Left);
-
-    addLabelTight("MEMCTRL:");
-    addValueField(gt.memUtilPct ? (fmt0(*gt.memUtilPct) + "%") : std::string("--"), 4, Align::Right);
-
-    addLabelTight("GPU MHz:");
-    addValueField(gt.gpuClockMHz ? std::to_string(*gt.gpuClockMHz) : std::string("--"), 6, Align::Right);
-
-    addLabelTight("MEM MHz:");
-    addValueField(gt.memClockMHz ? std::to_string(*gt.memClockMHz) : std::string("--"), 6, Align::Right);
-
-    if (gt.hasCombinedVideoOnly()) {
-      addLabelTight("Video (VCN):");
-      addValueField(fmt0(*gt.videoActivityPct) + "%", 4, Align::Right);
-    } else {
-      addLabelTight("ENC:");
-      addValueField(gt.encoderUtilPct ? (fmt0(*gt.encoderUtilPct) + "%") : std::string("--"), 4, Align::Right);
-      addLabelTight("DEC:");
-      addValueField(gt.decoderUtilPct ? (fmt0(*gt.decoderUtilPct) + "%") : std::string("--"), 4, Align::Right);
-    }
-
-    addLabelTight("WATTS:");
-    addValueField(gt.watts ? (fmt0(*gt.watts) + "W") : std::string("--"), 5, Align::Right);
-
-    addLabelTight("TEMP:");
-    addValueField(gt.tempC ? (temperatureText(*gt.tempC, cfg)) : std::string("--"), 4, Align::Right);
-
-    addLabelTight("POWER:");
-    addValueField(!gt.pstate.empty() ? gt.pstate : std::string("--"), 4, Align::Left);
-
-    // Keep the AMD link and counter status visible on an 80-column terminal.
-    if (!gt.pcieTrafficNote.empty() || gt.pcieCombinedGBps || gt.pcieEstimated) {
-      std::string info = pcieLinkSummary(gt);
-      if (gt.pcieCombinedGBps) {
-        info += "  RX+TX " + fmt1(*gt.pcieCombinedGBps) + " GB/s";
-      } else if (gt.pcieRxMBps && gt.pcieTxMBps) {
-        info += "  Est. RX " + fmt1(*gt.pcieRxMBps) + " TX " + fmt1(*gt.pcieTxMBps) + " MB/s";
-      } else {
-        info += "  RX/TX N/A (" + gt.pcieTrafficNote + ")";
-      }
-      drawBodyLine(out, nextRow++, widenAscii("  PCIe " + info), Style::Value);
-      std::string board;
-      if (gt.hotspotC) board += "  Hotspot " + temperatureText(*gt.hotspotC, cfg);
-      if (gt.memoryTempC) board += "  VRAM " + temperatureText(*gt.memoryTempC, cfg);
-      if (gt.fanRpm) board += "  Fan " + std::to_string(*gt.fanRpm) + " RPM";
-      if (gt.powerLimitWatts) board += "  Limit " + fmt0(*gt.powerLimitWatts) + "W";
-      if (gt.voltageMv) board += "  " + std::to_string(*gt.voltageMv) + " mV";
-      if (!board.empty()) drawBodyLine(out, nextRow++, widenAscii(board), Style::Value);
-      continue;
-    }
-    std::string linkStr = "--";
-    if (gt.pcieLinkWidth && gt.pcieLinkGen) {
-      linkStr = "GEN " + std::to_string(*gt.pcieLinkGen) + "@" + std::to_string(*gt.pcieLinkWidth) + "x";
-    } else if (!gt.pcieLinkNote.empty()) {
-      linkStr = "-- (" + gt.pcieLinkNote + ")";
-    }
-    const auto formatRate = [](const std::optional<double>& rate, const std::optional<Sample>& systemRate) {
-      if (rate) return fmt1(*rate) + " MB/s";
-      // Windows PDH reports system-wide rates, not per-device readings.
-      if (systemRate && systemRate->label == "pdh") return fmtSampleOrDashSpaced(systemRate);
-      return std::string("--");
-    };
-    const std::string pcieStr = gt.pciePermissionDenied ? linkStr + " RX/TX: permission denied" :
-        linkStr + " RX: " + formatRate(gt.pcieRxMBps, state.latest.pcieRx)
-                + " TX: " + formatRate(gt.pcieTxMBps, state.latest.pcieTx);
-    addLabelTight("PCIE:");
-    addValueField(pcieStr, 40, Align::Left);
-  }
-
-  if (cfg.showDiskMinimal) {
-    const int row = nextRow++;
-    if (row < out.height) {
-      drawBodyLine(out, row, L"", Style::Default);
-
-      int x = 0;
-      auto addLabelTight = [&](const std::string& label) {
-        drawText(out, x, row, widenAscii(label), Style::FooterBlock);
-        x += static_cast<int>(label.size());
-      };
-      auto addLabelSpaced = [&](const std::string& label) {
-        drawText(out, x, row, widenAscii(label), Style::FooterBlock);
-        x += static_cast<int>(label.size());
-        if (x < out.width) {
-          drawText(out, x, row, L" ", Style::Default);
-          ++x;
-        }
-      };
-      auto addValueField = [&](std::string value, std::size_t w, Align a) {
-        (void)a;
-        if (value.size() > w) value.resize(w);
-        drawText(out, x, row, widenAscii(value), Style::Default);
-        x += static_cast<int>(value.size());
-        if (x + 1 < out.width) {
-          drawText(out, x, row, L"  ", Style::Default);
-          x += 2;
-        }
-      };
-
-      addLabelSpaced("Disk 0");
-      addLabelTight("R:");
-      addValueField(fmtSampleOrDashSpaced(state.latest.diskRead), 12, Align::Left);
-      addLabelTight("W:");
-      addValueField(fmtSampleOrDashSpaced(state.latest.diskWrite), 12, Align::Left);
-    }
-  }
-
-  if (cfg.showNetworkMinimal) {
-    const int row = nextRow++;
-    if (row < out.height) {
-      drawBodyLine(out, row, L"", Style::Default);
-
-      int x = 0;
-      auto addLabelTight = [&](const std::string& label) {
-        drawText(out, x, row, widenAscii(label), Style::FooterBlock);
-        x += static_cast<int>(label.size());
-      };
-      auto addLabelSpaced = [&](const std::string& label) {
-        drawText(out, x, row, widenAscii(label), Style::FooterBlock);
-        x += static_cast<int>(label.size());
-        if (x < out.width) {
-          drawText(out, x, row, L" ", Style::Default);
-          ++x;
-        }
-      };
-      auto addValueField = [&](std::string value, std::size_t w, Align a) {
-        (void)a;
-        if (value.size() > w) value.resize(w);
-        drawText(out, x, row, widenAscii(value), Style::Default);
-        x += static_cast<int>(value.size());
-        if (x + 1 < out.width) {
-          drawText(out, x, row, L"  ", Style::Default);
-          x += 2;
-        }
-      };
-
-      addLabelSpaced("NET 0");
-      addLabelTight("RX:");
-      addValueField(fmtSampleOrDashSpaced(state.latest.netRx), 12, Align::Left);
-      addLabelTight("TX:");
-      addValueField(fmtSampleOrDashSpaced(state.latest.netTx), 12, Align::Left);
-    }
-  }
-
-}
-
 static void renderHelp(Frame& out, int bodyTop) {
   int y = bodyTop + 1;
   const std::vector<std::string> lines = {
@@ -1601,18 +1334,19 @@ static void renderHelp(Frame& out, int bodyTop) {
       "Terminal app to display performances metrics of CPU/NPU/GPU and run AI related benchmarks",
       "",
       "Pages:",
-      "  1 System Overview    2 Timelines    3 H. Bars    4 Custom    M Minimal",
+      "  1 System Overview    2 Timelines    3 H. Bars    4 Custom",
       "  V Configure this view    S Save    Esc Cancel",
       "  4 again or Enter in Custom opens the picker. I imports a dashboard.",
       "  Hardware   Device overview. D for details, Space to fold, R to refresh",
       "  Benchmarks Run AI and bandwidth benchmarks",
       "  F4 Config  App settings and colors. P copies the AI prompt.",
       "  5 Cycle    Switch to the next custom dashboard",
-      "  Processes  Per-process CPU/GPU usage (when available)",
+      "  F5 or P    Processes    G GPU only    Tab GPU    / Search    1-5 Sort",
+      "             Enter Details    P Pin    Space Pause    Esc Back",
       "  Help       This help screen",
       "",
       "Options:",
-      "  --debug      Run with synthetic/fake timelines",
+      "  --debug      Simulate timelines, processes and inference",
       "  --view FILE  Preview a custom JSON dashboard",
       "  --check-view FILE  Validate a dashboard without opening it",
       "  --agent guide      Read the local AI assistant guide",
@@ -1673,135 +1407,6 @@ static void renderHelp(Frame& out, int bodyTop) {
   }
 }
 
-static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
-  const bool showGtt = out.width >= 74 && std::any_of(state.processes.begin(), state.processes.end(),
-      [](const auto& entry) { return entry.gttUsedGiB.has_value(); });
-  const int sortY = bodyTop;
-  const int headerY = bodyTop + 1;
-  const int listStart = bodyTop + 2;
-  const int listEnd = out.height - 2;
-
-  if (sortY < out.height) {
-    const std::wstring left = L"SORT BY: 1PROCESS NAME 2CPU 3GPU 4RAM 5VRAM";
-    const std::wstring right = state.processesGpuOnly
-        ? L"FILTER: G GPU ONLY [ON]"
-        : L"FILTER: G GPU ONLY [OFF]";
-
-    const int width = std::max(0, out.width);
-    std::wstring line(static_cast<std::size_t>(width), L' ');
-    std::vector<Style> styles(static_cast<std::size_t>(width), Style::Default);
-
-    auto writeAt = [&](int x, std::wstring_view text) {
-      if (x < 0 || x >= width) return;
-      const int n = std::min<int>(static_cast<int>(text.size()), width - x);
-      for (int i = 0; i < n; ++i) line[static_cast<std::size_t>(x + i)] = text[static_cast<std::size_t>(i)];
-    };
-
-    auto markAt = [&](int x, std::wstring_view text) {
-      if (x < 0 || x >= width) return;
-      const int n = std::min<int>(static_cast<int>(text.size()), width - x);
-      for (int i = 0; i < n; ++i) styles[static_cast<std::size_t>(x + i)] = Style::FooterBlock;
-    };
-
-    auto markIn = [&](std::wstring_view hay, std::wstring_view needle, int offset) {
-      const std::size_t pos = hay.find(needle);
-      if (pos == std::wstring::npos) return;
-      markAt(offset + static_cast<int>(pos), needle);
-    };
-
-    const int rightX = std::max(0, width - static_cast<int>(right.size()));
-    writeAt(0, left);
-    writeAt(rightX, right);
-
-    markIn(left, L"SORT BY:", 0);
-    markIn(left, L"PROCESS NAME", 0);
-    markIn(left, L"CPU", 0);
-    markIn(left, L"GPU", 0);
-    markIn(left, L"RAM", 0);
-    markIn(left, L"VRAM", 0);
-    markIn(right, L"FILTER:", rightX);
-    markIn(right, L"GPU ONLY", rightX);
-    markIn(right, L"G", rightX);
-
-    drawTextStyled(out, 0, sortY, line, styles);
-  }
-
-  if (headerY < out.height) {
-    const int pidW = 6;
-    const int whereW = 8;
-    const int cpuW = 7;
-    const int ramW = 9;
-    const int gpuW = 7;
-    const int vramW = 9;
-    const int fixed = pidW + whereW + cpuW + ramW + gpuW + vramW + 6 + (showGtt ? 10 : 0);
-    const int remaining = std::max(0, out.width - fixed);
-    int cmdW = 0;
-    int nameW = remaining;
-    if (remaining > 10) {
-      cmdW = remaining / 2;
-      nameW = remaining - cmdW;
-    }
-
-    std::string header =
-        fit("PID", pidW, Align::Right) + " " +
-        fit("Where", whereW, Align::Left) + " " +
-        fit("Process", static_cast<std::size_t>(nameW), Align::Left) + " " +
-        fit("CPU", cpuW, Align::Right) + " " +
-        fit("RAM", ramW, Align::Right) + " " +
-        fit("GPU", gpuW, Align::Right) + " " +
-      fit("VRAM", vramW, Align::Right);
-    if (showGtt) header += " " + fit("GTT", vramW, Align::Right);
-    if (cmdW > 0) header += " " + fit("Cmd", static_cast<std::size_t>(cmdW), Align::Left);
-    drawBodyLine(out, headerY, widenAscii(header), Style::Section);
-  }
-
-  int y = listStart;
-  if (y >= listEnd) return;
-
-  if (state.processes.empty()) {
-    drawBodyLine(out, y, L"No process data available.", Style::Value);
-    return;
-  }
-
-  for (const auto& p : state.processes) {
-    if (y >= listEnd) break;
-    const int pidW = 6;
-    const int whereW = 8;
-    const int cpuW = 7;
-    const int ramW = 9;
-    const int gpuW = 7;
-    const int vramW = 9;
-    const int fixed = pidW + whereW + cpuW + ramW + gpuW + vramW + 6 + (showGtt ? 10 : 0);
-    const int remaining = std::max(0, out.width - fixed);
-    int cmdW = 0;
-    int nameW = remaining;
-    if (remaining > 10) {
-      cmdW = remaining / 2;
-      nameW = remaining - cmdW;
-    }
-
-    const std::string pidStr = fit(std::to_string(p.pid), pidW, Align::Right);
-    const std::string whereStr = fit(p.gpuIndex ? ("GPU" + std::to_string(*p.gpuIndex)) : "CPU", whereW, Align::Left);
-    const std::string nameStr = fit(p.name.empty() ? std::string("?") : p.name, static_cast<std::size_t>(nameW), Align::Left);
-    const std::string cpuStr = fit((p.cpuPct > 0.0) ? (fmt1(p.cpuPct) + "%") : std::string("--"), cpuW, Align::Right);
-    const std::string ramStr = fit(p.ramBytes > 0 ? fmtBytes(p.ramBytes) : std::string("--"), ramW, Align::Right);
-    const std::string gpuStr = fit(p.gpuUtilPct ? (fmt1(*p.gpuUtilPct) + "%") : std::string("--"), gpuW, Align::Right);
-    const auto gpuMemory = [vramW](std::optional<double> gib) {
-      return fit(gib ? (*gib < 1 ? fmt1(*gib * 1024) + "M" : fmt1(*gib) + "G") : "--", vramW, Align::Right);
-    };
-    const std::string vramStr = gpuMemory(p.vramUsedGiB);
-
-    std::string line = pidStr + " " + whereStr + " " + nameStr + " " + cpuStr + " " + ramStr + " " + gpuStr + " " + vramStr;
-    if (showGtt) line += " " + gpuMemory(p.gttUsedGiB);
-    if (cmdW > 0) {
-      const std::string cmdStr = fit(p.cmdline.empty() ? std::string("--") : p.cmdline, static_cast<std::size_t>(cmdW), Align::Left);
-      line += " " + cmdStr;
-    }
-    drawBodyLine(out, y, widenAscii(line), Style::Value);
-    ++y;
-  }
-}
-
 // Draw shortcuts from the right and return the space left for the title.
 static int renderViewActions(Frame& out, bool custom) {
   using i18n::MsgId;
@@ -1826,7 +1431,6 @@ static int renderViewActions(Frame& out, bool custom) {
 
 void renderDashboard(Frame& out, const TuiState& state, const Config& cfg) {
   if (state.dashboard() == Screen::Timelines) renderTimelines(out, 1, state, cfg);
-  else if (state.dashboard() == Screen::Minimal) renderMinimal(out, state, cfg);
   else {
     const bool actions = !state.editingSettings() && state.screen != Screen::CustomPreview;
     const int width = actions ? renderViewActions(out, state.screen == Screen::Custom) : out.width;
@@ -1868,7 +1472,6 @@ static void renderFooter(Frame& out, const TuiState& state) {
   item(L"F3", tr(out.width < 98 ? MsgId::BenchShort : MsgId::ScreenBenchmarksTitle));
   item(L"F5", tr(MsgId::ScreenProcessesTitle), state.screen == Screen::Processes);
   item(L"F10", tr(MsgId::Quit));
-  item(L"M", tr(MsgId::FooterViewMinimal), state.screen == Screen::Minimal);
 }
 
 void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Config& cfg, bool /*debugMode*/) {
@@ -1887,7 +1490,7 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
       drawText(out, 0, out.height - 1, std::wstring(i18n::tr(i18n::MsgId::SettingsReturn)), Style::FooterKey);
       return;
     case Screen::Help: renderHelp(out, 1); break;
-    case Screen::Processes: renderProcesses(out, 1, state); break;
+    case Screen::Processes: renderProcesses(out, state.processes, cfg); return;
     default: renderDashboard(out, state, cfg); break;
   }
   if (out.height >= 2) renderFooter(out, state);
