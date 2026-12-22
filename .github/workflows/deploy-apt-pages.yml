@@ -189,106 +189,16 @@ jobs:
           path: release-source
           persist-credentials: false
           sparse-checkout: |
-            docs/custom-views
+            docs
             examples/views
+            screenshots
 
       - name: Build homepage and documentation
         run: |
           set -euo pipefail
 
-          python3 -m pip install --disable-pip-version-check --no-cache-dir markdown
-
-          python3 - <<'PY'
-          from email import message_from_string
-          from html import escape
-          from pathlib import Path
-          import shutil
-          import markdown
-
-          release_source = Path('release-source')
-          guide = Path('docs/custom-views/index.md')
-          has_guide = (release_source / guide).is_file()
-
-          def apt_version():
-              versions = set()
-              for index in Path('public/dists/stable/main').glob('binary-*/Packages'):
-                  for paragraph in index.read_text(encoding='utf-8').split('\n\n'):
-                      package = message_from_string(paragraph)
-                      if package['Package'] == 'ai-z' and package['Version']:
-                          versions.add(package['Version'].strip())
-              if len(versions) != 1:
-                  raise SystemExit('Expected one AI-Z version in the stable APT package indexes')
-              return versions.pop()
-
-          def write_page(source, destination, title, root, version=None):
-              body = markdown.markdown(
-                  Path(source).read_text(encoding='utf-8'),
-                  extensions=['fenced_code', 'tables', 'toc'],
-              )
-              docs_link = f' | <a href="{root}docs/custom-views/">Custom Views</a>' if has_guide else ''
-              version_label = f'<p>AI-Z release <strong>{escape(version)}</strong></p>' if version else ''
-
-              html = f"""<!doctype html>
-          <html lang=\"en\">
-          <head>
-            <meta charset=\"utf-8\" />
-            <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />
-            <title>{title}</title>
-            <link rel=\"icon\" href=\"{root}favicon.ico\" type=\"image/x-icon\" />
-            <link rel=\"shortcut icon\" href=\"{root}favicon.ico\" type=\"image/x-icon\" />
-            <style>
-              :root {{ color-scheme: light dark; }}
-              body {{ margin: 0; font: 16px/1.55 system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial, sans-serif; }}
-              main {{ max-width: 920px; margin: 0 auto; padding: 32px 20px; }}
-              h1,h2,h3 {{ line-height: 1.2; }}
-              pre {{ overflow-x: auto; padding: 12px 14px; border-radius: 8px; background: rgba(127,127,127,0.12); }}
-              code {{ font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; }}
-              a {{ color: inherit; }}
-            </style>
-          </head>
-          <body>
-            <main>
-              <nav aria-label=\"Site\"><a href=\"{root or './'}\">AI-Z</a>{docs_link}</nav>
-              {version_label}
-              {body}
-            </main>
-          </body>
-          </html>"""
-
-              out = Path(destination)
-              out.parent.mkdir(parents=True, exist_ok=True)
-              out.write_text(html, encoding='utf-8')
-              print(f"Wrote {out} ({out.stat().st_size} bytes)")
-
-          # Create assets directory in public
-          Path('public/assets').mkdir(parents=True, exist_ok=True)
-          
-          # Copy favicon to root
-          if Path('assets/favicon.ico').exists():
-              shutil.copy('assets/favicon.ico', 'public/')
-              print(f"Copied assets/favicon.ico to public/")
-          
-          # Copy logo to assets subfolder to preserve paths
-          if Path('assets/logo.png').exists():
-              shutil.copy('assets/logo.png', 'public/assets/')
-              print(f"Copied assets/logo.png to public/assets/")
-
-          # Copy screenshots used by README so image links work on Pages.
-          if Path('screenshots').exists():
-              shutil.copytree('screenshots', 'public/screenshots', dirs_exist_ok=True)
-              print("Copied screenshots/ to public/screenshots/")
-
-          if has_guide:
-              for asset in (release_source / 'examples/views').glob('*.json'):
-                  target = Path('public') / asset.relative_to(release_source)
-                  target.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copyfile(asset, target)
-
-              write_page(release_source / guide, Path('public') / guide.with_suffix('.html'),
-                         'Custom views | AI-Z', '../../', apt_version())
-
-          write_page('README.md', 'public/index.html', 'AI-Z', '')
-          PY
+          python3 -m pip install --disable-pip-version-check --no-cache-dir -r docs/site/requirements.txt
+          python3 docs/site/build.py --output public --release-source release-source
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

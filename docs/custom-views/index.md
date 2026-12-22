@@ -16,6 +16,8 @@ Under **Appearance**, select **Color theme** and press Space to preview **Colorf
 
 ## Use a coding assistant
 
+See the [coding assistant guide](../assistants.md) for copyable requests to inspect telemetry, draft a dashboard or change preferences.
+
 Open **Config** with `F4`. In the **Use AI-Z with your coding assistant** box below the settings, click **P Copy AI prompt** or press `P`. Paste the text into Claude Code, Codex, Copilot or another assistant with access to the same machine. Add a request such as
 
 > Create a dashboard called Training with CPU history and a VRAM bar for each GPU. Validate it and make it my selected Custom view.

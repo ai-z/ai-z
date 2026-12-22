@@ -1,0 +1,30 @@
+{% macro icon(id) -%}
+<svg class="icon" aria-hidden="true"><use href="/assets/docs/icons.svg#{{ id }}"/></svg>
+{%- endmacro %}
+{% macro brand() -%}
+<a href="/" class="brand" aria-label="AI-Z home">
+  <img src="/assets/logo.png" width="32" height="32" alt="">AI-Z
+</a>
+{%- endmacro %}
+{% macro theme_button() -%}
+      <button type="button" id="theme" aria-label="Toggle light mode" hidden>{{ icon("sun") }}{{ icon("moon") }}</button>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %}</title>
+  <meta name="description" content="{% block description %}{% endblock %}">
+  <link rel="canonical" href="{{ origin }}{% block path %}/{% endblock %}">
+  <link rel="icon" href="/favicon.ico">
+  <script>try { if (localStorage.getItem('aiz-theme') === 'light') document.documentElement.dataset.theme = 'light' } catch {}</script>
+  <link rel="stylesheet" href="/assets/docs/shared.css">
+  <script defer src="/assets/docs/theme.js"></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+{% block content %}{% endblock %}
+</body>
+</html>

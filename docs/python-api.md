@@ -1,0 +1,87 @@
+# Python API reference
+
+Import `aiz` from the [ai-z package](python.md#install-the-library). The properties below expose numeric readings and device metadata. Missing sensor values may be `None`. A zero or `False` can be a valid observation.
+
+## Metrics
+
+`aiz.Metrics()` groups the collectors. Call `prime()` once to initialize rate measurements, wait at least one sampling interval, then call `sample()` for a dictionary. Native collectors keep a baseline per thread, shared across instances on that thread.
+
+| Dictionary key | Type | Reading |
+| --- | --- | --- |
+| `cpu_pct` | Optional float | Overall CPU utilization in percent |
+| `cpu_max_core_pct` | Optional float | Busiest logical CPU in percent |
+| `ram` | Optional `RamUsage` | System memory |
+| `gpus` | List of `GpuTelemetry` | Per-device sensor readings |
+| `disk_read_mbps`, `disk_write_mbps` | Optional float | Disk read and write rates in MB/s |
+| `network_rx_mbps`, `network_tx_mbps` | Optional float | Network receive and transmit rates in MB/s |
+
+## CPU, RAM and I/O
+
+| Function | Returns |
+| --- | --- |
+| `aiz.sample_cpu()` | Overall utilization, 0–100%, or `None` |
+| `aiz.sample_cpu_max_core()` | Highest single-core utilization, 0–100%, or `None` |
+| `aiz.sample_ram()` | `RamUsage` with `used_gib`, `total_gib` and `used_pct`, or `None` |
+| `aiz.sample_disk_read()`, `aiz.sample_disk_write()` | Read or write rate in MB/s, or `None` |
+| `aiz.sample_network_rx()`, `aiz.sample_network_tx()` | Receive or transmit rate in MB/s, or `None` |
+
+For individual rate functions, call each function once to establish its own baseline. RAM is an instantaneous reading.
+
+## GPU discovery
+
+| Function | Returns |
+| --- | --- |
+| `aiz.gpu_count()` | Number of devices in the unified inventory |
+| `aiz.sample_gpu(index)` | `GpuTelemetry` for a zero-based AI-Z index, or `None` |
+| `aiz.sample_all_gpus()` | List of `GpuTelemetry` objects |
+| `aiz.enumerate_gpus()` | List of `LinuxGpuDevice` objects from Linux DRM |
+
+The unified inventory puts NVML devices first and adds remaining Linux DRM devices. Match by `pci_slot_name` where available when comparing inventories. A `LinuxGpuDevice` has `index`, `name`, `vendor`, `driver`, `drm_card`, `sysfs_device_path` and `pci_slot_name`. The `GpuVendor` members are `Nvidia`, `Amd`, `Intel` and `Unknown`.
+
+## GpuTelemetry
+
+| Attributes | Meaning |
+| --- | --- |
+| `index`, `name`, `vendor`, `pci_slot_name` | Unified index, device identity and PCI address |
+| `source`, `pstate` | Primary collector and performance state |
+| `util_pct`, `memory_activity_pct` | GPU activity and memory controller activity, in percent |
+| `vram_used_gib`, `vram_total_gib` | Occupied and total video memory, in GiB |
+| `gpu_clock_mhz`, `mem_clock_mhz` | Graphics and memory clocks, in MHz |
+| `temp_c`, `hotspot_c`, `memory_temp_c` | GPU, junction and memory temperatures, in °C |
+| `power_watts`, `power_limit_watts`, `voltage_mv` | Power draw, power limit and voltage |
+| `fan_rpm`, `fan_pct`, `throttled` | Fan speed, duty percentage and throttle flag |
+| `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | Combined or separate multimedia activity |
+| `gtt_used_gib`, `gtt_total_gib` | GPU-mapped system memory, in GiB |
+| `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | ECC error counts |
+| `pcie_link_gen`, `pcie_link_width` | Negotiated PCIe generation and lane count |
+| `pcie_rx_mbps`, `pcie_tx_mbps` | Directional throughput in AI-Z MB/s |
+| `pcie_capacity_gbps`, `pcie_total_gbps` | Link capacity per direction and measured combined throughput, in decimal GB/s |
+| `pcie_estimated`, `pcie_status` | Estimate flag and [counter availability](custom-views/index.md#pcie-readings) |
+
+## HardwareInfo
+
+`aiz.probe_hardware()` and `aiz.HardwareInfo.probe()` return a hardware report. Use `to_lines()` for display or read the attributes directly.
+
+```python
+import aiz
+
+hw = aiz.probe_hardware()
+print(hw.cpu_name, hw.cpu_logical_cores)
+for line in hw.per_gpu_lines:
+    print(line)
+```
+
+| Group | Attributes |
+| --- | --- |
+| System | `os_pretty`, `kernel_version`, `ram_summary`, `npu_summary` |
+| CPU | `cpu_name`, `cpu_physical_cores`, `cpu_logical_cores`, `cpu_cache_l1`, `cpu_cache_l2`, `cpu_cache_l3` |
+| GPU | `gpu_name`, `gpu_driver`, `vram_summary`, `per_gpu_lines` |
+| Runtimes | `cuda_version`, `nvml_version`, `rocm_version`, `opencl_version`, `vulkan_version` |
+
+## Vendor functions
+
+`aiz.nvml_gpu_count()` and `aiz.rocm_gpu_count()` return a vendor-specific device count or `None` when the library is unavailable. `aiz.nvml_read_gpu_name(index)` returns a name or `None`. `aiz.nvml_read_telemetry(index)` returns `NvmlTelemetry` or `None`. Use an NVML index for both read functions.
+
+`NvmlTelemetry` exposes `gpu_util_pct`, `mem_util_pct`, `mem_used_gib`, `mem_total_gib`, `power_watts`, `temp_c`, `pstate`, `encoder_util_pct`, `decoder_util_pct`, `gpu_clock_mhz` and `mem_clock_mhz`. Here `mem_util_pct` describes memory activity. Compute occupancy from used and total GiB.
+
+The bindings also expose `Sample` with `value`, `unit` and `label`, and `LinuxGpuTelemetry` with Linux sensor fields. The unified GPU functions return `GpuTelemetry`.

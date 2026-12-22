@@ -1,0 +1,31 @@
+# Hardware
+
+Open **F2** or **W** to inspect the machine before comparing results. You can also print the hardware report directly.
+
+```sh
+ai-z --hardware
+```
+
+## Inspect a device
+
+Use **↑** and **↓** to navigate and **←** and **→** to move between columns on wide screens. **Space** or **Enter** collapses a section. **D** reveals details and unavailable fields. **R** refreshes the probe.
+
+Check CPU physical and logical core counts, cache sizes and instruction sets. For a GPU, start with the model, VRAM, driver and PCI address. On multi-GPU machines the PCI address helps identify the same device across tools. A device's index can differ between backends.
+
+## GPU specifications
+
+Supported NVIDIA drivers can expose architecture, maximum clocks, memory bus width, L2 cache and PCIe link limits. Some desktop GeForce RTX models also show Tensor Core and RT Core generations, memory type and AV1 support. Fields depend on the model and what the driver reports.
+
+| Reading | How to interpret it |
+| --- | --- |
+| Current PCIe link | Negotiated generation and lane count. Check again during a transfer if the link slows down at idle. |
+| Maximum PCIe link | Driver-reported limits. Slot wiring and the rest of the system can limit the current link. |
+| Peak bandwidth (est.) | Theoretical value based on memory specifications. Compare it with effective [VRAM bandwidth](methodology.md#vram-bandwidth). |
+| AI capabilities | Native Tensor Core input formats when known. The benchmark kernels use a different instruction mix. |
+| Emulated tests | Successful tests that used emulation on this GPU in the current session. |
+
+## Missing readings
+
+An unavailable sensor can reflect the driver, permissions or the build. Compare `ai-z --snapshot` with the [GPU Fleet sensors](custom-views/index.md#gpu-board-sensors) and the [AMD Linux guide](amd-linux.md). For Windows graphics diagnostics, see the [CLI reference](cli.md#windows-diagnostics).
+
+A detected NPU can appear in the hardware report even when there is no corresponding benchmark. The benchmark comparison covers CPUs and GPUs.
