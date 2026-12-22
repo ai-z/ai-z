@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "ai-z"
-version = "0.4.0"
+version = "0.5.0"
 description = "Hardware metrics library for CPU, RAM, GPU telemetry on Linux"
 readme = "README.md"
 license = "MIT"
@@ -34,7 +34,7 @@ dev = ["pytest>=7.0", "rich>=13.0"]
 
 [project.urls]
 Homepage = "https://www.ai-z.org"
-Documentation = "https://github.com/ai-z/ai-z/tree/master/python#readme"
+Documentation = "https://www.ai-z.org/docs/python/"
 Repository = "https://github.com/ai-z/ai-z"
 Issues = "https://github.com/ai-z/ai-z/issues"
 

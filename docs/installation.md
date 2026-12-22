@@ -2,7 +2,7 @@
 
 Install the standalone AI-Z app for the terminal dashboard and benchmarks. For numeric telemetry in a Linux script, follow the [Python guide](python.md). You can install both on the same machine.
 
-> **Using 0.4.0?** The new dashboard shortcuts, Processes redesign, VRAM tests and coding assistant tools arrived after this release. [Build from source](#build-from-source) to try them. Use `ai-z --help` to see what your executable supports.
+> **Upgrading from 0.4.0?** Install AI-Z 0.5.0 or later for the new dashboard shortcuts, redesigned Processes page, VRAM benchmarks and coding assistant tools. Check your installed version with `ai-z --version`.
 
 ## Ubuntu and Debian
 

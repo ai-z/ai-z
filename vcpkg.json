@@ -1,6 +1,6 @@
 {
   "name": "ai-z",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "builtin-baseline": "6d7bf7ef2193e2d1c5798a5ff8811d533104c861",
   "dependencies": [
     "ftxui",

@@ -4,7 +4,7 @@ Use `aiz` to sample hardware from a Python process on Linux. The package calls t
 
 ## Install the library
 
-The [PyPI package](https://pypi.org/project/ai-z/) provides Linux x86-64 wheels for CPython 3.9 through 3.12 in release 0.4.0. Install **ai-z** and import **aiz**.
+The [PyPI package](https://pypi.org/project/ai-z/) provides Linux x86-64 wheels for CPython 3.9 through 3.12. Install **ai-z** and import **aiz**.
 
 ```sh
 python3 -m venv .venv
