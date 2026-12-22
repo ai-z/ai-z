@@ -94,7 +94,6 @@ constexpr std::wstring_view en(MsgId id) {
 
     case MsgId::FooterViewTimelines: return L"Timelines";
     case MsgId::FooterViewBars: return L"H. Bars";
-    case MsgId::FooterViewMinimal: return L"Minimal";
     case MsgId::FooterViewCustom: return L"Custom";
     case MsgId::CycleViews: return L"Cycle views";
     case MsgId::CycleShort: return L"Cycle";
@@ -320,7 +319,6 @@ constexpr std::wstring_view zhCN(MsgId id) {
 
     case MsgId::FooterViewTimelines: return L"时间线";
     case MsgId::FooterViewBars: return L"柱状";
-    case MsgId::FooterViewMinimal: return L"简洁";
     case MsgId::FooterViewCustom: return L"自定义";
     case MsgId::CycleViews: return L"轮换视图";
     case MsgId::CycleShort: return L"轮换";

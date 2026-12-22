@@ -523,14 +523,13 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
     if (event == Event::Character('2')) {
       return Command::BenchReport;
     }
-  } else if (currentScreen == Screen::Timelines || currentScreen == Screen::Minimal || isCustomDashboard(currentScreen)) {
+  } else if (currentScreen == Screen::Timelines || isCustomDashboard(currentScreen)) {
     if (event == Event::Character('1')) return Command::ViewOverview;
     if (event == Event::Character('2')) return Command::ViewTimelines;
     if (event == Event::Character('3')) return Command::ViewBars;
     if (event == Event::Character('4'))
       return currentScreen == Screen::Custom ? Command::ChooseCustomView : Command::ViewCustom;
     if (event == Event::Character('5')) return Command::CycleCustomViews;
-    if (event == Event::m || event == Event::M) return Command::ViewMinimal;
     if (event == Event::v || event == Event::V) return Command::ConfigureView;
   }
   if (currentScreen == Screen::CustomPicker && event == Event::Character('4')) return Command::ViewCustom;
@@ -1055,7 +1054,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     if (state.screen == Screen::Processes || state.editingSettings() || state.screen == Screen::CustomPicker ||
         cmd == Command::NavHelp || cmd == Command::NavHardware || cmd == Command::NavBenchmarks ||
         cmd == Command::NavConfig || cmd == Command::NavProcesses || cmd == Command::Back ||
-        state.screen == Screen::Timelines || state.screen == Screen::Minimal || isCustomDashboard(state.screen)) {
+        state.screen == Screen::Timelines || isCustomDashboard(state.screen)) {
       const auto size = ftxui::Terminal::Size();
       applyCommand(state, cfg, cmd, {size.dimx, size.dimy});
       if (state.screen == Screen::Hardware || state.screen == Screen::Benchmarks) ensureHardwareAndBenches();

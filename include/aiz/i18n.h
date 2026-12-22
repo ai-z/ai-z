@@ -68,7 +68,6 @@ enum class MsgId {
 
   FooterViewTimelines,
   FooterViewBars,
-  FooterViewMinimal,
   FooterViewCustom,
   CycleViews,
   CycleShort,

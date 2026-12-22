@@ -83,10 +83,6 @@ struct Config {
   bool showRamBars = true;
   bool showVramBars = true;
 
-  bool showGpuMinimal = true;
-  bool showDiskMinimal = true;
-  bool showNetworkMinimal = true;
-
   // Sampling
   std::uint32_t refreshMs = 500;
   std::uint32_t timelineSamples = 120;

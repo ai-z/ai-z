@@ -24,7 +24,6 @@ namespace aiz {
 enum class Screen {
   Overview,
   Timelines,
-  Minimal,
   Custom,
   CustomPreview,
   CustomPicker,
@@ -92,7 +91,6 @@ enum class Command {
   ChooseCustomView,
   ViewTimelines,
   ViewBars,
-  ViewMinimal,
   ViewCustom,
   CycleCustomViews,
   CustomPageUp,

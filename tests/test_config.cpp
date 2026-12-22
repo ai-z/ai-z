@@ -116,3 +116,27 @@ TEST_CASE("Inference settings round trip without enabling disabled discovery or 
   REQUIRE(aiz::Config::load().inference == cfg.inference);
   fs::remove_all(temp);
 }
+
+TEST_CASE("Saving an older config drops retired dashboard keys and retains active preferences") {
+  const auto temp = makeTempDir();
+  setEnvVar("XDG_CONFIG_HOME", temp.string());
+  fs::create_directories(temp / "ai-z");
+  const auto path = temp / "ai-z" / "config.ini";
+  std::ofstream(path) << "showGpu=false\nshowGpuMinimal=true\nshowDiskMinimal=false\n"
+                         "showNetworkMinimal=false\nshowGpuBars=true\ncustomView=builtin:gpu-fleet\n";
+  const auto cfg = aiz::Config::load();
+  REQUIRE(!cfg.showGpu);
+  REQUIRE(cfg.showGpuBars);
+  REQUIRE(cfg.customView == "builtin:gpu-fleet");
+  REQUIRE(cfg.save());
+  {
+    std::ifstream saved(path);
+    REQUIRE(saved.good());
+    for (std::string line; std::getline(saved, line);) REQUIRE(line.find("Minimal") == std::string::npos);
+  }
+  const auto reloaded = aiz::Config::load();
+  REQUIRE(!reloaded.showGpu);
+  REQUIRE(reloaded.showGpuBars);
+  REQUIRE(reloaded.customView == cfg.customView);
+  fs::remove_all(temp);
+}
