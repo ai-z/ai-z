@@ -41,7 +41,7 @@ int maxCustomScroll(const TuiState& state, const Config& cfg, const Viewport& vp
 int renderInferenceSummary(Frame& frame, const TuiState& state, const Config& cfg, int top, int available);
 void renderInferenceEditor(Frame& frame, int top, const TuiState& state);
 std::string& inferenceSetting(InferenceConfig& cfg, int row);
-void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg);
+void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg, int headerWidth);
 void renderCustomViewPicker(Frame& frame, int bodyTop, const TuiState& state, const Config& cfg);
 
 }  // namespace aiz

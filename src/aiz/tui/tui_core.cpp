@@ -1736,26 +1736,41 @@ static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
   }
 }
 
-// Keep the command visible even when a long dashboard title fills the header.
-static void renderViewAction(Frame& out) {
-  const std::wstring label(i18n::tr(i18n::MsgId::ConfigureView));
-  const std::wstring action = out.width >= 40 ? L" V " + label + L" " : L" V " + std::wstring(i18n::tr(i18n::MsgId::Edit));
-  const int start = std::max(0, out.width - static_cast<int>(textWidth(action)));
-  // Drop an entire trailing field if the shortcut would split it.
-  int x = start;
-  if (x > 0 && out.at(x - 1, 0).ch != L' ') {
-    while (x > 0 && out.at(x - 1, 0).ch != L' ') --x;
+// Draw shortcuts from the right and return the space left for the title.
+static int renderViewActions(Frame& out, bool custom) {
+  using i18n::MsgId;
+  using i18n::tr;
+  const bool compact = out.width < (custom ? 62 : 40);
+  const bool keysOnly = out.width < (custom ? 24 : 10);
+  int right = out.width;
+  const auto action = [&](wchar_t key, MsgId label) {
+    std::wstring text(1, key);
+    if (!keysOnly) text += L" " + std::wstring(tr(label)) + L" ";
+    if (right > 1) text = L" " + text;
+    right = std::max(0, right - static_cast<int>(textWidth(text)));
+    drawText(out, right, 0, text, Style::FooterBlock);
+  };
+  action(L'V', compact ? MsgId::Edit : MsgId::ConfigureView);
+  if (custom && right > 1) {
+    --right;
+    action(L'5', compact ? MsgId::CycleShort : MsgId::CycleViews);
   }
-  for (int col = x; col < start; ++col) out.at(col, 0) = Cell{};
-  drawText(out, start, 0, action, Style::FooterBlock);
+  return right;
 }
 
 void renderDashboard(Frame& out, const TuiState& state, const Config& cfg) {
   if (state.dashboard() == Screen::Timelines) renderTimelines(out, 1, state, cfg);
   else if (state.dashboard() == Screen::Minimal) renderMinimal(out, state, cfg);
-  else renderCustomView(out, state, cfg);
-  if (!state.editingSettings() && state.screen != Screen::CustomPreview)
-    renderViewAction(out);
+  else {
+    const bool actions = !state.editingSettings() && state.screen != Screen::CustomPreview;
+    const int width = actions ? renderViewActions(out, state.screen == Screen::Custom) : out.width;
+    renderCustomView(out, state, cfg, width);
+    return;
+  }
+  if (state.editingSettings()) return;
+  // Drop a trailing field if the shortcut would split it.
+  int x = renderViewActions(out, false);
+  while (x > 0 && out.at(x - 1, 0).ch != L' ') out.at(--x, 0) = Cell{};
 }
 
 static void renderFooter(Frame& out, const TuiState& state) {
@@ -1772,7 +1787,7 @@ static void renderFooter(Frame& out, const TuiState& state) {
     x = end + 1;
   };
   if (out.width < 44) {
-    drawText(out, 0, y, L"ESC 1 2 3 4 5 F4", Style::FooterBlock);
+    drawText(out, 0, y, L"ESC 1 2 3 4 F4", Style::FooterBlock);
     return;
   }
   const bool shortNames = out.width < 65;
@@ -1781,7 +1796,6 @@ static void renderFooter(Frame& out, const TuiState& state) {
   item(L"2", tr(MsgId::FooterViewTimelines), state.screen == Screen::Timelines && !bars);
   item(L"3", tr(MsgId::FooterViewBars), state.screen == Screen::Timelines && bars);
   item(L"4", tr(MsgId::FooterViewCustom), state.screen == Screen::Custom);
-  if (out.width >= 65) item(L"5", tr(MsgId::FooterCycleCustom));
   item(L"F4", tr(MsgId::ConfigTitle));
   item(L"F1", tr(MsgId::ScreenHelpTitle), state.screen == Screen::Help);
   item(L"F2", tr(out.width < 98 ? MsgId::HardwareShort : MsgId::ScreenHardwareTitle));

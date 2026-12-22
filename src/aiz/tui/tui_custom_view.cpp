@@ -492,7 +492,7 @@ int maxCustomScroll(const TuiState& state, const Config& cfg, const Viewport& vp
   return std::max(0, rows - std::max(0, vp.height - 3));
 }
 
-void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg) {
+void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg, int headerWidth) {
   const auto view = activeCustomView(state, cfg);
   if (!view) {
     if (frame.height >= 3) line(frame, 0, 1, frame.width, msg::tr(MsgId::CustomNoViews), Style::Warning);
@@ -516,8 +516,14 @@ void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg) {
   } else {
     heading = msg::tr(MsgId::FooterViewCustom);
   }
-  if (!overview) heading += L" | " + wideText(view->title);
-  line(frame, 0, 0, frame.width, heading, Style::Header);
+  if (!overview) {
+    const auto title = wideText(view->title);
+    if (!preview && textWidth(heading) + 3 + textWidth(title) > static_cast<std::size_t>(headerWidth))
+      heading = title;
+    else
+      heading += L" | " + title;
+  }
+  line(frame, 0, 0, headerWidth, heading, Style::Header);
   if (frame.height < 3) return;
   const int bodyRows = frame.height - (state.editingSettings() ? 1 : 3);
   const int total = layout(view->layout, state, cfg, nullptr, {}, 0, 0, frame.width);
@@ -531,10 +537,20 @@ void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg) {
   if (state.editingSettings()) return;
   if (!preview && !overview && !state.overrideView && !configuredCustomView(state, cfg)) {
     line(frame, 0, frame.height - 2, frame.width, msg::tr(MsgId::CustomFallback), Style::Warning);
-  } else if (!overview || maxScroll) {
-    line(frame, 0, frame.height - 2, frame.width,
-         msg::tr(overview ? MsgId::SettingsScroll : preview ? MsgId::CustomPreviewHint :
-                 maxScroll ? MsgId::CustomScrollHint : MsgId::CustomConfigHint), Style::Section);
+  } else if (overview || preview) {
+    if (preview || maxScroll)
+      line(frame, 0, frame.height - 2, frame.width,
+           msg::tr(preview ? MsgId::CustomPreviewHint : MsgId::SettingsScroll), Style::Section);
+  } else {
+    const auto width = static_cast<std::size_t>(frame.width);
+    std::wstring hint(msg::tr(MsgId::CustomConfigHint));
+    if (textWidth(hint) + (maxScroll ? 5 : 0) > width) hint = L"4   I";
+    if (maxScroll) {
+      const auto scrollHint = msg::tr(MsgId::CustomScrollHint);
+      hint += L"   ";
+      hint += textWidth(hint) + textWidth(scrollHint) <= width ? scrollHint : L"↑↓";
+    }
+    line(frame, 0, frame.height - 2, frame.width, hint, Style::Section);
   }
 }
 

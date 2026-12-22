@@ -81,7 +81,8 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::FooterViewBars: return L"H. Bars";
     case MsgId::FooterViewMinimal: return L"Minimal";
     case MsgId::FooterViewCustom: return L"Custom";
-    case MsgId::FooterCycleCustom: return L"Cycle";
+    case MsgId::CycleViews: return L"Cycle views";
+    case MsgId::CycleShort: return L"Cycle";
     case MsgId::CustomConfigTitle: return L"Custom View";
     case MsgId::CustomActiveColumn: return L"Active";
     case MsgId::CustomViewColumn: return L"View";
@@ -95,8 +96,8 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::CustomImportHint: return L"Paste a direct JSON URL or file path  |  Enter: Import  Esc: Cancel";
     case MsgId::CustomImportPending: return L"Importing view...";
     case MsgId::CustomImportDone: return L"Imported. Enter to save and open, 4 to preview.";
-    case MsgId::CustomConfigHint: return L"4 Choose view   I Import   5 Cycle";
-    case MsgId::CustomScrollHint: return L"4 Choose view   I Import   5 Cycle   PgUp/PgDn Scroll";
+    case MsgId::CustomConfigHint: return L"4 Choose view   I Import";
+    case MsgId::CustomScrollHint: return L"PgUp/PgDn Scroll";
     case MsgId::CustomFallback: return L"Saved view unavailable, using a bundled view";
     case MsgId::CustomNoViews: return L"No valid custom views";
     case MsgId::CustomNoGpus: return L"No GPUs detected";
@@ -269,7 +270,8 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::FooterViewBars: return L"柱状";
     case MsgId::FooterViewMinimal: return L"简洁";
     case MsgId::FooterViewCustom: return L"自定义";
-    case MsgId::FooterCycleCustom: return L"轮换";
+    case MsgId::CycleViews: return L"轮换视图";
+    case MsgId::CycleShort: return L"轮换";
     case MsgId::CustomConfigTitle: return L"自定义视图";
     case MsgId::CustomActiveColumn: return L"当前";
     case MsgId::CustomViewColumn: return L"视图";
@@ -283,8 +285,8 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::CustomImportHint: return L"粘贴 JSON 链接或文件路径  |  回车: 导入  Esc: 取消";
     case MsgId::CustomImportPending: return L"正在导入视图...";
     case MsgId::CustomImportDone: return L"已导入。回车保存并打开，按 4 预览。";
-    case MsgId::CustomConfigHint: return L"4 选择视图   I 导入   5 轮换";
-    case MsgId::CustomScrollHint: return L"4 选择视图   I 导入   5 轮换   PgUp/PgDn 滚动";
+    case MsgId::CustomConfigHint: return L"4 选择视图   I 导入";
+    case MsgId::CustomScrollHint: return L"PgUp/PgDn 滚动";
     case MsgId::CustomFallback: return L"保存的视图不可用，正在使用内置视图";
     case MsgId::CustomNoViews: return L"没有有效的自定义视图";
     case MsgId::CustomNoGpus: return L"未检测到 GPU";

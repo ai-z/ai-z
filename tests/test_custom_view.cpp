@@ -167,6 +167,7 @@ TEST_CASE("The custom preview browser flips through valid views without selectin
   aiz::renderFrame(frame, size, state, cfg, true);
   REQUIRE(state.screen == aiz::Screen::CustomPreview);
   REQUIRE(shows(frame, L"Preview 2/3 | GPU Fleet"));
+  REQUIRE(!shows(frame, L"Cycle"));
   REQUIRE(cfg.customView == "builtin:compute-grid");
 
   key(aiz::Command::CycleCustomViews);
@@ -197,12 +198,15 @@ TEST_CASE("Cycling remembers the last dashboard for key 4 without overwriting th
     REQUIRE(shows(frame, title));
   };
   press(aiz::Command::CycleCustomViews, L"Custom | GPU Fleet");
-  REQUIRE(shows(frame, L"5Cycle"));
+  REQUIRE(rowText(frame, 0).ends_with(L"5 Cycle views   V Configure this view "));
+  REQUIRE(rowText(frame, frame.height - 2).find(L"Cycle") == std::wstring::npos);
+  REQUIRE(rowText(frame, frame.height - 1).find(L"Cycle") == std::wstring::npos);
   state.customScroll = 10;
   press(aiz::Command::CycleCustomViews, L"Custom | Compact Meters");
   REQUIRE(state.customScroll == 0);
   press(aiz::Command::CycleCustomViews, L"Custom | Compute Grid");
   press(aiz::Command::ViewOverview, L"CPU history");
+  REQUIRE(!shows(frame, L"Cycle"));
   press(aiz::Command::ViewCustom, L"Custom | Compute Grid");
   REQUIRE(cfg.customView == "builtin:gpu-fleet");
 }
@@ -228,12 +232,21 @@ TEST_CASE("A custom dashboard reflows and distinguishes zero from absent history
 
   const aiz::Viewport narrow{44, 13};
   aiz::renderFrame(frame, narrow, state, cfg, true);
+  REQUIRE(rowText(frame, 0).ends_with(L"5 Cycle   V Edit "));
+  REQUIRE(rowText(frame, frame.height - 2).find(L"Cycle") == std::wstring::npos);
+  REQUIRE(shows(frame, L"PgUp/PgDn Scroll"));
   REQUIRE(rowText(frame, 7).find(L"Hottest core: 96.0%") != std::wstring::npos);
   REQUIRE(!shows(frame, L"Power and thermals"));
   for (int i = 0; i < 5; ++i) aiz::applyCommand(state, cfg, aiz::Command::CustomPageDown, narrow);
   aiz::renderFrame(frame, narrow, state, cfg, true);
   REQUIRE(shows(frame, L"Power and thermals"));
   REQUIRE(shows(frame, L"GPU temperature: N/A"));
+
+  aiz::renderFrame(frame, {32, 13}, state, cfg, true);
+  REQUIRE(rowText(frame, 0).starts_with(L"Compute Grid"));
+  REQUIRE(rowText(frame, 0).ends_with(L"5 Cycle   V Edit "));
+  REQUIRE(rowText(frame, frame.height - 2).starts_with(L"4 Choose view   I Import   ↑↓"));
+  REQUIRE(rowText(frame, frame.height - 1).starts_with(L"ESC 1 2 3 4 F4"));
 }
 
 TEST_CASE("Custom GPU metrics show per-adapter readings and PCIe history") {
