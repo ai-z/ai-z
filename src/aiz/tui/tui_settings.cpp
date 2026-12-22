@@ -328,17 +328,79 @@ void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
   }
 }
 
-// Use the same bounds to render the Config action and handle mouse clicks.
-std::pair<int, std::wstring> promptButton(int columns) {
-  const int width = std::min(columns, 72);
-  const int pad = width >= 30 ? 1 : 0;
-  const int available = width - 2 * pad;
-  if (available < 10) return {0, {}};
-  auto text = L" " + label(MsgId::CopyPrompt) + L" ";
-  if (textWidth(text) + 7 > static_cast<std::size_t>(available)) text = L" " + label(MsgId::CopyPromptShort) + L" ";
-  if (textWidth(text) + 7 > static_cast<std::size_t>(available)) text = L" P ";
-  return {(columns - width) / 2 + width - pad - static_cast<int>(textWidth(text)), text};
+namespace {
+
+struct AssistantPanel {
+  std::vector<std::wstring> intro;
+  std::vector<std::wstring> paste;
+  std::wstring button;
+  int height = 0;
+  bool inlinePaste = false;
+};
+
+AssistantPanel assistantPanel(int width, int room, bool copied) {
+  AssistantPanel panel;
+  if (width < 10 || room < 1) return panel;
+  const int inner = width - 4;
+  const auto fits = [&](MsgId id) { return static_cast<int>(textWidth(tr(id))) <= inner; };
+  const bool compact = static_cast<int>(textWidth(tr(MsgId::CopyPrompt))) + 2 > inner;
+  const auto action = compact ? MsgId::CopyPromptShort : MsgId::CopyPrompt;
+  const auto done = compact ? MsgId::PromptCopiedShort : MsgId::PromptCopied;
+  panel.button = L" " + label(copied ? done : action) + L" ";
+  const auto buttonWidth = std::max(textWidth(tr(action)), textWidth(tr(done))) + 2;
+  panel.button.append(buttonWidth - textWidth(panel.button), L' ');
+
+  // Keep the copy and paste instructions together when the column is wide enough.
+  panel.inlinePaste = textWidth(panel.button) + 4 + textWidth(tr(MsgId::AssistantPaste)) <=
+                      static_cast<std::size_t>(inner);
+  auto paste = tr(MsgId::AssistantPaste);
+  while (!paste.empty()) panel.paste.push_back(takeWrappedLine(paste, inner));
+  panel.height = 3 + (panel.inlinePaste ? 0 : static_cast<int>(panel.paste.size()));
+  auto intro = tr(fits(MsgId::AssistantIntro) ? MsgId::AssistantIntro : MsgId::AssistantIntroShort);
+  while (!intro.empty()) panel.intro.push_back(takeWrappedLine(intro, inner));
+  if (panel.height + static_cast<int>(panel.intro.size()) <= room)
+    panel.height += static_cast<int>(panel.intro.size());
+  else
+    panel.intro.clear();
+  if (panel.height > room || width < 18) panel.height = 1;
+  return panel;
 }
+
+void drawAssistantPanel(Frame& out, const AssistantPanel& panel, int x, int y, int width, int bottom) {
+  if (!panel.height) return;
+  if (panel.height == 1) {
+    drawText(out, x, y, panel.button, Style::PromptButton);
+    return;
+  }
+
+  const auto example = tr(MsgId::AssistantExample);
+  const bool showExample = y + panel.height < bottom && textWidth(example) <= static_cast<std::size_t>(width - 4);
+  const int height = panel.height + showExample;
+  if (y + height < bottom) ++y;
+  const auto rule = std::wstring(width - 2, L'─');
+  drawText(out, x, y, L"╭" + rule + L"╮", Style::Section);
+  drawText(out, x, y + height - 1, L"╰" + rule + L"╯", Style::Section);
+  for (int i = 1; i < height - 1; ++i) {
+    drawText(out, x, y + i, L"│", Style::Section);
+    drawText(out, x + width - 1, y + i, L"│", Style::Section);
+  }
+  const auto title = textWidth(tr(MsgId::AssistantTitle)) + 6 <= static_cast<std::size_t>(width)
+      ? MsgId::AssistantTitle : MsgId::AssistantTitleShort;
+  drawText(out, x + 2, y++, L" " + label(title) + L" ", Style::Hot);
+  for (const auto& line : panel.intro) drawText(out, x + 2, y++, line, Style::Default);
+  drawText(out, x + 2, y, panel.button, Style::PromptButton);
+  if (panel.inlinePaste) {
+    const int arrow = x + 2 + static_cast<int>(textWidth(panel.button));
+    drawText(out, arrow, y, L"  → ", Style::Hot);
+    drawText(out, arrow + 4, y++, panel.paste.front(), Style::Hot);
+  } else {
+    ++y;
+    for (const auto& line : panel.paste) drawText(out, x + 2, y++, line, Style::Hot);
+  }
+  if (showExample) drawText(out, x + 2, y, std::wstring(example), Style::Value);
+}
+
+}  // namespace
 
 void renderSettings(Frame& out, const TuiState& state) {
   const bool global = state.screen == Screen::Config;
@@ -377,7 +439,11 @@ void renderSettings(Frame& out, const TuiState& state) {
 
   const auto rows = settingsRows(state);
   const int bottom = std::max(1, out.height - 2);
-  const int budget = bottom - 1;
+  // Leave room for the current setting and its section, even on short terminals.
+  const auto panel = global ? assistantPanel(available, bottom - 4, state.promptNotice == MsgId::PromptCopied)
+                            : AssistantPanel{};
+  const int listEnd = bottom - panel.height;
+  const int budget = listEnd - 1;
   const int cursor = std::clamp(state.configSel, 0, std::max(0, static_cast<int>(rows.size()) - 1));
   int top = 0;
   int used = 0;
@@ -388,15 +454,18 @@ void renderSettings(Frame& out, const TuiState& state) {
     used += cost;
   }
   if (!used) top = cursor;
-  if (top > 0 || static_cast<int>(rows.size()) + 1 > budget) {
+  int listHeight = static_cast<int>(rows.size());
+  for (std::size_t i = 0; i < rows.size(); ++i)
+    if (!i || rows[i].section != rows[i - 1].section) ++listHeight;
+  if (listHeight > budget) {
     const auto position = std::to_wstring(cursor + 1) + L"/" + std::to_wstring(rows.size());
     if (textWidth(position) + textWidth(title) < static_cast<std::size_t>(available))
       drawText(out, x + width - pad - static_cast<int>(position.size()), 0, position, Style::Muted);
   }
   int y = 1;
-  for (int i = top; i < static_cast<int>(rows.size()) && y < bottom; ++i) {
+  for (int i = top; i < static_cast<int>(rows.size()) && y < listEnd; ++i) {
     const auto& row = rows[i];
-    if ((i == top || row.section != rows[i - 1].section) && y + 1 < bottom) {
+    if ((i == top || row.section != rows[i - 1].section) && y + 1 < listEnd) {
       const int gap = available - static_cast<int>(textWidth(row.section)) - 1;
       const auto rule = gap > 0 ? L" " + std::wstring(gap, L'─') : std::wstring{};
       write(y++, row.section + rule, Style::Section);
@@ -411,19 +480,26 @@ void renderSettings(Frame& out, const TuiState& state) {
              active ? Style::FooterActive : row.value == toggle(false) ? Style::Muted : Style::Value);
     ++y;
   }
-  if (global && !state.latest.inference.empty() && y + 2 < bottom) {
-    write(++y, tr(MsgId::SettingsSources), Style::Section);
-    for (const auto& server : state.latest.inference) {
-      if (++y >= bottom) break;
-      write(y, wideText(server.engine + "  " + server.address + "  " + server.model), Style::Muted);
+  if (global && !state.latest.inference.empty() && y < listEnd) {
+    const auto source = [](const auto& server) {
+      return wideText(server.engine + "  " + server.address + "  " + server.model);
+    };
+    if (listEnd - y < 3) {
+      write(y++, label(MsgId::SettingsSources) + L"  " + source(state.latest.inference.front()), Style::Muted);
+    } else {
+      ++y;
+      write(y++, tr(MsgId::SettingsSources), Style::Section);
+      for (const auto& server : state.latest.inference) {
+        if (y >= listEnd) break;
+        write(y++, source(server), Style::Muted);
+      }
     }
   }
+  drawAssistantPanel(out, panel, x + pad, y, available, bottom);
   if (out.height > 2) {
-    if (state.promptNotice) {
+    if (state.promptNotice && (state.promptNotice != MsgId::PromptCopied || !panel.height)) {
       if (textWidth(tr(*state.promptNotice)) <= static_cast<std::size_t>(available))
         write(bottom, tr(*state.promptNotice), Style::FooterKey);
-      else if (state.promptNotice == MsgId::PromptCopied)
-        write(bottom, tr(MsgId::PromptCopiedShort), Style::FooterKey);
       else
         write(bottom, L"ai-z --agent prompt", Style::FooterKey);
     } else if (state.settingsSaveFailed) write(bottom, tr(MsgId::SettingsSaveError), Style::Warning);
@@ -433,15 +509,7 @@ void renderSettings(Frame& out, const TuiState& state) {
   }
   if (out.height > 1) {
     auto actions = label(global ? MsgId::SettingsSaveApp : MsgId::SettingsSave) + L"   " + label(MsgId::SettingsCancel);
-    int room = available;
-    if (global) {
-      const auto [left, text] = promptButton(out.width);
-      if (!text.empty()) {
-        drawText(out, left, out.height - 1, text, Style::FooterBlock);
-        room = left - x - pad - 1;
-      }
-    }
-    if (textWidth(actions) > static_cast<std::size_t>(room)) actions = L"S  Esc";
+    if (textWidth(actions) > static_cast<std::size_t>(available)) actions = L"S  Esc";
     write(out.height - 1, actions, Style::FooterKey);
   }
 }

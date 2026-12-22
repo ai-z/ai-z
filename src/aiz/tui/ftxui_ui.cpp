@@ -310,6 +310,8 @@ struct FtxuiStyle {
 static FtxuiStyle styleToFtxuiStyle(Style style, ColorTheme theme) {
   using namespace ftxui;
 
+  if (style == Style::PromptButton) return {.fg = Color::Black, .bg = 0xffd166_rgb, .bold = true};
+
   if (theme == ColorTheme::Colorful) {
     switch (style) {
       case Style::Header: return {.fg = 0xc4a7ff_rgb, .bold = true};
@@ -330,7 +332,7 @@ static FtxuiStyle styleToFtxuiStyle(Style style, ColorTheme theme) {
       case Style::Track: return {.fg = 0x536786_rgb};
       case Style::Muted: return {.fg = 0x9baac5_rgb};
       case Style::Warning: return {.fg = 0xff707c_rgb, .bold = true};
-      case Style::Default: return {};
+      default: return {};
     }
   }
 
@@ -366,8 +368,9 @@ static FtxuiStyle styleToFtxuiStyle(Style style, ColorTheme theme) {
 }
 
 // Convert Frame to FTXUI Elements
-static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme) {
+static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme, ftxui::Box& promptButton) {
   using namespace ftxui;
+  promptButton = Box{.x_max = -1};
   
   std::vector<Element> lines;
   lines.reserve(static_cast<std::size_t>(frame.height));
@@ -429,6 +432,7 @@ static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme) {
       if (style.fg) elem = elem | color(*style.fg);
       if (style.bg) elem = elem | bgcolor(*style.bg);
       if (style.bold) elem = elem | bold;
+      if (currentStyle == Style::PromptButton) elem = elem | reflect(promptButton);
       lineElements.push_back(elem);
     }
     
@@ -851,7 +855,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     else *existing = std::move(*result.entry);
   };
   
-  // Renderer component
+  // Use the actual rendered bounds, including any wrapping and scrolling.
+  ftxui::Box promptButton{.x_max = -1};
   auto renderer = ftxui::Renderer([&] {
     // Get terminal dimensions
     int cols = ftxui::Terminal::Size().dimx;
@@ -898,7 +903,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     // Convert to FTXUI element and force it to fill the terminal
     using namespace ftxui;
     const auto theme = state.screen == Screen::Config ? state.draft.colorTheme : cfg.colorTheme;
-    return frameToElement(frame, theme) | size(WIDTH, EQUAL, cols) | size(HEIGHT, EQUAL, rows);
+    return frameToElement(frame, theme, promptButton) | size(WIDTH, EQUAL, cols) | size(HEIGHT, EQUAL, rows);
   });
 
   // Event handler component
@@ -947,11 +952,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       bool copy = event == ftxui::Event::p || event == ftxui::Event::P;
       if (event.is_mouse()) {
         const auto& mouse = event.mouse();
-        const auto size = ftxui::Terminal::Size();
-        const auto [left, text] = promptButton(size.dimx);
         copy = mouse.button == ftxui::Mouse::Left && mouse.motion == ftxui::Mouse::Pressed &&
-               size.dimy > 1 && mouse.y == size.dimy - 1 && mouse.x >= left &&
-               mouse.x < left + static_cast<int>(textWidth(text));
+               promptButton.Contain(mouse.x, mouse.y);
       }
       if (copy) {
         using i18n::MsgId;

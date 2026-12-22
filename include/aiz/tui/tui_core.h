@@ -341,6 +341,7 @@ enum class Style : std::uint16_t {
   Outgoing,
   Inference,
   Track,
+  PromptButton,
 };
 
 struct Viewport {

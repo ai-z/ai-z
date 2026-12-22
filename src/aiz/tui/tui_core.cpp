@@ -188,6 +188,18 @@ std::wstring clipToWidth(std::wstring_view s, std::size_t maxW) {
   return out;
 }
 
+std::wstring takeWrappedLine(std::wstring_view& text, int available) {
+  auto part = clipToWidth(text, available);
+  if (part.empty()) part = text.substr(0, 1);
+  if (part.size() < text.size() && text[part.size()] != L' ') {
+    const auto space = part.rfind(L' ');
+    if (space != part.npos && space > 0) part.resize(space);
+  }
+  text.remove_prefix(part.size());
+  while (text.starts_with(L' ')) text.remove_prefix(1);
+  return part;
+}
+
 
 static void selectHighlightedCustomView(TuiState& state, Config& cfg) {
   if (const auto* entry = highlightedCustomView(state)) {

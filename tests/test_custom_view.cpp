@@ -610,18 +610,62 @@ TEST_CASE("Inference auto-hides, preserves per-server rates and renders the same
   for (int w : {1, 9, 20, 50}) aiz::renderFrame(frame, {w, 5}, state, cfg, false);
 }
 
+TEST_CASE("Config explains the AI prompt after the settings and keeps the footer for save and cancel") {
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  const auto row = [&](std::wstring_view text) {
+    for (int y = 0; y < frame.height; ++y)
+      if (rowText(frame, y).find(text) != std::wstring::npos) return y;
+    return -1;
+  };
+  press(aiz::Command::NavConfig);
+  aiz::renderFrame(frame, {80, 24}, state, cfg, true);
+  REQUIRE(row(L"Prompt counter") > 0);
+  REQUIRE(row(L"╭") > row(L"Prompt counter"));
+  REQUIRE(row(L"live telemetry") > row(L"╭"));
+  REQUIRE(row(L"P Copy AI prompt") > row(L"live telemetry"));
+  REQUIRE(row(L"PASTE INTO Claude Code, Codex or Copilot") == row(L"P Copy AI prompt"));
+  REQUIRE(row(L"VRAM bar") > row(L"P Copy AI prompt"));
+  REQUIRE(row(L"╰") > row(L"VRAM bar"));
+  REQUIRE(row(L"S Save config") == frame.height - 1);
+  REQUIRE(row(L"Esc Cancel") == frame.height - 1);
+
+  state.latest.inference.push_back({.engine = "Test engine"});
+  aiz::renderFrame(frame, {120, 36}, state, cfg, true);
+  REQUIRE(row(L"Test engine") > row(L"Prompt counter"));
+  REQUIRE(row(L"╭") > row(L"Test engine"));
+  REQUIRE(row(L"╰") < frame.height - 3);
+  state.promptNotice = aiz::i18n::MsgId::PromptCopied;
+  aiz::renderFrame(frame, {120, 36}, state, cfg, true);
+  REQUIRE(row(L"Prompt copied") > row(L"╭"));
+  REQUIRE(row(L"Prompt copied") == row(L"PASTE INTO"));
+
+  for (int i = 0; i < 16; ++i) {
+    press(aiz::Command::Down);
+    aiz::renderFrame(frame, {32, 16}, state, cfg, true);
+    REQUIRE(row(L"> ") > 0);
+    REQUIRE(row(L"> ") < row(L"╭"));
+    REQUIRE(shows(frame, L"P Copy AI prompt"));
+    REQUIRE(shows(frame, L"PASTE INTO"));
+    REQUIRE(shows(frame, L"Copilot"));
+    REQUIRE(row(L"╰") < frame.height - 2);
+  }
+  REQUIRE(shows(frame, L"Prompt counter"));
+  press(aiz::Command::Back);
+  press(aiz::Command::ConfigureView);
+  aiz::renderFrame(frame, {120, 36}, state, cfg, true);
+  REQUIRE(!shows(frame, L"Copy AI prompt"));
+}
+
 TEST_CASE("Config has independent inference controls and an optional endpoint editor") {
   aiz::Config cfg;
   aiz::TuiState state;
+  aiz::Frame frame;
   const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
   cfg.inference.endpoint = "http://localhost:1234";
   press(aiz::Command::NavConfig);
-  aiz::Frame frame;
-  for (int width : {32, 72, 120}) {
-    aiz::renderFrame(frame, {width, 24}, state, cfg, false);
-    REQUIRE(rowText(frame, 23).find(L"P Copy AI prompt") != std::wstring::npos);
-    REQUIRE(rowText(frame, 23).find(L"Esc") != std::wstring::npos);
-  }
   press(aiz::Command::NextSection);
   press(aiz::Command::NextSection);
   aiz::renderFrame(frame, {88, 20}, state, cfg, false);
