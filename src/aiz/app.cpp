@@ -1,5 +1,7 @@
 #include <aiz/app.h>
 
+#include "agent.h"
+
 #include <aiz/i18n.h>
 #include <aiz/config/config.h>
 #include <aiz/hw/hardware_info.h>
@@ -8,6 +10,7 @@
 #include <aiz/metrics/windows_d3dkmt.h>
 #include <aiz/bench/report.h>
 #include <aiz/snapshot/snapshot.h>
+#include <aiz/tui/custom_view.h>
 #include <aiz/tui/ui.h>
 #include <aiz/version.h>
 
@@ -51,6 +54,8 @@ static void printHelp(std::ostream& os) {
         "Options:\n"
         "  --debug      Run with synthetic/fake timelines\n"
         "  --view FILE  Open a custom dashboard from a JSON file without changing the saved selection\n"
+        "  --check-view FILE  Validate a dashboard and exit without opening the UI\n"
+        "  --agent guide|prompt|paths|schema|defaults  Print local assistant resources and exit\n"
         "  --help, -h   Show this help and exit\n"
         "  --version    Print version and exit\n"
         "  --hardware   Print hardware info and exit (no TUI)\n"
@@ -100,7 +105,7 @@ static std::optional<std::string_view> flagValue(int argc, char** argv, std::str
   return std::nullopt;
 }
 
-static void initUiLanguage(int argc, char** argv) {
+static void initUiLanguage(int argc, char** argv, const Config& config) {
   if (const auto cli = flagValue(argc, argv, "--lang")) {
     i18n::setLanguageTag(*cli);
     return;
@@ -113,19 +118,7 @@ static void initUiLanguage(int argc, char** argv) {
     }
   }
 
-  // Fall back to process locale env vars; common values include zh_CN.UTF-8.
-  if (const char* lcAll = std::getenv("LC_ALL")) {
-    if (*lcAll != '\0') {
-      i18n::setLanguageTag(lcAll);
-      return;
-    }
-  }
-  if (const char* lang = std::getenv("LANG")) {
-    if (*lang != '\0') {
-      i18n::setLanguageTag(lang);
-      return;
-    }
-  }
+  i18n::setLanguageTag(config.language.empty() ? i18n::systemLanguageTag() : config.language);
 }
 
 int App::run(int argc, char** argv) {
@@ -137,6 +130,28 @@ int App::run(int argc, char** argv) {
   if (hasFlag(argc, argv, "--version")) {
     std::cout << kAppDisplayName << " " << AIZ_VERSION << "\n";
     std::cout << AIZ_WEBSITE << "\n";
+    return 0;
+  }
+
+  const auto resource = flagValue(argc, argv, "--agent");
+  if (resource || hasFlag(argc, argv, "--agent")) {
+    if (resource && printAgentResource(*resource, std::cout)) return 0;
+    std::cerr << "Expected --agent guide, prompt, paths, schema or defaults.\n";
+    return 1;
+  }
+
+  const auto check = flagValue(argc, argv, "--check-view");
+  if (check || hasFlag(argc, argv, "--check-view")) {
+    if (!check || check->empty() || check->starts_with("--")) {
+      std::cerr << "Expected --check-view FILE.\n";
+      return 1;
+    }
+    std::string error;
+    if (!loadCustomView(std::filesystem::path(*check), error)) {
+      std::cerr << "Invalid dashboard: " << error << '\n';
+      return 1;
+    }
+    std::cout << "Valid AI-Z dashboard.\n";
     return 0;
   }
 
@@ -251,8 +266,6 @@ int App::run(int argc, char** argv) {
     return 0;
   }
 
-  initUiLanguage(argc, argv);
-
   const auto view = flagValue(argc, argv, "--view");
   if ((hasFlag(argc, argv, "--view") || view) &&
       (!view || view->empty() || (hasFlag(argc, argv, "--view") && view->starts_with("--")))) {
@@ -264,6 +277,7 @@ int App::run(int argc, char** argv) {
   setTerminalTitle(kAppDisplayName);
 
   Config config = Config::load();
+  initUiLanguage(argc, argv, config);
   const bool debugMode = hasFlag(argc, argv, "--debug");
   
   if (debugMode) {

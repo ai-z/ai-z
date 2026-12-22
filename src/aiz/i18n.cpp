@@ -34,32 +34,86 @@ bool isZhCnTag(const std::string& tag) {
 
 constexpr std::wstring_view en(MsgId id) {
   switch (id) {
-    case MsgId::FooterNav:
-      return L"ESCMainF1HelpF2HardwareF3BenchmarkF4ConfigF5ProcessesF10Quit View: 1Timelines 2H. Bars 3Minimal 4Custom 5Cycle";
-    case MsgId::FooterNavCompact: return L"ESCMain F4Config 1Timelines 2H. Bars 3Minimal 4Custom 5Cycle";
-    case MsgId::FooterNavShort: return L"ESC 1 2 3 4Custom 5Cycle";
+    case MsgId::Overview: return L"System Overview";
+    case MsgId::OverviewShort: return L"Home";
+    case MsgId::HardwareShort: return L"HW";
+    case MsgId::BenchShort: return L"Bench";
+    case MsgId::ConfigureView: return L"Configure this view";
+    case MsgId::Edit: return L"Edit";
+    case MsgId::Quit: return L"Quit";
+    case MsgId::SettingsSampling: return L"Sampling";
+    case MsgId::SettingsHistory: return L"History (samples)";
+    case MsgId::SettingsAppearance: return L"Appearance";
+    case MsgId::SettingsColorTheme: return L"Color theme";
+    case MsgId::ThemeClassic: return L"Classic";
+    case MsgId::ThemeColorful: return L"Colorful";
+    case MsgId::SettingsLanguage: return L"Language";
+    case MsgId::SettingsAuto: return L"Automatic";
+    case MsgId::SettingsTemperature: return L"Temperature";
+    case MsgId::SettingsInference: return L"Inference";
+    case MsgId::SettingsMonitoring: return L"Monitoring";
+    case MsgId::SettingsDiscover: return L"Local discovery (Linux)";
+    case MsgId::SettingsLogs: return L"Read timing logs";
+    case MsgId::SettingsEndpoint: return L"Server URL";
+    case MsgId::SettingsLogPath: return L"Timing log path";
+    case MsgId::SettingsGen: return L"Generation counter";
+    case MsgId::SettingsPrompt: return L"Prompt counter";
+    case MsgId::SettingsPanels: return L"Visible panels";
+    case MsgId::SettingsMetrics: return L"Visible metrics";
+    case MsgId::SettingsSort: return L"Sort by";
+    case MsgId::SettingsRows: return L"Rows";
+    case MsgId::SettingsLayout: return L"Layout";
+    case MsgId::SettingsGpuColumns: return L"Max GPU columns";
+    case MsgId::SettingsCoreColumns: return L"Max core columns";
+    case MsgId::SettingsLlmColumns: return L"Max server columns";
+    case MsgId::SettingsVideo: return L"Video engines";
+    case MsgId::SettingsCompact: return L"Compact graphs";
+    case MsgId::SettingsCharts: return L"Charts";
+    case MsgId::SettingsEmpty: return L"No visible panels. Press V to configure this view.";
+    case MsgId::SettingsSave: return L"S Save view";
+    case MsgId::SettingsSaveApp: return L"S Save config";
+    case MsgId::SettingsCancel: return L"Esc Cancel";
+    case MsgId::SettingsKeysShort: return L"↑↓ Move  Space Change  D Reset";
+    case MsgId::SettingsKeys: return L"↑↓ Select   Space Change   Tab Section   D Reset";
+    case MsgId::SettingsSaveError: return L"Could not save config";
+    case MsgId::AssistantTitle: return L"USE AI-Z WITH YOUR CODING ASSISTANT";
+    case MsgId::AssistantTitleShort: return L"AI ASSISTANT";
+    case MsgId::AssistantIntro: return L"Build custom views, change settings and read live telemetry.";
+    case MsgId::AssistantIntroShort: return L"Customize AI-Z. Read live telemetry.";
+    case MsgId::AssistantPaste: return L"PASTE INTO Claude Code, Codex or Copilot";
+    case MsgId::AssistantExample: return L"Then ask “Create a view with a VRAM bar for each GPU.”";
+    case MsgId::CopyPrompt: return L"P Copy AI prompt";
+    case MsgId::CopyPromptShort: return L"P Copy";
+    case MsgId::PromptCopied: return L"Prompt copied";
+    case MsgId::PromptCopiedShort: return L"Copied";
+    case MsgId::PromptSent: return L"Sent to terminal. If paste fails, run ai-z --agent prompt";
+    case MsgId::PromptUnavailable: return L"Clipboard unavailable. Run ai-z --agent prompt";
+    case MsgId::SettingsReturn: return L"Esc Back";
+    case MsgId::SettingsScroll: return L"↑↓ PgUp/PgDn Scroll";
+    case MsgId::SettingsSources: return L"Connected sources";
 
     case MsgId::FooterViewTimelines: return L"Timelines";
     case MsgId::FooterViewBars: return L"H. Bars";
     case MsgId::FooterViewMinimal: return L"Minimal";
     case MsgId::FooterViewCustom: return L"Custom";
-    case MsgId::FooterCycleCustom: return L"Cycle";
+    case MsgId::CycleViews: return L"Cycle views";
+    case MsgId::CycleShort: return L"Cycle";
     case MsgId::CustomConfigTitle: return L"Custom View";
     case MsgId::CustomActiveColumn: return L"Active";
     case MsgId::CustomViewColumn: return L"View";
     case MsgId::CustomSourceColumn: return L"Source";
     case MsgId::CustomBundled: return L"Bundled";
     case MsgId::CustomUser: return L"User";
-    case MsgId::CustomPickerHint: return L"4: Browse Previews  I: Import View  Enter: Select  S: Save";
+    case MsgId::CustomPickerHint: return L"↑↓ Choose   4 Preview   I Import   Enter Save and open";
     case MsgId::CustomPreviewTitle: return L"Preview";
     case MsgId::CustomPreviewHint: return L"\u2190/\u2192/5 Browse  Enter Select  Esc Back  PgUp/PgDn Scroll";
     case MsgId::CustomImportTitle: return L"Import View: HTTPS URL or local JSON path";
     case MsgId::CustomImportHint: return L"Paste a direct JSON URL or file path  |  Enter: Import  Esc: Cancel";
     case MsgId::CustomImportPending: return L"Importing view...";
-    case MsgId::CustomImportDone: return L"View imported. Press 4 to preview or S to save the selection.";
-    case MsgId::CustomConfigHint: return L"F4 > Custom View: Choose a dashboard";
-    case MsgId::CustomScrollHint: return L"Up/Down, PgUp/PgDn: Scroll  |  F4 > Custom View";
-    case MsgId::CustomFallback: return L"Saved view unavailable; using a bundled view";
+    case MsgId::CustomImportDone: return L"Imported. Enter to save and open, 4 to preview.";
+    case MsgId::CustomConfigHint: return L"4 Choose view   I Import";
+    case MsgId::CustomScrollHint: return L"PgUp/PgDn Scroll";
+    case MsgId::CustomFallback: return L"Saved view unavailable, using a bundled view";
     case MsgId::CustomNoViews: return L"No valid custom views";
     case MsgId::CustomNoGpus: return L"No GPUs detected";
     case MsgId::CustomUnavailable: return L"N/A";
@@ -72,14 +126,10 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::ScreenProcessesTitle: return L"Processes";
 
     case MsgId::TimelinesTitle: return L"Timelines";
-    case MsgId::TimelinesNoneEnabled:
-      return L"No timelines enabled. Use Config (F4 / C) to enable.";
+    case MsgId::TimelinesNoneEnabled: return L"No metrics enabled. Press V to configure this view.";
     case MsgId::CpuMetersUnavailable: return L"Per-CPU usage unavailable";
 
     case MsgId::ConfigTitle: return L"Config";
-    case MsgId::ConfigSectionTimelines: return L"Timelines";
-    case MsgId::ConfigSectionBars: return L"H. Bars";
-    case MsgId::ConfigSectionMisc: return L"Misc";
 
     case MsgId::ConfigToggleCpuUsage: return L"CPU usage";
     case MsgId::ConfigToggleCpuHotCoreUsage: return L"CPU hot core usage";
@@ -102,15 +152,9 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::ConfigToggleOff: return L"OFF";
     case MsgId::ConfigTogglePeakValues: return L"Show peak values";
     case MsgId::ConfigReadonlyPeakWindow: return L"Peak window";
-    case MsgId::ConfigResetToDefaults: return L"Reset to Defaults";
-    case MsgId::ConfigResetTag: return L"RESET";
-    case MsgId::ConfigReadonlySamplesPerBucket: return L"Samples per bucket (bars)";
     case MsgId::ConfigReadonlySamplingRate: return L"Sampling rate";
-    case MsgId::ConfigReadonlyValueColor: return L"Value color";
     case MsgId::ConfigReadonlyMetricNameColor: return L"Metric name color";
     case MsgId::ConfigReadonlyGraphStyle: return L"Graph style";
-    case MsgId::ConfigFooterKeys:
-      return L"Space: toggle   Tab/Left/Right: column   S: save   R: reset   Esc: back";
 
     case MsgId::HwRefresh: return L"Refresh";
     case MsgId::HwRefreshing: return L"Refreshing...";
@@ -194,32 +238,86 @@ constexpr std::wstring_view en(MsgId id) {
 
 constexpr std::wstring_view zhCN(MsgId id) {
   switch (id) {
-    case MsgId::FooterNav:
-      return L"ESCMainF1帮助F2硬件F3基准F4配置F5进程F10退出 视图: 1时间线 2柱状 3简洁 4自定义 5轮换";
-    case MsgId::FooterNavCompact: return L"ESCMain F4配置 1时间线 2柱状 3简洁 4自定义 5轮换";
-    case MsgId::FooterNavShort: return L"ESC 1 2 3 4自定义 5轮换";
+    case MsgId::Overview: return L"系统概览";
+    case MsgId::OverviewShort: return L"概览";
+    case MsgId::HardwareShort: return L"硬件";
+    case MsgId::BenchShort: return L"基准";
+    case MsgId::ConfigureView: return L"配置当前视图";
+    case MsgId::Edit: return L"编辑";
+    case MsgId::Quit: return L"退出";
+    case MsgId::SettingsSampling: return L"采样";
+    case MsgId::SettingsHistory: return L"历史采样数";
+    case MsgId::SettingsAppearance: return L"外观";
+    case MsgId::SettingsColorTheme: return L"配色主题";
+    case MsgId::ThemeClassic: return L"经典";
+    case MsgId::ThemeColorful: return L"多彩";
+    case MsgId::SettingsLanguage: return L"语言";
+    case MsgId::SettingsAuto: return L"自动";
+    case MsgId::SettingsTemperature: return L"温度";
+    case MsgId::SettingsInference: return L"推理";
+    case MsgId::SettingsMonitoring: return L"监测";
+    case MsgId::SettingsDiscover: return L"本地发现 (Linux)";
+    case MsgId::SettingsLogs: return L"读取计时日志";
+    case MsgId::SettingsEndpoint: return L"服务器 URL";
+    case MsgId::SettingsLogPath: return L"日志路径";
+    case MsgId::SettingsGen: return L"生成计数器";
+    case MsgId::SettingsPrompt: return L"提示词计数器";
+    case MsgId::SettingsPanels: return L"显示面板";
+    case MsgId::SettingsMetrics: return L"显示指标";
+    case MsgId::SettingsSort: return L"排序";
+    case MsgId::SettingsRows: return L"行数";
+    case MsgId::SettingsLayout: return L"布局";
+    case MsgId::SettingsGpuColumns: return L"GPU 最大列数";
+    case MsgId::SettingsCoreColumns: return L"CPU 核心最大列数";
+    case MsgId::SettingsLlmColumns: return L"服务器最大列数";
+    case MsgId::SettingsVideo: return L"视频引擎";
+    case MsgId::SettingsCompact: return L"紧凑图表";
+    case MsgId::SettingsCharts: return L"图表";
+    case MsgId::SettingsEmpty: return L"无可见面板，按 V 配置当前视图。";
+    case MsgId::SettingsSave: return L"S 保存视图";
+    case MsgId::SettingsSaveApp: return L"S 保存配置";
+    case MsgId::SettingsCancel: return L"Esc 取消";
+    case MsgId::SettingsKeysShort: return L"↑↓ 选择  空格 更改  D 重置";
+    case MsgId::SettingsKeys: return L"↑↓ 选择   空格 更改   Tab 分组   D 重置";
+    case MsgId::SettingsSaveError: return L"无法保存配置";
+    case MsgId::AssistantTitle: return L"用 AI 编程助手定制 AI-Z";
+    case MsgId::AssistantTitleShort: return L"AI 编程助手";
+    case MsgId::AssistantIntro: return L"创建自定义视图、调整设置并查看实时监控数据。";
+    case MsgId::AssistantIntroShort: return L"定制 AI-Z，查看实时数据。";
+    case MsgId::AssistantPaste: return L"粘贴到 Claude Code、Codex 或 Copilot";
+    case MsgId::AssistantExample: return L"然后提问：“为每张 GPU 显示显存使用情况图表。”";
+    case MsgId::CopyPrompt: return L"P 复制 AI 提示词";
+    case MsgId::CopyPromptShort: return L"P 复制";
+    case MsgId::PromptCopied: return L"提示词已复制";
+    case MsgId::PromptCopiedShort: return L"已复制";
+    case MsgId::PromptSent: return L"已发送到终端。如无法粘贴，请运行 ai-z --agent prompt";
+    case MsgId::PromptUnavailable: return L"剪贴板不可用，请运行 ai-z --agent prompt";
+    case MsgId::SettingsReturn: return L"Esc 返回";
+    case MsgId::SettingsScroll: return L"↑↓ PgUp/PgDn 滚动";
+    case MsgId::SettingsSources: return L"已连接的数据源";
 
     case MsgId::FooterViewTimelines: return L"时间线";
     case MsgId::FooterViewBars: return L"柱状";
     case MsgId::FooterViewMinimal: return L"简洁";
     case MsgId::FooterViewCustom: return L"自定义";
-    case MsgId::FooterCycleCustom: return L"轮换";
+    case MsgId::CycleViews: return L"轮换视图";
+    case MsgId::CycleShort: return L"轮换";
     case MsgId::CustomConfigTitle: return L"自定义视图";
     case MsgId::CustomActiveColumn: return L"当前";
     case MsgId::CustomViewColumn: return L"视图";
     case MsgId::CustomSourceColumn: return L"来源";
     case MsgId::CustomBundled: return L"内置";
     case MsgId::CustomUser: return L"用户";
-    case MsgId::CustomPickerHint: return L"4: 浏览预览  I: 导入视图  回车: 选择  S: 保存";
+    case MsgId::CustomPickerHint: return L"↑↓ 选择   4 预览   I 导入   回车 保存并打开";
     case MsgId::CustomPreviewTitle: return L"预览";
     case MsgId::CustomPreviewHint: return L"\u2190/\u2192/5 浏览  回车 选择  Esc 返回  PgUp/PgDn 滚动";
     case MsgId::CustomImportTitle: return L"导入视图：HTTPS URL 或本地 JSON 路径";
     case MsgId::CustomImportHint: return L"粘贴 JSON 链接或文件路径  |  回车: 导入  Esc: 取消";
     case MsgId::CustomImportPending: return L"正在导入视图...";
-    case MsgId::CustomImportDone: return L"视图已导入。按 4 预览，或按 S 保存选择。";
-    case MsgId::CustomConfigHint: return L"F4 > 自定义视图: 选择面板";
-    case MsgId::CustomScrollHint: return L"上/下、PgUp/PgDn: 滚动  |  F4 > 自定义视图";
-    case MsgId::CustomFallback: return L"保存的视图不可用；正在使用内置视图";
+    case MsgId::CustomImportDone: return L"已导入。回车保存并打开，按 4 预览。";
+    case MsgId::CustomConfigHint: return L"4 选择视图   I 导入";
+    case MsgId::CustomScrollHint: return L"PgUp/PgDn 滚动";
+    case MsgId::CustomFallback: return L"保存的视图不可用，正在使用内置视图";
     case MsgId::CustomNoViews: return L"没有有效的自定义视图";
     case MsgId::CustomNoGpus: return L"未检测到 GPU";
     case MsgId::CustomUnavailable: return L"不可用";
@@ -232,14 +330,10 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::ScreenProcessesTitle: return L"进程";
 
     case MsgId::TimelinesTitle: return L"时间线";
-    case MsgId::TimelinesNoneEnabled:
-      return L"未启用任何时间线。请在配置（F4 / C）中启用。";
+    case MsgId::TimelinesNoneEnabled: return L"没有启用指标，按 V 配置当前视图。";
     case MsgId::CpuMetersUnavailable: return L"每个逻辑处理器的使用率不可用";
 
     case MsgId::ConfigTitle: return L"配置";
-    case MsgId::ConfigSectionTimelines: return L"时间线";
-    case MsgId::ConfigSectionBars: return L"柱状";
-    case MsgId::ConfigSectionMisc: return L"其他";
 
     case MsgId::ConfigToggleCpuUsage: return L"CPU 使用率";
     case MsgId::ConfigToggleCpuHotCoreUsage: return L"CPU 最热核心使用率";
@@ -262,15 +356,9 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::ConfigToggleOff: return L"关";
     case MsgId::ConfigTogglePeakValues: return L"显示峰值";
     case MsgId::ConfigReadonlyPeakWindow: return L"峰值窗口";
-    case MsgId::ConfigResetToDefaults: return L"恢复默认设置";
-    case MsgId::ConfigResetTag: return L"重置";
-    case MsgId::ConfigReadonlySamplesPerBucket: return L"每桶采样（柱）";
     case MsgId::ConfigReadonlySamplingRate: return L"采样间隔";
-    case MsgId::ConfigReadonlyValueColor: return L"数值颜色";
     case MsgId::ConfigReadonlyMetricNameColor: return L"指标名称颜色";
     case MsgId::ConfigReadonlyGraphStyle: return L"图表样式";
-    case MsgId::ConfigFooterKeys:
-      return L"Space：切换   Tab/Left/Right：列   S：保存   R：重置   Esc：返回";
 
     case MsgId::HwRefresh: return L"刷新";
     case MsgId::HwRefreshing: return L"刷新中...";
@@ -353,6 +441,12 @@ constexpr std::wstring_view zhCN(MsgId id) {
 }
 
 }  // namespace
+
+std::string systemLanguageTag() {
+  if (const char* lc = std::getenv("LC_ALL"); lc && *lc) return lc;
+  if (const char* lang = std::getenv("LANG"); lang && *lang) return lang;
+  return "en";
+}
 
 void setLanguageTag(std::string_view langTag) {
   const std::string tag = normalize(langTag);

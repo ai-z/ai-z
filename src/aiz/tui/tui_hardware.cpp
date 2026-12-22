@@ -316,15 +316,7 @@ struct Layout {
   void wrap(int x, std::wstring_view text, Style style) {
     const int available = std::max(1, end - x);
     while (!text.empty()) {
-      auto part = clipToWidth(text, available);
-      if (part.empty()) part = text.substr(0, 1);
-      if (part.size() < text.size() && text[part.size()] != L' ') {
-        const auto space = part.rfind(L' ');
-        if (space != part.npos && space > 0) part.resize(space);
-      }
-      text.remove_prefix(part.size());
-      while (text.starts_with(L' ')) text.remove_prefix(1);
-      put(x, std::move(part), style);
+      put(x, takeWrappedLine(text, available), style);
       if (!text.empty()) nextLine();
     }
   }

@@ -28,19 +28,24 @@
           ]
         },
         {
-          "type": "row", "stackBelow": 60,
+          "type": "column", "title": "PCIe details",
           "children": [
-            { "type": "value", "label": "PCIe link", "metric": "gpu.pcie.link" },
-            { "type": "value", "label": "Capacity each way", "metric": "gpu.pcie.capacity" }
-          ]
-        },
-        { "type": "value", "label": "PCIe status", "metric": "gpu.pcie.status" },
-        {
-          "type": "row", "stackBelow": 76,
-          "children": [
-            { "type": "value", "label": "PCIe RX", "metric": "gpu.pcie.rx" },
-            { "type": "value", "label": "PCIe TX", "metric": "gpu.pcie.tx" },
-            { "type": "value", "label": "PCIe total", "metric": "gpu.pcie.total" }
+            {
+              "type": "row", "stackBelow": 60,
+              "children": [
+                { "type": "value", "label": "PCIe link", "metric": "gpu.pcie.link" },
+                { "type": "value", "label": "Capacity each way", "metric": "gpu.pcie.capacity" }
+              ]
+            },
+            { "type": "value", "label": "PCIe status", "metric": "gpu.pcie.status" },
+            {
+              "type": "row", "stackBelow": 76,
+              "children": [
+                { "type": "value", "label": "PCIe RX", "metric": "gpu.pcie.rx" },
+                { "type": "value", "label": "PCIe TX", "metric": "gpu.pcie.tx" },
+                { "type": "value", "label": "PCIe total", "metric": "gpu.pcie.total" }
+              ]
+            }
           ]
         },
         {

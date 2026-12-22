@@ -1,0 +1,2 @@
+constexpr std::string_view kGuide = R"AIZGUIDE(@AI_Z_AGENT_GUIDE@)AIZGUIDE";
+constexpr std::string_view kSchema = R"AIZSCHEMA(@AI_Z_VIEW_SCHEMA@)AIZSCHEMA";

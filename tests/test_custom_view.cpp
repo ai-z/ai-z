@@ -1,12 +1,16 @@
 #include <aiz/bench/bench.h>
 #include <aiz/tui/tui_core.h>
+#include <nlohmann/json.hpp>
 
+#include "../src/aiz/agent.h"
 #include "test_framework.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -24,7 +28,62 @@ bool shows(const aiz::Frame& frame, std::wstring_view text) {
   return false;
 }
 
+// Picker confirmation and S both persist settings. Never touch the user's config.
+struct TemporaryConfig {
+  std::filesystem::path dir = std::filesystem::temp_directory_path() /
+      ("ai-z-view-options-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::string old = std::getenv("XDG_CONFIG_HOME") ? std::getenv("XDG_CONFIG_HOME") : "";
+  static void set(const std::string& path) {
+#if defined(_WIN32)
+    _putenv_s("XDG_CONFIG_HOME", path.c_str());
+#else
+    if (path.empty()) unsetenv("XDG_CONFIG_HOME");
+    else setenv("XDG_CONFIG_HOME", path.c_str(), 1);
+#endif
+  }
+  TemporaryConfig() { set(dir.string()); }
+  ~TemporaryConfig() {
+    set(old);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+  }
+};
+
 }  // namespace
+
+TEST_CASE("Assistant resources work without a checkout or saved config and keep personal settings private") {
+  TemporaryConfig temp;
+  const auto resource = [](std::string_view name) {
+    std::ostringstream out;
+    REQUIRE(aiz::printAgentResource(name, out));
+    return out.str();
+  };
+  const auto paths = nlohmann::json::parse(resource("paths"));
+  REQUIRE(std::filesystem::path(paths.at("config").get<std::string>()) == aiz::Config::path());
+  REQUIRE(std::filesystem::path(paths.at("views").get<std::string>()) == temp.dir / "ai-z" / "views");
+  const auto schema = nlohmann::json::parse(resource("schema"));
+  REQUIRE(schema.at("properties").at("version").at("const") == 1);
+  const auto guide = resource("guide");
+  const auto start = guide.find("```json\n");
+  REQUIRE(start != std::string::npos);
+  const auto end = guide.find("\n```", start);
+  REQUIRE(end != std::string::npos);
+  std::string error;
+  REQUIRE(aiz::parseCustomView(guide.substr(start + 8, end - start - 8), error).has_value());
+  REQUIRE(!std::filesystem::exists(temp.dir));
+
+  aiz::Config cfg;
+  cfg.inference.endpoint = "http://private.example";
+  cfg.colorTheme = aiz::ColorTheme::Colorful;
+  REQUIRE(cfg.save());
+  REQUIRE(resource("prompt") == aiz::agentPrompt() + "\n");
+  REQUIRE(aiz::agentPrompt().find("--agent guide") != std::string::npos);
+  REQUIRE(aiz::agentPrompt().find("private.example") == std::string::npos);
+  const auto defaults = resource("defaults");
+  REQUIRE(defaults.find("private.example") == std::string::npos);
+  REQUIRE(defaults.find("colorTheme=classic") != std::string::npos);
+  REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::Colorful);
+}
 
 TEST_CASE("Custom JSON rejects invalid widget bindings and structural errors") {
   std::string error;
@@ -76,7 +135,7 @@ TEST_CASE("Import validates local JSON and keeps a separate copy without overwri
   REQUIRE(!invalid.entry);
   REQUIRE(invalid.error.find("$.version") != std::string::npos);
   fs::remove(source);
-  REQUIRE(aiz::loadCustomViews(library).size() == 6);
+  REQUIRE(aiz::loadCustomViews(library).size() == 5);
   for (const auto& imported : {first.entry->id, second.entry->id}) {
     const auto copy = library / imported.substr(5);
     {
@@ -90,22 +149,26 @@ TEST_CASE("Import validates local JSON and keeps a separate copy without overwri
   fs::remove(temp);
 }
 
-TEST_CASE("Config lists bundled dashboards and the fourth view uses the selected preset") {
+TEST_CASE("The Custom picker saves a preset independently of the System Overview home screen") {
+  TemporaryConfig temp;
   aiz::Config cfg;
   aiz::TuiState state;
   state.customViews = aiz::loadCustomViews({});
-  REQUIRE(state.customViews.size() == 4);
+  REQUIRE(state.customViews.size() == 3);
   for (const auto& entry : state.customViews) REQUIRE(entry.definition.has_value());
 
   aiz::Frame frame;
   const aiz::Viewport size{80, 20};
-  aiz::applyCommand(state, cfg, aiz::Command::NavConfig, size);
-  aiz::applyCommand(state, cfg, aiz::Command::NextConfigColumn, size);
-  aiz::applyCommand(state, cfg, aiz::Command::NextConfigColumn, size);
+  aiz::renderFrame(frame, size, state, cfg, true);
+  REQUIRE(shows(frame, L"System Overview"));
+  REQUIRE(shows(frame, L"CPU history"));
+  REQUIRE(shows(frame, L"V Configure this view"));
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom, size);
+  aiz::applyCommand(state, cfg, aiz::Command::ChooseCustomView, size);
   aiz::renderFrame(frame, size, state, cfg, true);
   REQUIRE(shows(frame, L"[*]    Compute Grid"));
   REQUIRE(shows(frame, L"GPU Fleet"));
-  REQUIRE(shows(frame, L"System Overview"));
+  REQUIRE(!shows(frame, L"System Overview"));
   REQUIRE(shows(frame, L"Compact Meters"));
 
   aiz::applyCommand(state, cfg, aiz::Command::Down, size);
@@ -114,6 +177,7 @@ TEST_CASE("Config lists bundled dashboards and the fourth view uses the selected
   aiz::applyCommand(state, cfg, aiz::Command::ViewCustom, size);
   aiz::renderFrame(frame, size, state, cfg, true);
   REQUIRE(cfg.customView == "builtin:gpu-fleet");
+  REQUIRE(aiz::Config::load().customView == cfg.customView);
   REQUIRE(shows(frame, L"Custom | GPU Fleet"));
   REQUIRE(shows(frame, L"No GPUs detected"));
   REQUIRE(shows(frame, L"4Custom"));
@@ -125,6 +189,7 @@ TEST_CASE("Config lists bundled dashboards and the fourth view uses the selected
 }
 
 TEST_CASE("The custom preview browser flips through valid views without selecting them") {
+  TemporaryConfig temp;
   aiz::Config cfg;
   aiz::TuiState state;
   state.customViews = aiz::loadCustomViews({});
@@ -132,36 +197,36 @@ TEST_CASE("The custom preview browser flips through valid views without selectin
   const aiz::Viewport size{80, 20};
   aiz::Frame frame;
   const auto key = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd, size); };
-  key(aiz::Command::NavConfig);
-  key(aiz::Command::NextConfigColumn);
-  key(aiz::Command::NextConfigColumn);
+  key(aiz::Command::ViewCustom);
+  key(aiz::Command::ChooseCustomView);
   key(aiz::Command::Down);
   key(aiz::Command::ViewCustom);
   aiz::renderFrame(frame, size, state, cfg, true);
   REQUIRE(state.screen == aiz::Screen::CustomPreview);
-  REQUIRE(shows(frame, L"Preview 2/4 | GPU Fleet"));
+  REQUIRE(shows(frame, L"Preview 2/3 | GPU Fleet"));
+  REQUIRE(!shows(frame, L"Cycle"));
   REQUIRE(cfg.customView == "builtin:compute-grid");
 
   key(aiz::Command::CycleCustomViews);
   aiz::renderFrame(frame, size, state, cfg, true);
-  REQUIRE(shows(frame, L"Preview 3/4 | System Overview"));
+  REQUIRE(shows(frame, L"Preview 3/3 | Compact Meters"));
   key(aiz::Command::Back);
-  REQUIRE(state.screen == aiz::Screen::Config);
-  REQUIRE(state.customViews[state.customViewSel].title == "System Overview");
+  REQUIRE(state.screen == aiz::Screen::CustomPicker);
+  REQUIRE(state.customViews[state.customViewSel].title == "Compact Meters");
   REQUIRE(cfg.customView == "builtin:compute-grid");
 
   key(aiz::Command::ViewCustom);
   key(aiz::Command::Activate);
-  REQUIRE(state.screen == aiz::Screen::Config);
-  REQUIRE(cfg.customView == "builtin:system-overview");
+  REQUIRE(state.screen == aiz::Screen::Custom);
+  REQUIRE(cfg.customView == "builtin:compact-meters");
 }
 
-TEST_CASE("The cycle shortcut wraps through valid dashboards and leaves the chosen view unchanged") {
+TEST_CASE("Cycling remembers the last dashboard for key 4 without overwriting the saved choice") {
   aiz::Config cfg;
-  cfg.customView = "builtin:system-overview";
+  cfg.customView = "builtin:gpu-fleet";
   aiz::TuiState state;
   state.customViews = aiz::loadCustomViews({});
-  state.customViews.insert(state.customViews.begin() + 3, {"user:bad.json", "bad.json", {}, "Invalid JSON", false});
+  state.customViews.insert(state.customViews.begin() + 2, {"user:bad.json", "bad.json", {}, "Invalid JSON", false});
   const aiz::Viewport size{80, 20};
   aiz::Frame frame;
   const auto press = [&](aiz::Command cmd, std::wstring_view title) {
@@ -169,14 +234,18 @@ TEST_CASE("The cycle shortcut wraps through valid dashboards and leaves the chos
     aiz::renderFrame(frame, size, state, cfg, true);
     REQUIRE(shows(frame, title));
   };
-  press(aiz::Command::CycleCustomViews, L"Custom | System Overview");
-  REQUIRE(shows(frame, L"5Cycle"));
+  press(aiz::Command::CycleCustomViews, L"Custom | GPU Fleet");
+  REQUIRE(rowText(frame, 0).ends_with(L"5 Cycle views   V Configure this view "));
+  REQUIRE(rowText(frame, frame.height - 2).find(L"Cycle") == std::wstring::npos);
+  REQUIRE(rowText(frame, frame.height - 1).find(L"Cycle") == std::wstring::npos);
   state.customScroll = 10;
   press(aiz::Command::CycleCustomViews, L"Custom | Compact Meters");
   REQUIRE(state.customScroll == 0);
   press(aiz::Command::CycleCustomViews, L"Custom | Compute Grid");
-  press(aiz::Command::ViewCustom, L"Custom | System Overview");
-  REQUIRE(cfg.customView == "builtin:system-overview");
+  press(aiz::Command::ViewOverview, L"CPU history");
+  REQUIRE(!shows(frame, L"Cycle"));
+  press(aiz::Command::ViewCustom, L"Custom | Compute Grid");
+  REQUIRE(cfg.customView == "builtin:gpu-fleet");
 }
 
 TEST_CASE("A custom dashboard reflows and distinguishes zero from absent history samples") {
@@ -200,12 +269,21 @@ TEST_CASE("A custom dashboard reflows and distinguishes zero from absent history
 
   const aiz::Viewport narrow{44, 13};
   aiz::renderFrame(frame, narrow, state, cfg, true);
+  REQUIRE(rowText(frame, 0).ends_with(L"5 Cycle   V Edit "));
+  REQUIRE(rowText(frame, frame.height - 2).find(L"Cycle") == std::wstring::npos);
+  REQUIRE(shows(frame, L"PgUp/PgDn Scroll"));
   REQUIRE(rowText(frame, 7).find(L"Hottest core: 96.0%") != std::wstring::npos);
   REQUIRE(!shows(frame, L"Power and thermals"));
   for (int i = 0; i < 5; ++i) aiz::applyCommand(state, cfg, aiz::Command::CustomPageDown, narrow);
   aiz::renderFrame(frame, narrow, state, cfg, true);
   REQUIRE(shows(frame, L"Power and thermals"));
   REQUIRE(shows(frame, L"GPU temperature: N/A"));
+
+  aiz::renderFrame(frame, {32, 13}, state, cfg, true);
+  REQUIRE(rowText(frame, 0).starts_with(L"Compute Grid"));
+  REQUIRE(rowText(frame, 0).ends_with(L"5 Cycle   V Edit "));
+  REQUIRE(rowText(frame, frame.height - 2).starts_with(L"4 Choose view   I Import   ↑↓"));
+  REQUIRE(rowText(frame, frame.height - 1).starts_with(L"ESC 1 2 3 4 F4"));
 }
 
 TEST_CASE("Custom GPU metrics show per-adapter readings and PCIe history") {
@@ -479,10 +557,8 @@ TEST_CASE("Combined-only video replaces the split panels in bars, timelines and 
 
 TEST_CASE("Inference auto-hides, preserves per-server rates and renders the same summary on Timelines") {
   aiz::Config cfg;
-  cfg.customView = "builtin:system-overview";
   aiz::TuiState state;
   state.customViews = aiz::loadCustomViews({});
-  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
   aiz::Frame frame;
   const auto draw = [&] { aiz::renderFrame(frame, {100, 40}, state, cfg, false); };
   draw();
@@ -534,26 +610,316 @@ TEST_CASE("Inference auto-hides, preserves per-server rates and renders the same
   for (int w : {1, 9, 20, 50}) aiz::renderFrame(frame, {w, 5}, state, cfg, false);
 }
 
+TEST_CASE("Config explains the AI prompt after the settings and keeps the footer for save and cancel") {
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  const auto row = [&](std::wstring_view text) {
+    for (int y = 0; y < frame.height; ++y)
+      if (rowText(frame, y).find(text) != std::wstring::npos) return y;
+    return -1;
+  };
+  press(aiz::Command::NavConfig);
+  aiz::renderFrame(frame, {80, 24}, state, cfg, true);
+  REQUIRE(row(L"Prompt counter") > 0);
+  REQUIRE(row(L"╭") > row(L"Prompt counter"));
+  REQUIRE(row(L"live telemetry") > row(L"╭"));
+  REQUIRE(row(L"P Copy AI prompt") > row(L"live telemetry"));
+  REQUIRE(row(L"PASTE INTO Claude Code, Codex or Copilot") == row(L"P Copy AI prompt"));
+  REQUIRE(row(L"VRAM bar") > row(L"P Copy AI prompt"));
+  REQUIRE(row(L"╰") > row(L"VRAM bar"));
+  REQUIRE(row(L"S Save config") == frame.height - 1);
+  REQUIRE(row(L"Esc Cancel") == frame.height - 1);
+
+  state.latest.inference.push_back({.engine = "Test engine"});
+  aiz::renderFrame(frame, {120, 36}, state, cfg, true);
+  REQUIRE(row(L"Test engine") > row(L"Prompt counter"));
+  REQUIRE(row(L"╭") > row(L"Test engine"));
+  REQUIRE(row(L"╰") < frame.height - 3);
+  state.promptNotice = aiz::i18n::MsgId::PromptCopied;
+  aiz::renderFrame(frame, {120, 36}, state, cfg, true);
+  REQUIRE(row(L"Prompt copied") > row(L"╭"));
+  REQUIRE(row(L"Prompt copied") == row(L"PASTE INTO"));
+
+  for (int i = 0; i < 16; ++i) {
+    press(aiz::Command::Down);
+    aiz::renderFrame(frame, {32, 16}, state, cfg, true);
+    REQUIRE(row(L"> ") > 0);
+    REQUIRE(row(L"> ") < row(L"╭"));
+    REQUIRE(shows(frame, L"P Copy AI prompt"));
+    REQUIRE(shows(frame, L"PASTE INTO"));
+    REQUIRE(shows(frame, L"Copilot"));
+    REQUIRE(row(L"╰") < frame.height - 2);
+  }
+  REQUIRE(shows(frame, L"Prompt counter"));
+  press(aiz::Command::Back);
+  press(aiz::Command::ConfigureView);
+  aiz::renderFrame(frame, {120, 36}, state, cfg, true);
+  REQUIRE(!shows(frame, L"Copy AI prompt"));
+}
+
 TEST_CASE("Config has independent inference controls and an optional endpoint editor") {
   aiz::Config cfg;
   aiz::TuiState state;
-  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
-  press(aiz::Command::NavConfig);
-  for (int i = 0; i < 3; ++i) press(aiz::Command::NextConfigColumn);
   aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  cfg.inference.endpoint = "http://localhost:1234";
+  press(aiz::Command::NavConfig);
+  press(aiz::Command::NextSection);
+  press(aiz::Command::NextSection);
   aiz::renderFrame(frame, {88, 20}, state, cfg, false);
   REQUIRE(shows(frame, L"Inference"));
   REQUIRE(shows(frame, L"Local discovery"));
   press(aiz::Command::Down);
   press(aiz::Command::Toggle);
-  REQUIRE(!cfg.inference.discover);
+  REQUIRE(!state.draft.inference.discover);
+  REQUIRE(cfg.inference.discover);
   REQUIRE(cfg.inference.enabled);
   press(aiz::Command::Down);
   press(aiz::Command::Toggle);
-  REQUIRE(!cfg.inference.logs);
+  REQUIRE(!state.draft.inference.logs);
   press(aiz::Command::Down);
-  cfg.inference.endpoint = "http://localhost:1234";
   press(aiz::Command::Activate);
   REQUIRE(state.inferenceEditing);
   REQUIRE(state.inferenceInput == cfg.inference.endpoint);
+  aiz::renderFrame(frame, {88, 20}, state, cfg, false);
+  REQUIRE(!shows(frame, L"Copy AI prompt"));
+}
+
+TEST_CASE("Overview previews apply only to the draft and save an independent process layout") {
+  TemporaryConfig temp;
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  const auto draw = [&] { aiz::renderFrame(frame, {128, 32}, state, cfg, true); };
+  REQUIRE(state.screen == aiz::Screen::Overview);
+  state.customCpuProcesses = {{.pid = 1, .name = "cpu-first"}};
+  state.customRamProcesses = {{.pid = 2, .name = "ram-first"}};
+  draw();
+  REQUIRE(shows(frame, L"cpu-first"));
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::Down);
+  press(aiz::Command::Toggle);
+  draw();
+  REQUIRE(shows(frame, L"CPU history"));
+  REQUIRE(!shows(frame, L"CPU history:"));
+  REQUIRE(cfg.viewOptions.empty());
+  press(aiz::Command::Back);
+  draw();
+  REQUIRE(shows(frame, L"CPU history:"));
+  REQUIRE(!std::filesystem::exists(aiz::Config::path()));
+
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::NextSection);
+  press(aiz::Command::Right);
+  draw();
+  REQUIRE(shows(frame, L"ram-first"));
+  REQUIRE(!shows(frame, L"cpu-first"));
+  press(aiz::Command::Down);
+  press(aiz::Command::Left);
+  press(aiz::Command::Save);
+  REQUIRE(state.screen == aiz::Screen::Overview);
+  cfg = aiz::Config::load();
+  REQUIRE(cfg.viewOptions.count(aiz::kSystemOverview) == 1);
+  draw();
+  REQUIRE(shows(frame, L"ram-first"));
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::Defaults);
+  press(aiz::Command::Save);
+  REQUIRE(aiz::Config::load().viewOptions.empty());
+  draw();
+  REQUIRE(shows(frame, L"cpu-first"));
+}
+
+TEST_CASE("App settings, Timelines and H. Bars save or cancel independently") {
+  TemporaryConfig temp;
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  press(aiz::Command::ViewTimelines);
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::Toggle);
+  REQUIRE(cfg.showCpu);
+  REQUIRE(!state.draft.showCpu);
+  press(aiz::Command::Save);
+  REQUIRE(!cfg.showCpu);
+  REQUIRE(cfg.showCpuBars);
+  press(aiz::Command::ViewBars);
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::Toggle);
+  press(aiz::Command::Back);
+  REQUIRE(cfg.showCpuBars);
+  press(aiz::Command::NavConfig);
+  aiz::renderFrame(frame, {80, 24}, state, cfg, false);
+  REQUIRE(shows(frame, L"Sampling"));
+  REQUIRE(shows(frame, L"Appearance"));
+  REQUIRE(shows(frame, L"Server URL"));
+  REQUIRE(!shows(frame, L"CPU usage"));
+  REQUIRE(!shows(frame, L"Custom View"));
+  press(aiz::Command::Right);
+  press(aiz::Command::NextSection);
+  press(aiz::Command::Down);
+  press(aiz::Command::Down);
+  press(aiz::Command::Toggle);
+  press(aiz::Command::Save);
+  REQUIRE(state.screen == aiz::Screen::Timelines);
+  REQUIRE(state.timelineView == aiz::TimelineView::Bars);
+  REQUIRE(aiz::Config::load().refreshMs == 1000);
+  REQUIRE(aiz::Config::load().fahrenheit);
+  REQUIRE(!aiz::Config::load().showCpu);
+  state.latest.cpuTempsC = {25.0};
+  aiz::renderFrame(frame, {100, 20}, state, cfg, false);
+  REQUIRE(shows(frame, L"77F"));
+  press(aiz::Command::NavConfig);
+  press(aiz::Command::Defaults);
+  press(aiz::Command::Save);
+  REQUIRE(!cfg.showCpu);
+  REQUIRE(!cfg.fahrenheit);
+}
+
+TEST_CASE("Colorful is an app preference with preview, cancel, save and reset") {
+  TemporaryConfig temp;
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  const auto draw = [&] { aiz::renderFrame(frame, {100, 30}, state, cfg, true); };
+  const auto edit = [&] {
+    press(aiz::Command::NavConfig);
+    press(aiz::Command::NextSection);
+    press(aiz::Command::Toggle);
+  };
+  edit();
+  draw();
+  REQUIRE(shows(frame, L"> Color theme"));
+  REQUIRE(shows(frame, L"Colorful"));
+  REQUIRE(cfg.colorTheme == aiz::ColorTheme::Classic);
+  press(aiz::Command::Back);
+  REQUIRE(cfg.colorTheme == aiz::ColorTheme::Classic);
+  REQUIRE(!std::filesystem::exists(aiz::Config::path()));
+
+  edit();
+  press(aiz::Command::Save);
+  cfg = aiz::Config::load();
+  REQUIRE(cfg.colorTheme == aiz::ColorTheme::Colorful);
+  state.customViews = aiz::loadCustomViews({});
+  state.latest.cpu = aiz::Sample{50, "%", ""};
+  state.latest.cpuMax = aiz::Sample{75, "%", ""};
+  press(aiz::Command::ViewCustom);
+  draw();
+  const auto cpu = rowText(frame, 1).find(L"50.0%");
+  const auto hot = rowText(frame, 1).find(L"75.0%");
+  REQUIRE(cpu != std::wstring::npos);
+  REQUIRE(hot != std::wstring::npos);
+  REQUIRE(frame.at(static_cast<int>(cpu), 1).style == static_cast<std::uint16_t>(aiz::Style::Cpu));
+  REQUIRE(frame.at(static_cast<int>(hot), 1).style == static_cast<std::uint16_t>(aiz::Style::Thermal));
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::Defaults);
+  press(aiz::Command::Save);
+  REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::Colorful);
+  press(aiz::Command::NavConfig);
+  press(aiz::Command::Defaults);
+  press(aiz::Command::Save);
+  REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::Classic);
+  draw();
+  REQUIRE(frame.at(static_cast<int>(cpu), 1).style == static_cast<std::uint16_t>(aiz::Style::Section));
+}
+
+TEST_CASE("Cycle edits the displayed dashboard by ID even when titles are identical") {
+  TemporaryConfig temp;
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  std::string error;
+  const auto view = aiz::parseCustomView(R"({"version":1,"title":"Same","layout":{
+    "type":"row","children":[{"type":"text","text":"First"},{"type":"text","text":"Second"}]}})", error);
+  REQUIRE(view);
+  state.customViews = {{"user:a.json", "Same", view}, {"user:b = c.json", "Same", view}};
+  cfg.customView = "user:a.json";
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  press(aiz::Command::ViewCustom);
+  press(aiz::Command::CycleCustomViews);
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::Toggle);
+  press(aiz::Command::Save);
+  cfg = aiz::Config::load();
+  REQUIRE(cfg.viewOptions.count("user:b = c.json") == 1);
+  REQUIRE(cfg.customView == "user:a.json");
+  aiz::renderFrame(frame, {80, 12}, state, cfg, false);
+  REQUIRE(!shows(frame, L"First"));
+  REQUIRE(rowText(frame, 1).starts_with(L"Second"));
+  press(aiz::Command::CycleCustomViews);
+  aiz::renderFrame(frame, {80, 12}, state, cfg, false);
+  REQUIRE(shows(frame, L"First"));
+  REQUIRE(shows(frame, L"Second"));
+}
+
+TEST_CASE("Settings keep the cursor visible on short terminals and allow a failed save to be cancelled") {
+  TemporaryConfig temp;
+  std::filesystem::create_directories(temp.dir);
+  std::ofstream(temp.dir / "ai-z") << "not a directory";
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  press(aiz::Command::ViewTimelines);
+  press(aiz::Command::ConfigureView);
+  for (int i = 0; i < 30; ++i) {
+    press(aiz::Command::Down);
+    for (const auto size : {aiz::Viewport{1, 1}, {18, 5}, {32, 8}, {96, 10}, {160, 24}}) {
+      aiz::renderFrame(frame, size, state, cfg, false);
+      if (size.height >= 5) REQUIRE(shows(frame, L"> "));
+    }
+  }
+  press(aiz::Command::Toggle);
+  press(aiz::Command::Save);
+  REQUIRE(state.screen == aiz::Screen::ViewSettings);
+  aiz::renderFrame(frame, {140, 20}, state, cfg, false);
+  REQUIRE(shows(frame, L"Could not save config"));
+  press(aiz::Command::Back);
+  REQUIRE(cfg.peakWindowSec == 30);
+}
+
+TEST_CASE("Minimal and custom dashboard settings stay separate across restarts") {
+  TemporaryConfig temp;
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  state.latest.gpus.resize(1);
+  state.latest.gpus[0].tempC = 30;
+  press(aiz::Command::ViewMinimal);
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::Toggle);
+  press(aiz::Command::Save);
+  cfg = aiz::Config::load();
+  REQUIRE(!cfg.showGpuMinimal);
+  REQUIRE(cfg.showGpu);
+  REQUIRE(cfg.showGpuBars);
+  aiz::renderFrame(frame, {120, 12}, state, cfg, false);
+  REQUIRE(!shows(frame, L"GPU0:"));
+  REQUIRE(shows(frame, L"Disk 0"));
+  REQUIRE(shows(frame, L"V Configure this view"));
+
+  state.customViews = aiz::loadCustomViews({});
+  cfg.customView = "builtin:gpu-fleet";
+  cfg.fahrenheit = true;
+  state.customGpuCount = 1;
+  press(aiz::Command::ViewCustom);
+  aiz::renderFrame(frame, {140, 40}, state, cfg, false);
+  REQUIRE(shows(frame, L"Temperature: 86.0 °F"));
+  REQUIRE(shows(frame, L"PCIe details"));
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::NextSection);
+  press(aiz::Command::Up);
+  press(aiz::Command::Toggle);
+  press(aiz::Command::Save);
+  cfg = aiz::Config::load();
+  aiz::renderFrame(frame, {140, 40}, state, cfg, false);
+  REQUIRE(!shows(frame, L"Board sensors"));
+  REQUIRE(!shows(frame, L"Hotspot"));
+  REQUIRE(shows(frame, L"PCIe details"));
 }

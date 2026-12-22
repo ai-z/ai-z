@@ -24,77 +24,6 @@ static int wcwidth_compat(wchar_t ch) {
 
 namespace aiz {
 
-struct ConfigToggleItem {
-  i18n::MsgId label;
-  bool Config::*field;
-};
-
-static constexpr std::array<ConfigToggleItem, 16> kConfigToggleItems = {{
-  {i18n::MsgId::ConfigToggleCpuUsage, &Config::showCpu},
-  {i18n::MsgId::ConfigToggleCpuHotCoreUsage, &Config::showCpuHot},
-  {i18n::MsgId::ConfigToggleRamUsage, &Config::showRam},
-  {i18n::MsgId::ConfigToggleGpuUsage, &Config::showGpu},
-  {i18n::MsgId::ConfigToggleGpuMemCtrl, &Config::showGpuMem},
-  {i18n::MsgId::ConfigToggleVramUsage, &Config::showVram},
-  {i18n::MsgId::ConfigToggleGpuClock, &Config::showGpuClock},
-  {i18n::MsgId::ConfigToggleGpuMemClock, &Config::showGpuMemClock},
-  {i18n::MsgId::ConfigToggleGpuEnc, &Config::showGpuEnc},
-  {i18n::MsgId::ConfigToggleGpuDec, &Config::showGpuDec},
-  {i18n::MsgId::ConfigTogglePcieRx, &Config::showPcieRx},
-  {i18n::MsgId::ConfigTogglePcieTx, &Config::showPcieTx},
-  {i18n::MsgId::ConfigToggleDiskRead, &Config::showDiskRead},
-  {i18n::MsgId::ConfigToggleDiskWrite, &Config::showDiskWrite},
-  {i18n::MsgId::ConfigToggleNetRx, &Config::showNetRx},
-  {i18n::MsgId::ConfigToggleNetTx, &Config::showNetTx},
-}};
-static constexpr std::array<ConfigToggleItem, 16> kConfigToggleItemsBars = {{
-  {i18n::MsgId::ConfigToggleCpuUsage, &Config::showCpuBars},
-  {i18n::MsgId::ConfigToggleCpuHotCoreUsage, &Config::showCpuHotBars},
-  {i18n::MsgId::ConfigToggleRamUsage, &Config::showRamBars},
-  {i18n::MsgId::ConfigToggleGpuUsage, &Config::showGpuBars},
-  {i18n::MsgId::ConfigToggleGpuMemCtrl, &Config::showGpuMemBars},
-  {i18n::MsgId::ConfigToggleVramUsage, &Config::showVramBars},
-  {i18n::MsgId::ConfigToggleGpuClock, &Config::showGpuClockBars},
-  {i18n::MsgId::ConfigToggleGpuMemClock, &Config::showGpuMemClockBars},
-  {i18n::MsgId::ConfigToggleGpuEnc, &Config::showGpuEncBars},
-  {i18n::MsgId::ConfigToggleGpuDec, &Config::showGpuDecBars},
-  {i18n::MsgId::ConfigTogglePcieRx, &Config::showPcieRxBars},
-  {i18n::MsgId::ConfigTogglePcieTx, &Config::showPcieTxBars},
-  {i18n::MsgId::ConfigToggleDiskRead, &Config::showDiskReadBars},
-  {i18n::MsgId::ConfigToggleDiskWrite, &Config::showDiskWriteBars},
-  {i18n::MsgId::ConfigToggleNetRx, &Config::showNetRxBars},
-  {i18n::MsgId::ConfigToggleNetTx, &Config::showNetTxBars},
- }};
-
-static constexpr int configToggleCount() {
-  return static_cast<int>(kConfigToggleItems.size());
-}
-
-static constexpr int configItemCount() {
-  // read-only misc rows: samples/bucket, rate, peak toggle, peak window, value color, metric color, graph style
-  return configToggleCount() + 7;
-}
-
-static constexpr int configPeakToggleRowIndex() {
-  // Read-only misc rows follow toggles in order:
-  // Samples per bucket, Sampling rate, Peak toggle, Peak window, Value color, Metric name color, Graph style.
-  return configToggleCount() + 2;
-}
-
-static constexpr int configPeakWindowRowIndex() {
-  return configToggleCount() + 3;
-}
-
-static constexpr int configMetricNameColorRowIndex() {
-  // Read-only misc rows follow toggles in order:
-  // Samples per bucket, Sampling rate, Peak toggle, Peak window, Value color, Metric name color, Graph style.
-  return configToggleCount() + 5;
-}
-
-static constexpr int configGraphStyleRowIndex() {
-  return configToggleCount() + 6;
-}
-
 static constexpr int kTimelineHeaderRows = 1;
 static constexpr int kTimelineFooterRows = 1;
 static constexpr int kCpuMeterGap = 2;
@@ -259,12 +188,33 @@ std::wstring clipToWidth(std::wstring_view s, std::size_t maxW) {
   return out;
 }
 
+std::wstring takeWrappedLine(std::wstring_view& text, int available) {
+  auto part = clipToWidth(text, available);
+  if (part.empty()) part = text.substr(0, 1);
+  if (part.size() < text.size() && text[part.size()] != L' ') {
+    const auto space = part.rfind(L' ');
+    if (space != part.npos && space > 0) part.resize(space);
+  }
+  text.remove_prefix(part.size());
+  while (text.starts_with(L' ')) text.remove_prefix(1);
+  return part;
+}
+
 
 static void selectHighlightedCustomView(TuiState& state, Config& cfg) {
   if (const auto* entry = highlightedCustomView(state)) {
+    auto next = cfg;
+    next.customView = entry->id;
+    if (!next.save()) {
+      state.customImportError = "Could not save the selection.";
+      state.screen = Screen::CustomPicker;
+      return;
+    }
     cfg.customView = entry->id;
+    state.cycledCustomView.clear();
     state.overrideView.reset();
-    state.statusLine.reset();
+    state.customScroll = 0;
+    state.screen = Screen::Custom;
   }
 }
 
@@ -278,47 +228,51 @@ static std::optional<std::size_t> adjacentCustomView(const TuiState& state, std:
 }
 
 void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp) {
+  if (state.editingSettings()) {
+    handleSettingsCommand(state, cfg, cmd);
+    return;
+  }
+
   switch (cmd) {
-    case Command::Quit:
-      // handled by backend
-      return;
-    case Command::NavHelp:
-      state.screen = Screen::Help;
-      return;
-    case Command::NavHardware:
-      state.screen = Screen::Hardware;
-      return;
-    case Command::NavBenchmarks:
-      state.screen = Screen::Benchmarks;
-      return;
+    case Command::Quit: return;
+    case Command::NavHelp: state.screen = Screen::Help; return;
+    case Command::NavHardware: state.screen = Screen::Hardware; return;
+    case Command::NavBenchmarks: state.screen = Screen::Benchmarks; return;
+    case Command::NavProcesses: state.screen = Screen::Processes; return;
+    case Command::ConfigureView:
     case Command::NavConfig:
-      if (state.screen != Screen::CustomPreview) {
-        state.customViewSel = static_cast<int>(selectedCustomView(state, cfg).value_or(0));
-      }
-      state.screen = Screen::Config;
-      return;
-    case Command::NavMinimal:
-      state.screen = Screen::Minimal;
-      return;
-    case Command::NavProcesses:
-      state.screen = Screen::Processes;
+      if (cmd == Command::ConfigureView && state.screen != Screen::Timelines &&
+          state.screen != Screen::Overview && state.screen != Screen::Minimal && state.screen != Screen::Custom) return;
+      state.draft = cfg;
+      state.settingsFrom = state.screen;
+      state.configSel = 0;
+      state.settingsSaveFailed = false;
+      state.promptNotice.reset();
+      state.screen = cmd == Command::NavConfig ? Screen::Config : Screen::ViewSettings;
       return;
     case Command::Back:
       if (state.screen == Screen::Benchmarks && handleBenchCommand(state.benchmarks, cmd)) return;
-      state.screen = state.screen == Screen::CustomPreview ? Screen::Config : Screen::Timelines;
+      if (state.screen == Screen::CustomPreview) state.screen = Screen::CustomPicker;
+      else if (state.screen == Screen::CustomPicker) state.screen = Screen::Custom;
+      else state.screen = Screen::Overview;
+      state.customScroll = 0;
+      return;
+    case Command::ChooseCustomView:
+      state.customViewSel = static_cast<int>(selectedCustomView(state, cfg).value_or(0));
+      state.customImportDone = false;
+      state.customImportError.clear();
+      state.screen = Screen::CustomPicker;
       return;
     case Command::ViewCustom:
-      if (state.screen == Screen::Config && state.configCol == 2) {
+      if (state.screen == Screen::CustomPicker) {
         if (!highlightedCustomView(state)) return;
         state.screen = Screen::CustomPreview;
       } else {
         state.screen = Screen::Custom;
-        state.cycledCustomView.reset();
       }
       state.customScroll = 0;
       return;
-    default:
-      break;
+    default: break;
   }
 
   // Screen-local actions.
@@ -332,96 +286,18 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     return;
   }
 
-  if (state.screen == Screen::Config) {
-    if (cmd == Command::Left || cmd == Command::Right || cmd == Command::NextConfigColumn) {
-      if (cmd == Command::NextConfigColumn) state.configCol = (state.configCol + 1) % 4;
-      else state.configCol = std::clamp(state.configCol + (cmd == Command::Left ? -1 : 1), 0, 3);
-      return;
+  if (state.screen == Screen::CustomPicker) {
+    const int count = static_cast<int>(state.customViews.size());
+    if (!count) return;
+    const int page = std::max(1, vp.height - 6);
+    if (cmd == Command::Up || cmd == Command::Down ||
+        cmd == Command::CustomPageUp || cmd == Command::CustomPageDown) {
+      const int delta = cmd == Command::Up ? -1 : cmd == Command::Down ? 1 :
+                        cmd == Command::CustomPageUp ? -page : page;
+      state.customViewSel = std::clamp(state.customViewSel + delta, 0, count - 1);
     }
-    if (cmd == Command::Defaults) {
-      cfg = Config{};
-      state.customViewSel = 0;
-      state.overrideView.reset();
-      state.statusLine.reset();
-      return;
-    }
-    if (cmd == Command::Save) {
-      cfg.save();
-      state.statusLine = "Config saved to " + Config::path();
-      return;
-    }
-    if (state.configCol == 3) {
-      if (cmd == Command::Up) state.inferenceSel = std::max(0, state.inferenceSel - 1);
-      if (cmd == Command::Down) state.inferenceSel = std::min(6, state.inferenceSel + 1);
-      if (cmd == Command::Activate || cmd == Command::Toggle) {
-        state.statusLine.reset();
-        auto& settings = cfg.inference;
-        if (state.inferenceSel == 0) settings.enabled = !settings.enabled;
-        else if (state.inferenceSel == 1) settings.discover = !settings.discover;
-        else if (state.inferenceSel == 2) settings.logs = !settings.logs;
-        else {
-          state.inferenceInput = inferenceSetting(settings, state.inferenceSel);
-          state.inferenceCursor = static_cast<int>(state.inferenceInput.size());
-          state.inferenceError.clear();
-          state.inferenceEditing = true;
-        }
-      }
-      return;
-    }
-    if (state.configCol == 2) {
-      const int count = static_cast<int>(state.customViews.size());
-      if (count == 0) return;
-      if (cmd == Command::Up || cmd == Command::Down) {
-        state.customViewSel = std::clamp(state.customViewSel + (cmd == Command::Up ? -1 : 1), 0, count - 1);
-      }
-      if (cmd == Command::Activate || cmd == Command::Toggle) {
-        selectHighlightedCustomView(state, cfg);
-      }
-      return;
-    }
-    if (cmd == Command::Up) state.configSel = std::max(0, state.configSel - 1);
-    if (cmd == Command::Down) state.configSel = std::min(configItemCount() - 1, state.configSel + 1);
-
-    if (cmd == Command::Toggle) {
-      if (state.configSel >= 0 && state.configSel < configToggleCount()) {
-        const auto& items = (state.configCol == 0) ? kConfigToggleItems : kConfigToggleItemsBars;
-        const auto& it = items[static_cast<std::size_t>(state.configSel)];
-        cfg.*(it.field) = !(cfg.*(it.field));
-      } else if (state.configSel == configPeakToggleRowIndex()) {
-        cfg.showPeakValues = !cfg.showPeakValues;
-      } else if (state.configSel == configPeakWindowRowIndex()) {
-        // Cycle through peak window values: 10s -> 30s -> 60s -> 120s -> 10s
-        if (cfg.peakWindowSec <= 10) cfg.peakWindowSec = 30;
-        else if (cfg.peakWindowSec <= 30) cfg.peakWindowSec = 60;
-        else if (cfg.peakWindowSec <= 60) cfg.peakWindowSec = 120;
-        else cfg.peakWindowSec = 10;
-      } else if (state.configSel == configMetricNameColorRowIndex()) {
-        cfg.metricNameColor = (cfg.metricNameColor == MetricNameColor::Cyan)
-            ? MetricNameColor::Green
-            : MetricNameColor::Cyan;
-      } else if (state.configSel == configGraphStyleRowIndex()) {
-        // Cycle through graph styles: Braille -> Smooth -> Block -> Braille
-        switch (cfg.timelineGraphStyle) {
-          case TimelineGraphStyle::Braille:
-            cfg.timelineGraphStyle = TimelineGraphStyle::Smooth;
-            break;
-          case TimelineGraphStyle::Smooth:
-            cfg.timelineGraphStyle = TimelineGraphStyle::Block;
-            break;
-          case TimelineGraphStyle::Block:
-          default:
-            cfg.timelineGraphStyle = TimelineGraphStyle::Braille;
-            break;
-        }
-      }
-      return;
-    }
-
-    if (cmd == Command::Activate) {
-      // Enter only activates the action row to avoid accidental toggles.
-      return;
-    }
-
+    if (cmd == Command::Activate || cmd == Command::Toggle || cmd == Command::Save)
+      selectHighlightedCustomView(state, cfg);
     return;
   }
 
@@ -438,7 +314,6 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
   if (state.screen == Screen::CustomPreview) {
     if (cmd == Command::Activate) {
       selectHighlightedCustomView(state, cfg);
-      state.screen = Screen::Config;
       return;
     }
     if (cmd == Command::Left || cmd == Command::Right || cmd == Command::CycleCustomViews) {
@@ -463,15 +338,18 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
   if (state.screen == Screen::Timelines || state.screen == Screen::Minimal || isCustomDashboard(state.screen)) {
     if (cmd == Command::CycleCustomViews) {
       auto next = selectedCustomView(state, cfg);
-      if (state.screen == Screen::Custom) {
-        if (state.cycledCustomView) next = adjacentCustomView(state, *state.cycledCustomView, true);
-        else if (!state.overrideView && next) next = adjacentCustomView(state, *next, true);
-      }
+      if (state.screen == Screen::Custom && next && (!state.overrideView || !state.cycledCustomView.empty()))
+        next = adjacentCustomView(state, *next, true);
       if (next) {
         state.screen = Screen::Custom;
-        state.cycledCustomView = next;
+        state.cycledCustomView = state.customViews[*next].id;
         state.customScroll = 0;
       }
+      return;
+    }
+    if (cmd == Command::ViewOverview) {
+      state.screen = Screen::Overview;
+      state.customScroll = 0;
       return;
     }
     if (cmd == Command::ViewTimelines) {
@@ -556,7 +434,55 @@ static std::string pcieLinkSummary(const GpuTelemetrySnapshot& gpu) {
   return text;
 }
 
-static Style metricNameStyle(const Config& cfg) {
+// Use the same colors for a metric in built-in and user-authored layouts.
+Style metricAccent(const Config& cfg, ViewMetric metric) {
+  if (cfg.colorTheme == ColorTheme::Classic) return Style::Default;
+  switch (metric) {
+    case ViewMetric::CpuUsage:
+    case ViewMetric::CpuCoreUsage:
+    case ViewMetric::CpuCoreId:
+    case ViewMetric::CpuName: return Style::Cpu;
+    case ViewMetric::CpuHottestCore:
+    case ViewMetric::CpuTemperature:
+    case ViewMetric::GpuPower:
+    case ViewMetric::GpuPowerLimit:
+    case ViewMetric::GpuTemperature:
+    case ViewMetric::GpuHotspot:
+    case ViewMetric::GpuMemTemp: return Style::Thermal;
+    case ViewMetric::RamUsage:
+    case ViewMetric::RamSummary:
+    case ViewMetric::GpuVramUsage:
+    case ViewMetric::GpuVramUsed:
+    case ViewMetric::GpuVramTotal:
+    case ViewMetric::GpuGttUsed:
+    case ViewMetric::GpuGttTotal:
+    case ViewMetric::GpuMemoryActivity:
+    case ViewMetric::GpuMemoryClock: return Style::Memory;
+    case ViewMetric::DiskRead:
+    case ViewMetric::NetworkRx:
+    case ViewMetric::GpuPcieRx:
+    case ViewMetric::GpuPcieTotal: return Style::Incoming;
+    case ViewMetric::DiskWrite:
+    case ViewMetric::NetworkTx:
+    case ViewMetric::GpuPcieTx: return Style::Outgoing;
+    case ViewMetric::LlmEngine:
+    case ViewMetric::LlmModel:
+    case ViewMetric::LlmSource:
+    case ViewMetric::LlmGeneration:
+    case ViewMetric::LlmPrompt:
+    case ViewMetric::LlmLastGeneration:
+    case ViewMetric::LlmLastPrompt:
+    case ViewMetric::LlmActive:
+    case ViewMetric::LlmQueued:
+    case ViewMetric::LlmKv:
+    case ViewMetric::LlmTtft:
+    case ViewMetric::LlmContextUsed:
+    case ViewMetric::LlmContextSize: return Style::Inference;
+    default: return Style::Gpu;
+  }
+}
+
+Style metricNameStyle(const Config& cfg) {
   switch (cfg.metricNameColor) {
     case MetricNameColor::White:
       return Style::Default;
@@ -569,33 +495,6 @@ static Style metricNameStyle(const Config& cfg) {
       return Style::Section;
   }
 }
-
-static std::wstring metricNameColorLabel(const Config& cfg) {
-  switch (cfg.metricNameColor) {
-    case MetricNameColor::White:
-      return L"white";
-    case MetricNameColor::Green:
-      return L"light green";
-    case MetricNameColor::Yellow:
-      return L"yellow";
-    case MetricNameColor::Cyan:
-    default:
-      return L"cyan";
-  }
-}
-
-static std::wstring graphStyleLabel(const Config& cfg) {
-  switch (cfg.timelineGraphStyle) {
-    case TimelineGraphStyle::Block:
-      return L"block";
-    case TimelineGraphStyle::Smooth:
-      return L"smooth";
-    case TimelineGraphStyle::Braille:
-    default:
-      return L"braille";
-  }
-}
-
 
 static std::string fmt0(double v) {
   char buf[64]{};
@@ -778,12 +677,13 @@ void drawScrollingBars(
     int sampleWindow,
     TimelineAgg agg,
     TimelineGraphStyle graphStyle,
+    Style accent,
     bool preserveGaps) {
   if (height <= 0 || width <= 0) return;
 
   auto vals = tl.values();
-  const auto window = static_cast<std::size_t>(std::max(sampleWindow, width));
-  if (preserveGaps && vals.size() > window) vals.erase(vals.begin(), vals.end() - static_cast<std::ptrdiff_t>(window));
+  const auto window = static_cast<std::size_t>(std::max(sampleWindow, 1));
+  if (vals.size() > window) vals.erase(vals.begin(), vals.end() - static_cast<std::ptrdiff_t>(window));
   const int colsToDraw = width;
   const int available = static_cast<int>(vals.size());
 
@@ -916,7 +816,7 @@ void drawScrollingBars(
         if (pattern != 0x2800) {
           auto& c = out.at(x, y);
           c.ch = pattern;
-          c.style = static_cast<std::uint16_t>(Style::Value);  // Use value color for graph
+          c.style = static_cast<std::uint16_t>(accent == Style::Default ? Style::Value : accent);
         }
       }
     }
@@ -952,7 +852,7 @@ void drawScrollingBars(
           c.ch = 0x2584;  // lower half ▄
           remainingHalves -= 1;
         }
-        c.style = static_cast<std::uint16_t>(Style::Default);
+        c.style = static_cast<std::uint16_t>(accent);
       }
     }
     return;
@@ -974,7 +874,7 @@ void drawScrollingBars(
       if (y < 0 || y >= out.height) continue;
       auto& c = out.at(x, y);
       c.ch = 0x2593;  // dark shade block
-      c.style = static_cast<std::uint16_t>(Style::Default);
+      c.style = static_cast<std::uint16_t>(accent);
     }
   }
 }
@@ -1005,7 +905,7 @@ static void drawHorizontalBar(Frame& out, int y, int leftX, int width, double va
   }
 }
 
-void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, double value, double maxV, bool segmented) {
+void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, double value, double maxV, Style accent, bool segmented) {
   if (width <= 0) return;
   if (y < 0 || y >= out.height) return;
   if (!std::isfinite(value) || maxV <= 0.0) return;
@@ -1018,7 +918,7 @@ void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, double va
     if (xx < 0 || xx >= out.width) continue;
     auto& c = out.at(xx, y);
     c.ch = segmented ? L'\u258C' : L'\u2588';
-    c.style = static_cast<std::uint16_t>(Style::Default);
+    c.style = static_cast<std::uint16_t>(accent);
   }
 }
 
@@ -1031,7 +931,8 @@ static void drawBarLineWithDots(
   int barStart,
   double valueNum,
   double maxV,
-  Style nameStyle) {
+  Style nameStyle,
+  Style accent = Style::Default) {
   if (y < 0 || y >= out.height) return;
 
   // Clear line.
@@ -1084,11 +985,11 @@ static void drawBarLineWithDots(
   for (int x = barStartAligned; x < barEnd; ++x) {
     auto& c = out.at(x, y);
     c.ch = L'.';
-    c.style = static_cast<std::uint16_t>(Style::Default);
+    c.style = static_cast<std::uint16_t>(accent == Style::Default ? Style::Default : Style::Track);
   }
 
   if (barEnd > barStartAligned) {
-    drawHorizontalBarNoClear(out, y, barStartAligned, barEnd - barStartAligned, valueNum, maxV);
+    drawHorizontalBarNoClear(out, y, barStartAligned, barEnd - barStartAligned, valueNum, maxV, accent);
   }
 }
 
@@ -1122,7 +1023,7 @@ static int drawCpuMeters(Frame& out, int top, const TuiState& state, const Confi
       value = fmt0(*cpu.busyPct) + "%";
     }
     const int barX = x + layout.labelWidth + 2;
-    drawText(out, barX, y, std::wstring(filled, L'|'), Style::Hot);
+    drawText(out, barX, y, std::wstring(filled, L'|'), cfg.colorTheme == ColorTheme::Colorful ? Style::Cpu : Style::Hot);
     drawText(out, barX + barWidth, y, widenAscii(fit(value, 4, Align::Right) + "]"), Style::Default);
   }
 
@@ -1135,6 +1036,10 @@ static int drawCpuMeters(Frame& out, int top, const TuiState& state, const Confi
   drawText(out, 0, top + pageRows,
            widenAscii(hint.size() <= static_cast<std::size_t>(out.width) ? hint : range), Style::Value);
   return pageRows + 1;
+}
+
+static std::string temperatureText(double c, const Config& cfg) {
+  return fmt0(displayTemperature(c, cfg)) + (cfg.fahrenheit ? "F" : "C");
 }
 
 static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, const Config& cfg) {
@@ -1201,7 +1106,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
     std::string temperatureRange = "--";
     if (!temperatures.empty()) {
       const auto [minimum, maximum] = std::minmax_element(temperatures.begin(), temperatures.end());
-      temperatureRange = "MIN " + fmt0(*minimum) + "C MAX " + fmt0(*maximum) + "C";
+      temperatureRange = "MIN " + temperatureText(*minimum, cfg) + " MAX " + temperatureText(*maximum, cfg);
     }
     addStat("TEMP:", temperatureRange);
 
@@ -1210,12 +1115,13 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
 
   const int headerRows = renderStatsHeader(out);
 
-  const int summary = barView ? 0 : renderInferenceSummary(out, state, cfg, headerRows, out.height / 3);
+  const int summary = barView || !cfg.showInference ? 0 : renderInferenceSummary(out, state, cfg, headerRows, out.height / 3);
   const int top = headerRows + summary;
   const int bottomReserved = kTimelineFooterRows;
   const int usable = std::max(0, (out.height - bottomReserved) - top);
 
   struct Panel {
+    ViewMetric metric;
     std::string name;
     bool enabled;
     // Title line uses these.
@@ -1252,29 +1158,29 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
   }
 
   std::vector<Panel> panels;
-  panels.push_back(Panel{"CPU", showCpu, &state.latest.cpu, &state.cpuTl, nullptr, 100.0, false, state.cpuDevice, "%"});
-  panels.push_back(Panel{"Hottest Core", showCpuHot, &state.latest.cpuMax, &state.cpuMaxTl, nullptr, 100.0, false, state.cpuDevice, "%"});
+  panels.push_back(Panel{ViewMetric::CpuUsage, "CPU", showCpu, &state.latest.cpu, &state.cpuTl, nullptr, 100.0, false, state.cpuDevice, "%"});
+  panels.push_back(Panel{ViewMetric::CpuHottestCore, "Hottest Core", showCpuHot, &state.latest.cpuMax, &state.cpuMaxTl, nullptr, 100.0, false, state.cpuDevice, "%"});
 
   // CPU/RAM first.
-  panels.push_back(Panel{"RAM", showRam, &state.latest.ramPct, &state.ramTl, nullptr, 100.0, false, state.ramDevice, "%"});
+  panels.push_back(Panel{ViewMetric::RamUsage, "RAM", showRam, &state.latest.ramPct, &state.ramTl, nullptr, 100.0, false, state.ramDevice, "%"});
 
   // GPU usage before VRAM and MemCtrl.
   if (showGpu) {
     const std::size_t n = std::min(state.gpuTls.size(), gpuUsageSamples.size());
     for (std::size_t i = 0; i < n; ++i) {
-      panels.push_back(Panel{gpuPrefix(i) + " USAGE", true, &gpuUsageSamples[i], &state.gpuTls[i], nullptr, 100.0, false, gpuContext(i), "%"});
+      panels.push_back(Panel{ViewMetric::GpuUsage, gpuPrefix(i) + " USAGE", true, &gpuUsageSamples[i], &state.gpuTls[i], nullptr, 100.0, false, gpuContext(i), "%"});
     }
   }
 
-  panels.push_back(Panel{gpuPrefix(0) + " VRAM", showVram, &state.latest.vramPct, &state.vramTl, nullptr, 100.0, false, gpuContext(0), "%"});
-  panels.push_back(Panel{gpuPrefix(0) + " MemCtrl", showGpuMem, &state.latest.gpuMemUtil, &state.gpuMemUtilTl, nullptr, 100.0, false, gpuContext(0), "%"});
+  panels.push_back(Panel{ViewMetric::GpuVramUsage, gpuPrefix(0) + " VRAM", showVram, &state.latest.vramPct, &state.vramTl, nullptr, 100.0, false, gpuContext(0), "%"});
+  panels.push_back(Panel{ViewMetric::GpuMemoryActivity, gpuPrefix(0) + " MemCtrl", showGpuMem, &state.latest.gpuMemUtil, &state.gpuMemUtilTl, nullptr, 100.0, false, gpuContext(0), "%"});
 
-  panels.push_back(Panel{gpuPrefix(0) + " MHz", showGpuClock, &state.latest.gpuClock, &state.gpuClockTl, nullptr, 3000.0, false, gpuContext(0), "MHz"});
-  panels.push_back(Panel{gpuPrefix(0) + " Mem MHz", showGpuMemClock, &state.latest.gpuMemClock, &state.gpuMemClockTl, nullptr, 14000.0, false, gpuContext(0), "MHz"});
+  panels.push_back(Panel{ViewMetric::GpuClock, gpuPrefix(0) + " MHz", showGpuClock, &state.latest.gpuClock, &state.gpuClockTl, nullptr, 3000.0, false, gpuContext(0), "MHz"});
+  panels.push_back(Panel{ViewMetric::GpuMemoryClock, gpuPrefix(0) + " Mem MHz", showGpuMemClock, &state.latest.gpuMemClock, &state.gpuMemClockTl, nullptr, 14000.0, false, gpuContext(0), "MHz"});
   const auto& gpus = state.latest.gpus;
   if (gpus.empty() || !gpus.front().hasCombinedVideoOnly()) {
-    panels.push_back(Panel{gpuPrefix(0) + " Enc", showGpuEnc, &state.latest.gpuEnc, &state.gpuEncTl, nullptr, 100.0, false, gpuContext(0), "%"});
-    panels.push_back(Panel{gpuPrefix(0) + " Dec", showGpuDec, &state.latest.gpuDec, &state.gpuDecTl, nullptr, 100.0, false, gpuContext(0), "%"});
+    panels.push_back(Panel{ViewMetric::GpuEncoderUsage, gpuPrefix(0) + " Enc", showGpuEnc, &state.latest.gpuEnc, &state.gpuEncTl, nullptr, 100.0, false, gpuContext(0), "%"});
+    panels.push_back(Panel{ViewMetric::GpuDecoderUsage, gpuPrefix(0) + " Dec", showGpuDec, &state.latest.gpuDec, &state.gpuDecTl, nullptr, 100.0, false, gpuContext(0), "%"});
   }
   std::vector<std::optional<Sample>> video(gpus.size());
   if (showGpuEnc || showGpuDec) {
@@ -1282,7 +1188,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
       if (!gpus[i].hasCombinedVideoOnly()) continue;
       video[i] = Sample{*gpus[i].videoActivityPct, "%", {}};
       const auto* history = i < state.customHistory.gpus.size() ? &state.customHistory.gpus[i].videoActivityPct : nullptr;
-      panels.push_back(Panel{gpuPrefix(i) + " Video (VCN)", true, &video[i], history, nullptr, 100.0,
+      panels.push_back(Panel{ViewMetric::GpuVideo, gpuPrefix(i) + " Video (VCN)", true, &video[i], history, nullptr, 100.0,
                              false, gpuContext(i), "%", {}, "unavailable", true});
     }
   }
@@ -1305,7 +1211,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
       combined[i] = Sample{*gpu.pcieCombinedGBps, "GB/s", "gpu_metrics"};
       if (i < state.customHistory.gpus.size()) history = &state.customHistory.gpus[i].pcieTotal;
     }
-    panels.push_back(Panel{gpuPrefix(i) + (combined[i] ? " PCIe RX+TX" : " PCIe RX/TX"),
+    panels.push_back(Panel{ViewMetric::GpuPcieTotal, gpuPrefix(i) + (combined[i] ? " PCIe RX+TX" : " PCIe RX/TX"),
                            showPcieRx || showPcieTx, &combined[i], history, nullptr,
                            2 * gpu.pcieCapacityGBps().value_or(32.0), false, gpuContext(i), "GB/s",
                            pcieLinkSummary(gpu), "N/A (" + gpu.pcieTrafficNote + ")", true});
@@ -1319,18 +1225,18 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
     }
     const std::string prefix = (aggregatePcie ? "Total" : gpuPrefix(0)) + (estimated ? " PCIe est. " : " PCIe ");
     const std::string device = aggregatePcie ? "" : gpuContext(0);
-    panels.push_back(Panel{prefix + "RX", showPcieRx, &state.latest.pcieRx, &state.pcieRxTl, nullptr,
+    panels.push_back(Panel{ViewMetric::GpuPcieRx, prefix + "RX", showPcieRx, &state.latest.pcieRx, &state.pcieRxTl, nullptr,
                            pcieMax, false, device, "MB/s", link, "unavailable", true});
-    panels.push_back(Panel{prefix + "TX", showPcieTx, &state.latest.pcieTx, &state.pcieTxTl, nullptr,
+    panels.push_back(Panel{ViewMetric::GpuPcieTx, prefix + "TX", showPcieTx, &state.latest.pcieTx, &state.pcieTxTl, nullptr,
                            pcieMax, false, device, "MB/s", link, "unavailable", true});
   }
 
   // Disk/network last.
-  panels.push_back(Panel{"Disk Read", showDiskRead, &state.latest.diskRead, &state.diskReadTl, nullptr, 5000.0, false, state.diskDevice, "MB/s"});
-  panels.push_back(Panel{"Disk Write", showDiskWrite, &state.latest.diskWrite, &state.diskWriteTl, nullptr, 5000.0, false, state.diskDevice, "MB/s"});
+  panels.push_back(Panel{ViewMetric::DiskRead, "Disk Read", showDiskRead, &state.latest.diskRead, &state.diskReadTl, nullptr, 5000.0, false, state.diskDevice, "MB/s"});
+  panels.push_back(Panel{ViewMetric::DiskWrite, "Disk Write", showDiskWrite, &state.latest.diskWrite, &state.diskWriteTl, nullptr, 5000.0, false, state.diskDevice, "MB/s"});
 
-  panels.push_back(Panel{"Net RX", showNetRx, &state.latest.netRx, &state.netRxTl, nullptr, 5000.0, false, state.netDevice, "MB/s"});
-  panels.push_back(Panel{"Net TX", showNetTx, &state.latest.netTx, &state.netTxTl, nullptr, 5000.0, false, state.netDevice, "MB/s"});
+  panels.push_back(Panel{ViewMetric::NetworkRx, "Net RX", showNetRx, &state.latest.netRx, &state.netRxTl, nullptr, 5000.0, false, state.netDevice, "MB/s"});
+  panels.push_back(Panel{ViewMetric::NetworkTx, "Net TX", showNetTx, &state.latest.netTx, &state.netTxTl, nullptr, 5000.0, false, state.netDevice, "MB/s"});
 
   panels.erase(
       std::remove_if(panels.begin(), panels.end(), [](const Panel& p) { return !p.enabled; }),
@@ -1343,7 +1249,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
 
   const int labelRows = 1;
   const int n = static_cast<int>(panels.size());
-  const int minGraphRows = barView ? 0 : 3;
+  const int minGraphRows = barView ? 0 : (cfg.compactGraphs ? 1 : 3);
   // A diagnostic needs just a label. Give the remaining rows to real graphs.
   const int labelsOnly = static_cast<int>(std::count_if(panels.begin(), panels.end(),
       [](const Panel& p) { return !p.tl; }));
@@ -1392,7 +1298,8 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
     const int remainingUsable = std::max(0, (out.height - bottomReserved) - y);
     if (remainingUsable == 0) break;
     const int height = (barView || !p.tl) ? 1 :
-        (remainingPanels == 1 ? remainingUsable : std::min(perPanel, remainingUsable));
+        (cfg.compactGraphs ? std::min(3, remainingUsable) :
+         remainingPanels == 1 ? remainingUsable : std::min(perPanel, remainingUsable));
     if (height <= 0) break;
 
     const auto& right = p.context;
@@ -1412,9 +1319,9 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
       const int graphH = std::max(0, height - 1);
       if (graphH > 0) {
         if (p.tl) {
-          const int sampleWindow = std::max(static_cast<int>(cfg.timelineSamples), out.width);
+          const int sampleWindow = static_cast<int>(std::clamp(cfg.timelineSamples, 1u, 4096u));
           drawScrollingBars(out, graphTop, 0, graphH, out.width, *p.tl, p.maxV, sampleWindow, cfg.timelineAgg,
-                            cfg.timelineGraphStyle, p.preserveGaps);
+                            cfg.timelineGraphStyle, metricAccent(cfg, p.metric), p.preserveGaps);
         } else {
           // Clear graph region even if TL is unavailable.
           for (int r = 0; r < graphH; ++r) {
@@ -1435,7 +1342,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
       const std::string value = fmt1((*p.sample)->value) + " " + (*p.sample)->unit;
       if (barView) {
         drawBarLineWithDots(out, titleY, section, value, right, barStartCol, (*p.sample)->value, p.maxV,
-                            metricNameStyle(cfg));
+                            metricNameStyle(cfg), metricAccent(cfg, p.metric));
       } else {
         drawSectionTitleLineSplit(out, titleY, section, value, right, metricNameStyle(cfg), peakStr);
       }
@@ -1460,7 +1367,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
   }
 }
 
-static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
+static void renderMinimal(Frame& out, const TuiState& state, const Config& cfg) {
   int nextRow = 1;
   {
     // Row 0
@@ -1498,7 +1405,7 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
     addValueField(!state.latest.ramText.empty() ? state.latest.ramText : std::string("--"), 18, Align::Left);
   }
 
-  for (int i = 0; i < static_cast<int>(state.latest.gpus.size()); ++i) {
+  for (int i = 0; cfg.showGpuMinimal && i < static_cast<int>(state.latest.gpus.size()); ++i) {
     const int row = nextRow++;
     if (row >= out.height) break;
     drawBodyLine(out, row, L"", Style::Default);
@@ -1566,7 +1473,7 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
     addValueField(gt.watts ? (fmt0(*gt.watts) + "W") : std::string("--"), 5, Align::Right);
 
     addLabelTight("TEMP:");
-    addValueField(gt.tempC ? (fmt0(*gt.tempC) + "C") : std::string("--"), 4, Align::Right);
+    addValueField(gt.tempC ? (temperatureText(*gt.tempC, cfg)) : std::string("--"), 4, Align::Right);
 
     addLabelTight("POWER:");
     addValueField(!gt.pstate.empty() ? gt.pstate : std::string("--"), 4, Align::Left);
@@ -1583,8 +1490,8 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
       }
       drawBodyLine(out, nextRow++, widenAscii("  PCIe " + info), Style::Value);
       std::string board;
-      if (gt.hotspotC) board += "  Hotspot " + fmt0(*gt.hotspotC) + "C";
-      if (gt.memoryTempC) board += "  VRAM " + fmt0(*gt.memoryTempC) + "C";
+      if (gt.hotspotC) board += "  Hotspot " + temperatureText(*gt.hotspotC, cfg);
+      if (gt.memoryTempC) board += "  VRAM " + temperatureText(*gt.memoryTempC, cfg);
       if (gt.fanRpm) board += "  Fan " + std::to_string(*gt.fanRpm) + " RPM";
       if (gt.powerLimitWatts) board += "  Limit " + fmt0(*gt.powerLimitWatts) + "W";
       if (gt.voltageMv) board += "  " + std::to_string(*gt.voltageMv) + " mV";
@@ -1610,7 +1517,7 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
     addValueField(pcieStr, 40, Align::Left);
   }
 
-  {
+  if (cfg.showDiskMinimal) {
     const int row = nextRow++;
     if (row < out.height) {
       drawBodyLine(out, row, L"", Style::Default);
@@ -1647,7 +1554,7 @@ static void renderMinimal(Frame& out, int /*bodyTop*/, const TuiState& state) {
     }
   }
 
-  {
+  if (cfg.showNetworkMinimal) {
     const int row = nextRow++;
     if (row < out.height) {
       drawBodyLine(out, row, L"", Style::Default);
@@ -1694,12 +1601,12 @@ static void renderHelp(Frame& out, int bodyTop) {
       "Terminal app to display performances metrics of CPU/NPU/GPU and run AI related benchmarks",
       "",
       "Pages:",
-      "  Timelines  Live performance timelines (CPU/GPU/RAM/IO/Net/PCIe)",
+      "  1 System Overview    2 Timelines    3 H. Bars    4 Custom    M Minimal",
+      "  V Configure this view    S Save    Esc Cancel",
+      "  4 again or Enter in Custom opens the picker. I imports a dashboard.",
       "  Hardware   Device overview. D for details, Space to fold, R to refresh",
       "  Benchmarks Run AI and bandwidth benchmarks",
-      "  Config     Toggle timelines and view sampling settings",
-      "  Minimal    Condensed live metrics view",
-      "  4 Custom   Open the dashboard selected in Config > Custom View",
+      "  F4 Config  App settings and colors. P copies the AI prompt.",
       "  5 Cycle    Switch to the next custom dashboard",
       "  Processes  Per-process CPU/GPU usage (when available)",
       "  Help       This help screen",
@@ -1707,6 +1614,8 @@ static void renderHelp(Frame& out, int bodyTop) {
       "Options:",
       "  --debug      Run with synthetic/fake timelines",
       "  --view FILE  Preview a custom JSON dashboard",
+      "  --check-view FILE  Validate a dashboard without opening it",
+      "  --agent guide      Read the local AI assistant guide",
       "  --help, -h   Show help and exit",
       "  --version    Print version and exit",
       "  --lang TAG   UI language (en, zh-CN). Also reads AI_Z_LANG / LANG",
@@ -1762,118 +1671,6 @@ static void renderHelp(Frame& out, int bodyTop) {
   if (out.height >= 3) {
     drawBodyLine(out, out.height - 2, L"Esc: back", Style::FooterKey);
   }
-}
-
-static void renderConfig(Frame& out, int bodyTop, const Config& cfg, const TuiState& state) {
-  const int kToggleCount = configToggleCount();
-
-  // Keep the two toggle tables symmetric.
-  static_assert(kConfigToggleItems.size() == kConfigToggleItemsBars.size(), "toggle table mismatch");
-
-  const int width = std::max(0, out.width);
-  const int colGap = 2;
-  const int colW = std::max(1, (width - colGap) / 2);
-  const int colX0 = 0;
-  const int colX1 = std::min(width, colW + colGap);
-
-  int y = bodyTop + 1;
-  if (y < out.height - 2) {
-    ++y;  // spacer before toggles
-  }
-
-  // Section titles (two columns).
-  drawBodyLine(out, y, L"", Style::Default);
-  drawText(out, colX0, y, clipToWidth(i18n::tr(i18n::MsgId::ConfigSectionTimelines), static_cast<std::size_t>(colW)), Style::Section);
-  drawText(out, colX1, y, clipToWidth(L"H. Bars", static_cast<std::size_t>(std::max(0, width - colX1))), Style::Section);
-  ++y;
-
-  std::size_t maxLabelW = 0;
-  for (const auto& it : kConfigToggleItems) {
-    maxLabelW = std::max<std::size_t>(maxLabelW, textWidth(i18n::tr(it.label)));
-  }
-  maxLabelW = std::max<std::size_t>(maxLabelW, textWidth(i18n::tr(i18n::MsgId::ConfigReadonlySamplesPerBucket)));
-  maxLabelW = std::max<std::size_t>(maxLabelW, textWidth(i18n::tr(i18n::MsgId::ConfigReadonlySamplingRate)));
-  maxLabelW = std::max<std::size_t>(maxLabelW, textWidth(i18n::tr(i18n::MsgId::ConfigTogglePeakValues)));
-  maxLabelW = std::max<std::size_t>(maxLabelW, textWidth(i18n::tr(i18n::MsgId::ConfigReadonlyPeakWindow)));
-  maxLabelW = std::max<std::size_t>(maxLabelW, textWidth(i18n::tr(i18n::MsgId::ConfigReadonlyValueColor)));
-  maxLabelW = std::max<std::size_t>(maxLabelW, textWidth(i18n::tr(i18n::MsgId::ConfigReadonlyMetricNameColor)));
-
-  auto drawToggleRow = [&](int x0, int colIndex, int rowIndex, const ConfigToggleItem& it, int yRow) {
-    if (yRow >= out.height - 2) return;
-    const bool selected = (rowIndex == state.configSel) && (state.configCol == colIndex);
-    std::wstring line = selected ? L"> " : L"  ";
-
-    const std::wstring_view label = i18n::tr(it.label);
-    line += label;
-    const std::size_t labelW = textWidth(label);
-    if (labelW < maxLabelW) line.append(maxLabelW - labelW, L' ');
-    line += L": ";
-
-    const std::wstring_view onOff = (cfg.*(it.field)) ? i18n::tr(i18n::MsgId::ConfigToggleOn)
-                                                      : i18n::tr(i18n::MsgId::ConfigToggleOff);
-    line += std::wstring(onOff);
-
-    drawText(out, x0, yRow, clipToWidth(line, static_cast<std::size_t>(colW)), Style::Value);
-
-    const std::size_t valueStart = textWidth(std::wstring_view(line).substr(0, line.size() - onOff.size()));
-    if (static_cast<int>(valueStart) < colW) {
-      drawText(out, x0 + static_cast<int>(valueStart), yRow,
-               clipToWidth(onOff, static_cast<std::size_t>(std::max(0, colW - static_cast<int>(valueStart)))),
-               Style::Default);
-    }
-  };
-
-  for (int i = 0; i < kToggleCount; ++i) {
-    if (y >= out.height - 2) break;
-    drawToggleRow(colX0, 0, i, kConfigToggleItems[static_cast<std::size_t>(i)], y);
-    drawToggleRow(colX1, 1, i, kConfigToggleItemsBars[static_cast<std::size_t>(i)], y);
-    ++y;
-  }
-
-  // Read-only misc info under Timelines.
-  int readonlyIndex = configToggleCount();
-  auto drawReadonly = [&](const std::wstring& label, const std::wstring& value) {
-    if (y >= out.height - 2) return;
-    const bool selected = (state.configSel == readonlyIndex);
-    std::wstring line = selected ? L"> " : L"  ";
-    line += label;
-    const std::size_t labelW = textWidth(label);
-    if (labelW < maxLabelW) line.append(maxLabelW - labelW, L' ');
-    line += L": ";
-    line += value;
-    drawBodyLine(out, y, line, Style::Value);
-    const std::size_t valueStart = textWidth(std::wstring_view(line).substr(0, line.size() - value.size()));
-    drawText(out, static_cast<int>(valueStart), y, value, Style::Default);
-    ++y;
-    ++readonlyIndex;
-  };
-
-  if (y < out.height - 2) {
-    ++y;  // spacer
-  }
-  if (y < out.height - 2) {
-    drawBodyLine(out, y, std::wstring(i18n::tr(i18n::MsgId::ConfigSectionMisc)), Style::Section);
-    ++y;
-  }
-
-  const int safeW = std::max(1, out.width);
-  const std::uint32_t samples = cfg.timelineSamples;
-  const std::uint32_t bucket = (samples > static_cast<std::uint32_t>(safeW))
-      ? ((samples + static_cast<std::uint32_t>(safeW) - 1u) / static_cast<std::uint32_t>(safeW))
-      : 1u;
-
-  drawReadonly(std::wstring(i18n::tr(i18n::MsgId::ConfigReadonlySamplesPerBucket)), std::to_wstring(bucket));
-  drawReadonly(std::wstring(i18n::tr(i18n::MsgId::ConfigReadonlySamplingRate)),
-               std::to_wstring(cfg.refreshMs) + L"ms");
-  drawReadonly(std::wstring(i18n::tr(i18n::MsgId::ConfigTogglePeakValues)),
-               cfg.showPeakValues ? std::wstring(i18n::tr(i18n::MsgId::ConfigToggleOn))
-                                  : std::wstring(i18n::tr(i18n::MsgId::ConfigToggleOff)));
-  drawReadonly(std::wstring(i18n::tr(i18n::MsgId::ConfigReadonlyPeakWindow)),
-               std::to_wstring(cfg.peakWindowSec) + L"s");
-  drawReadonly(std::wstring(i18n::tr(i18n::MsgId::ConfigReadonlyValueColor)), L"white (default)");
-  drawReadonly(std::wstring(i18n::tr(i18n::MsgId::ConfigReadonlyMetricNameColor)), metricNameColorLabel(cfg));
-  drawReadonly(std::wstring(i18n::tr(i18n::MsgId::ConfigReadonlyGraphStyle)), graphStyleLabel(cfg));
-
 }
 
 static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
@@ -2005,273 +1802,95 @@ static void renderProcesses(Frame& out, int bodyTop, const TuiState& state) {
   }
 }
 
+// Draw shortcuts from the right and return the space left for the title.
+static int renderViewActions(Frame& out, bool custom) {
+  using i18n::MsgId;
+  using i18n::tr;
+  const bool compact = out.width < (custom ? 62 : 40);
+  const bool keysOnly = out.width < (custom ? 24 : 10);
+  int right = out.width;
+  const auto action = [&](wchar_t key, MsgId label) {
+    std::wstring text(1, key);
+    if (!keysOnly) text += L" " + std::wstring(tr(label)) + L" ";
+    if (right > 1) text = L" " + text;
+    right = std::max(0, right - static_cast<int>(textWidth(text)));
+    drawText(out, right, 0, text, Style::FooterBlock);
+  };
+  action(L'V', compact ? MsgId::Edit : MsgId::ConfigureView);
+  if (custom && right > 1) {
+    --right;
+    action(L'5', compact ? MsgId::CycleShort : MsgId::CycleViews);
+  }
+  return right;
+}
+
+void renderDashboard(Frame& out, const TuiState& state, const Config& cfg) {
+  if (state.dashboard() == Screen::Timelines) renderTimelines(out, 1, state, cfg);
+  else if (state.dashboard() == Screen::Minimal) renderMinimal(out, state, cfg);
+  else {
+    const bool actions = !state.editingSettings() && state.screen != Screen::CustomPreview;
+    const int width = actions ? renderViewActions(out, state.screen == Screen::Custom) : out.width;
+    renderCustomView(out, state, cfg, width);
+    return;
+  }
+  if (state.editingSettings()) return;
+  // Drop a trailing field if the shortcut would split it.
+  int x = renderViewActions(out, false);
+  while (x > 0 && out.at(x - 1, 0).ch != L' ') out.at(--x, 0) = Cell{};
+}
+
+static void renderFooter(Frame& out, const TuiState& state) {
+  using i18n::MsgId;
+  using i18n::tr;
+  const int y = out.height - 1;
+  int x = 0;
+  const auto item = [&](std::wstring_view key, std::wstring_view label, bool active = false) {
+    const int end = x + static_cast<int>(textWidth(key) + textWidth(label));
+    if (end > out.width) return;
+    drawText(out, x, y, std::wstring(key), Style::Default);
+    drawText(out, x + static_cast<int>(textWidth(key)), y, std::wstring(label),
+             active ? Style::FooterActive : Style::FooterBlock);
+    x = end + 1;
+  };
+  if (out.width < 44) {
+    drawText(out, 0, y, L"ESC 1 2 3 4 F4", Style::FooterBlock);
+    return;
+  }
+  const bool shortNames = out.width < 65;
+  const bool bars = state.timelineView == TimelineView::Bars;
+  item(L"1", tr(shortNames ? MsgId::OverviewShort : MsgId::Overview), state.screen == Screen::Overview);
+  item(L"2", tr(MsgId::FooterViewTimelines), state.screen == Screen::Timelines && !bars);
+  item(L"3", tr(MsgId::FooterViewBars), state.screen == Screen::Timelines && bars);
+  item(L"4", tr(MsgId::FooterViewCustom), state.screen == Screen::Custom);
+  item(L"F4", tr(MsgId::ConfigTitle));
+  item(L"F1", tr(MsgId::ScreenHelpTitle), state.screen == Screen::Help);
+  item(L"F2", tr(out.width < 98 ? MsgId::HardwareShort : MsgId::ScreenHardwareTitle));
+  item(L"F3", tr(out.width < 98 ? MsgId::BenchShort : MsgId::ScreenBenchmarksTitle));
+  item(L"F5", tr(MsgId::ScreenProcessesTitle), state.screen == Screen::Processes);
+  item(L"F10", tr(MsgId::Quit));
+  item(L"M", tr(MsgId::FooterViewMinimal), state.screen == Screen::Minimal);
+}
+
 void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Config& cfg, bool /*debugMode*/) {
   out.resize(vp.width, vp.height);
   out.clear(Cell{L' ', static_cast<std::uint16_t>(Style::Default)});
-
   if (out.width <= 0 || out.height <= 0) return;
 
-  if (state.screen == Screen::Hardware) {
-    renderHardware(out, state);
-    return;
-  }
-
-  if (state.screen == Screen::Benchmarks) {
-    renderBenchmarks(out, state.benchmarks);
-    return;
-  }
-
-  // Header is drawn per-screen; avoid filling with a background color.
-  drawBodyLine(out, 0, L"", Style::Default);
-
-  // Footer
-  if (out.height >= 2) {
-    const int y = out.height - 1;
-    drawBodyLine(out, y, L"", Style::Default);
-
-    auto footer = i18n::tr(i18n::MsgId::FooterNav);
-    if ((state.screen == Screen::Timelines || state.screen == Screen::Minimal || isCustomDashboard(state.screen)) &&
-        textWidth(footer) > static_cast<std::size_t>(out.width)) {
-      footer = i18n::tr(i18n::MsgId::FooterNavCompact);
-      if (textWidth(footer) > static_cast<std::size_t>(out.width)) footer = i18n::tr(i18n::MsgId::FooterNavShort);
-    }
-    std::vector<Style> st;
-    // Default white for everything; we'll selectively apply blue to label letters.
-    st.resize(footer.size(), Style::Default);
-
-    // Special prefix: ESCMain
-    // ESC = default white, Main = blue background, with 'a' highlighted.
-    if (footer.size() >= 6 && footer.rfind(L"ESC", 0) == 0) {
-      const std::size_t labelStart = 3;
-      std::size_t labelEnd = footer.size();
-
-      const std::size_t nextSpace = footer.find(L' ', labelStart);
-      if (nextSpace != std::wstring_view::npos) labelEnd = std::min(labelEnd, nextSpace);
-
-      const std::size_t nextF = footer.find(L'F', labelStart);
-      if (nextF != std::wstring_view::npos) labelEnd = std::min(labelEnd, nextF);
-
-      for (std::size_t k = labelStart; k < labelEnd; ++k) {
-        st[k] = Style::FooterBlock;
-      }
-
-      if (state.screen == Screen::Timelines) {
-        for (std::size_t k = labelStart; k < labelEnd; ++k) {
-          st[k] = Style::FooterActive;
-        }
-      }
-
-      for (std::size_t k = labelStart; k < labelEnd; ++k) {
-        if (footer[k] == L'a' || footer[k] == L'A') {
-          if (state.screen != Screen::Timelines) st[k] = Style::FooterHot;
-          break;
-        }
-      }
-    }
-
-    // Blue background for the *label text* following F-key tokens.
-    // Example (en): "F1 Help (H)" -> highlight "Help"
-    // Example (zh): "F1 帮助(H)" -> highlight "帮助"
-    for (std::size_t i = 0; i < footer.size(); ++i) {
-      if (footer[i] != L'F') continue;
-
-      // Parse F + digits.
-      std::size_t j = i + 1;
-      bool anyDigit = false;
-      while (j < footer.size() && footer[j] >= L'0' && footer[j] <= L'9') {
-        anyDigit = true;
-        ++j;
-      }
-      if (!anyDigit) continue;
-
-      // Label starts immediately after the digits (F1Help style).
-      std::size_t labelStart = j;
-      if (labelStart >= footer.size()) {
-        i = j;
-        continue;
-      }
-
-      // Label ends at the next token boundary.
-      // Historically tokens were space-separated. Now we also support a compact
-      // format like "...F1HelpF2Hardware...".
-      std::size_t labelEnd = footer.size();
-      const std::size_t nextSpace = footer.find(L' ', labelStart);
-      if (nextSpace != std::wstring_view::npos) labelEnd = std::min(labelEnd, nextSpace);
-      const std::size_t nextF = footer.find(L'F', labelStart);
-      if (nextF != std::wstring_view::npos) labelEnd = std::min(labelEnd, nextF);
-
-      for (std::size_t k = labelStart; k < labelEnd; ++k) {
-        st[k] = Style::FooterBlock;
-      }
-
-      // Hot letter inside the label word itself.
-      int fnum = 0;
-      for (std::size_t p = i + 1; p < j; ++p) {
-        fnum = (fnum * 10) + static_cast<int>(footer[p] - L'0');
-      }
-      wchar_t hot = 0;
-      Screen target = Screen::Timelines;
-      switch (fnum) {
-        case 1: hot = L'H'; target = Screen::Help; break;        // Help
-        case 2: hot = L'W'; target = Screen::Hardware; break;    // Hardware (the 'w' in HardWare)
-        case 3: hot = L'B'; target = Screen::Benchmarks; break;  // Bench
-        case 4: hot = L'C'; target = Screen::Config; break;      // Config
-        case 5: hot = L'P'; target = Screen::Processes; break;   // Processes
-        case 10: hot = L'Q'; break;  // Quit
-        default: break;
-      }
-
-      const bool isActive = (state.screen == target && target != Screen::Timelines);
-      if (isActive) {
-        for (std::size_t k = labelStart; k < labelEnd; ++k) {
-          st[k] = Style::FooterActive;
-        }
-      }
-
-      if (hot != 0 && !isActive) {
-        for (std::size_t k = labelStart; k < labelEnd; ++k) {
-          const wchar_t ch = footer[k];
-          if (ch == hot || ch == static_cast<wchar_t>(std::towlower(static_cast<wint_t>(hot))) ||
-              ch == static_cast<wchar_t>(std::towupper(static_cast<wint_t>(hot)))) {
-            st[k] = Style::FooterHot;
-            break;
-          }
-        }
-      }
-
-      i = (labelEnd > 0) ? (labelEnd - 1) : i;
-    }
-
-    // View labels: highlight the active view name.
-    {
-      const std::wstring_view view1 = i18n::tr(i18n::MsgId::FooterViewTimelines);
-      const std::wstring_view view2 = i18n::tr(i18n::MsgId::FooterViewBars);
-      const std::wstring_view view3 = i18n::tr(i18n::MsgId::FooterViewMinimal);
-      const std::wstring_view view4 = i18n::tr(i18n::MsgId::FooterViewCustom);
-      const std::wstring_view cycle = i18n::tr(i18n::MsgId::FooterCycleCustom);
-
-      const std::size_t pos1 = footer.find(view1);
-      if (pos1 != std::wstring_view::npos) {
-        for (std::size_t k = pos1; k < pos1 + view1.size() && k < st.size(); ++k) {
-          st[k] = (state.screen == Screen::Timelines && state.timelineView == TimelineView::Timelines) 
-                  ? Style::FooterActive : Style::FooterBlock;
-        }
-      }
-
-      const std::size_t pos2 = footer.find(view2);
-      if (pos2 != std::wstring_view::npos) {
-        for (std::size_t k = pos2; k < pos2 + view2.size() && k < st.size(); ++k) {
-          st[k] = (state.screen == Screen::Timelines && state.timelineView == TimelineView::Bars) 
-                  ? Style::FooterActive : Style::FooterBlock;
-        }
-      }
-
-      const std::size_t pos3 = footer.find(view3);
-      if (pos3 != std::wstring_view::npos) {
-        for (std::size_t k = pos3; k < pos3 + view3.size() && k < st.size(); ++k) {
-          st[k] = (state.screen == Screen::Minimal) ? Style::FooterActive : Style::FooterBlock;
-        }
-      }
-
-      const std::size_t pos4 = footer.find(view4);
-      if (pos4 != std::wstring_view::npos) {
-        for (std::size_t k = pos4; k < pos4 + view4.size() && k < st.size(); ++k) {
-          st[k] = (state.screen == Screen::Custom) ? Style::FooterActive : Style::FooterBlock;
-        }
-
-        const auto cyclePos = footer.find(cycle);
-        if (cyclePos != std::wstring_view::npos) {
-          std::fill_n(st.begin() + cyclePos, cycle.size(), Style::FooterBlock);
-        }
-      }
-    }
-
-    drawTextStyled(out, 0, y, footer, st);
-  }
-
-  // Body
-  const int bodyTop = 1;
-
   switch (state.screen) {
-    case Screen::Timelines:
-      // Timelines uses the full header area, so skip the generic title row.
-      renderTimelines(out, bodyTop, state, cfg);
-      break;
-    case Screen::Minimal:
-      // Minimal uses the same top stats rows as Timelines, but no graphs.
-      renderMinimal(out, bodyTop, state);
-      break;
-    case Screen::Custom:
-    case Screen::CustomPreview:
-      renderCustomView(out, state, cfg);
-      break;
-    case Screen::Help:
-      renderHelp(out, bodyTop);
-      break;
-    case Screen::Config:
-      {
-        const auto cols = {
-          i18n::tr(i18n::MsgId::ConfigSectionTimelines),
-          i18n::tr(i18n::MsgId::ConfigSectionBars),
-          i18n::tr(i18n::MsgId::CustomConfigTitle),
-          std::wstring_view(L"Inference"),
-        };
-        int x = 0;
-        int column = 0;
-        for (const auto label : cols) {
-          drawText(out, x, 0, std::wstring(label), state.configCol == column++ ? Style::FooterActive : Style::FooterBlock);
-          x += static_cast<int>(textWidth(label)) + 2;
-        }
-        if (state.configCol == 3) {
-          renderInferenceConfig(out, bodyTop, state, cfg);
-          break;
-        }
-        if (state.configCol == 2) {
-          renderCustomViewPicker(out, bodyTop, state, cfg);
-          break;
-        }
-        const std::wstring hint = L"Space:Toggle  Tab/\u2190/\u2192:Section  S:Save  D:Reset to Defaults";
-        std::vector<Style> hintStyles(hint.size(), Style::Section);
-
-        const std::size_t togglePos = hint.find(L"Toggle");
-        if (togglePos != std::wstring::npos) {
-          for (std::size_t i = 0; i < 6 && togglePos + i < hintStyles.size(); ++i) {
-            hintStyles[togglePos + i] = Style::FooterBlock;
-          }
-        }
-
-        const std::size_t savePos = hint.find(L"Save");
-        if (savePos != std::wstring::npos) {
-          for (std::size_t i = savePos; i < savePos + 4 && i < hintStyles.size(); ++i) {
-            hintStyles[i] = Style::FooterBlock;
-          }
-        }
-
-        const std::size_t resetPos = hint.find(L"Reset to Defaults");
-        if (resetPos != std::wstring::npos) {
-          for (std::size_t i = resetPos; i < resetPos + 18 && i < hintStyles.size(); ++i) {
-            hintStyles[i] = Style::FooterBlock;
-          }
-        }
-
-        drawTextStyled(out, 0, bodyTop, hint, hintStyles);
-      }
-      renderConfig(out, bodyTop, cfg, state);
-      break;
-    case Screen::Processes:
-      renderProcesses(out, bodyTop, state);
-      break;
-    default:
-      drawText(out, 0, bodyTop + 1, L"(Screen not yet ported to shared core)", Style::Value);
-      break;
+    case Screen::Hardware: renderHardware(out, state); return;
+    case Screen::Benchmarks: renderBenchmarks(out, state.benchmarks); return;
+    case Screen::ViewSettings:
+    case Screen::Config: renderSettings(out, state); return;
+    case Screen::CustomPicker:
+      drawText(out, 0, 0, std::wstring(i18n::tr(i18n::MsgId::CustomConfigTitle)), Style::Header);
+      renderCustomViewPicker(out, 1, state, cfg);
+      drawText(out, 0, out.height - 1, std::wstring(i18n::tr(i18n::MsgId::SettingsReturn)), Style::FooterKey);
+      return;
+    case Screen::Help: renderHelp(out, 1); break;
+    case Screen::Processes: renderProcesses(out, 1, state); break;
+    default: renderDashboard(out, state, cfg); break;
   }
-
-  // Status line (one row above footer).
-  if (state.screen == Screen::Config && out.height >= 2 && state.statusLine && !state.statusLine->empty()) {
-    const int y = out.height - 2;
-    drawBodyLine(out, y, L"", Style::Default);
-    drawText(out, 0, y, widenAscii(*state.statusLine), Style::Warning);
-  }
+  if (out.height >= 2) renderFooter(out, state);
 }
 
 }  // namespace aiz

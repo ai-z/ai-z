@@ -1,16 +1,22 @@
 #pragma once
 
 #include <cstdint>
+#include <iosfwd>
+#include <map>
 #include <string>
 
 namespace aiz {
 
 inline constexpr char kDefaultCustomView[] = "builtin:compute-grid";
 
+inline constexpr char kSystemOverview[] = "builtin:system-overview";
+
 enum class TimelineAgg {
   Max,  // max in bucket (preserves spikes)
   Avg,  // average in bucket
 };
+
+enum class ColorTheme { Classic, Colorful };
 
 enum class MetricNameColor {
   Cyan,
@@ -77,9 +83,20 @@ struct Config {
   bool showRamBars = true;
   bool showVramBars = true;
 
+  bool showGpuMinimal = true;
+  bool showDiskMinimal = true;
+  bool showNetworkMinimal = true;
+
   // Sampling
   std::uint32_t refreshMs = 500;
   std::uint32_t timelineSamples = 120;
+
+  bool fahrenheit = false;
+  std::string language;  // Empty follows the system locale.
+
+  // Timelines
+  bool showInference = true;
+  bool compactGraphs = false;
 
   // Peak value display
   bool showPeakValues = true;
@@ -90,12 +107,18 @@ struct Config {
   TimelineGraphStyle timelineGraphStyle = TimelineGraphStyle::Braille;
 
   // UI colors
+  ColorTheme colorTheme = ColorTheme::Classic;
   MetricNameColor metricNameColor = MetricNameColor::Cyan;
   std::string customView = kDefaultCustomView;
 
+  // Dashboard overrides keyed by library ID, never by display title.
+  using ViewOptions = std::map<std::string, int>;
+  std::map<std::string, ViewOptions> viewOptions;
+
   static Config load();
   static std::string path();
-  void save() const;
+  void write(std::ostream& out) const;
+  bool save() const;
 };
 
 }  // namespace aiz

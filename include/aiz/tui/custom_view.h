@@ -69,6 +69,7 @@ struct ViewImportResult {
 std::optional<ViewDefinition> parseCustomView(std::string_view text, std::string& error);
 std::optional<ViewDefinition> loadCustomView(const std::filesystem::path& path, std::string& error,
                                             std::string* source = nullptr);
+const ViewEntry& systemOverview();
 std::vector<ViewEntry> loadCustomViews(const std::filesystem::path& userDirectory);
 ViewImportResult importCustomView(std::string_view source, const std::filesystem::path& userDirectory,
                                   const std::atomic<bool>& cancel);

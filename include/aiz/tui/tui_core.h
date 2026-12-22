@@ -2,6 +2,7 @@
 
 #include <aiz/bench/bench.h>
 #include <aiz/config/config.h>
+#include <aiz/i18n.h>
 #include <aiz/metrics/process_list.h>
 #include <aiz/tui/custom_view.h>
 
@@ -9,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -21,10 +23,13 @@
 namespace aiz {
 
 enum class Screen {
+  Overview,
   Timelines,
   Minimal,
   Custom,
   CustomPreview,
+  CustomPicker,
+  ViewSettings,
   Help,
   Benchmarks,
   Config,
@@ -33,7 +38,7 @@ enum class Screen {
 };
 
 constexpr bool isCustomDashboard(Screen screen) {
-  return screen == Screen::Custom || screen == Screen::CustomPreview;
+  return screen == Screen::Overview || screen == Screen::Custom || screen == Screen::CustomPreview;
 }
 
 enum class TimelineView {
@@ -50,14 +55,13 @@ enum class Command {
   NavHardware,
   NavBenchmarks,
   NavConfig,
-  NavMinimal,
   NavProcesses,
 
   Up,
   Down,
   Left,
   Right,
-  NextConfigColumn,
+  NextSection,
   Activate,
   Toggle,
   Save,
@@ -79,6 +83,9 @@ enum class Command {
   HardwarePageUp,
   HardwarePageDown,
 
+  ViewOverview,
+  ConfigureView,
+  ChooseCustomView,
   ViewTimelines,
   ViewBars,
   ViewMinimal,
@@ -201,13 +208,16 @@ struct TuiState {
     Vram,
   };
 
-  Screen screen = Screen::Timelines;
+  Screen screen = Screen::Overview;
+  Screen settingsFrom = Screen::Overview;
+  Config draft;
+  Screen dashboard() const { return screen == Screen::ViewSettings ? settingsFrom : screen; }
+  bool editingSettings() const { return screen == Screen::Config || screen == Screen::ViewSettings; }
   TimelineView timelineView = TimelineView::Timelines;
   std::size_t cpuBarsPage = 0;
 
   // Simple per-screen cursors.
   int configSel = 0;
-  int configCol = 0;  // Timelines, H. Bars, Custom View, Inference
   int inferenceSel = 0;
   bool inferenceEditing = false;
   int inferenceCursor = 0;
@@ -222,7 +232,8 @@ struct TuiState {
   std::string customImportError;
   int customScroll = 0;
   std::vector<ViewEntry> customViews;
-  std::optional<std::size_t> cycledCustomView;
+  std::string cycledCustomView;
+  std::string overrideViewId;
   std::optional<ViewDefinition> overrideView;
   CustomViewHistory customHistory;
   std::size_t customGpuCount = 0;
@@ -231,8 +242,8 @@ struct TuiState {
 
   BenchmarkView benchmarks;
 
-  // UI messages.
-  std::optional<std::string> statusLine;
+  bool settingsSaveFailed = false;
+  std::optional<i18n::MsgId> promptNotice;
 
   // Processes screen: latest snapshot of top processes.
   ProcessSort processSort = ProcessSort::Cpu;
@@ -322,6 +333,15 @@ enum class Style : std::uint16_t {
   Value = 5,
   Warning = 6,
   Muted = 10,
+  Cpu,
+  Gpu,
+  Memory,
+  Thermal,
+  Incoming,
+  Outgoing,
+  Inference,
+  Track,
+  PromptButton,
 };
 
 struct Viewport {

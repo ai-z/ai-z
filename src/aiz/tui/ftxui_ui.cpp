@@ -4,6 +4,7 @@
 
 #include <aiz/bench/bench.h>
 #include <aiz/hw/hardware_info.h>
+#include <aiz/i18n.h>
 #include <aiz/metrics/cpu_usage.h>
 #include <aiz/metrics/disk_bandwidth.h>
 #include <aiz/metrics/network_bandwidth.h>
@@ -71,6 +72,8 @@
 #include "ncurses_bootprobe.h"
 #include "ncurses_bench_rows.h"
 #include "tui_widgets.h"
+#include "../agent.h"
+#include "../platform/clipboard.h"
 #include "../metrics/inference.h"
 
 namespace aiz {
@@ -304,8 +307,34 @@ struct FtxuiStyle {
   bool bold = false;
 };
 
-static FtxuiStyle styleToFtxuiStyle(Style style) {
+static FtxuiStyle styleToFtxuiStyle(Style style, ColorTheme theme) {
   using namespace ftxui;
+
+  if (style == Style::PromptButton) return {.fg = Color::Black, .bg = 0xffd166_rgb, .bold = true};
+
+  if (theme == ColorTheme::Colorful) {
+    switch (style) {
+      case Style::Header: return {.fg = 0xc4a7ff_rgb, .bold = true};
+      case Style::FooterKey:
+      case Style::Hot: return {.fg = 0xffd166_rgb, .bold = true};
+      case Style::FooterBlock: return {.fg = 0x14182e_rgb, .bg = 0xb9a3ff_rgb};
+      case Style::FooterHot: return {.fg = 0x592042_rgb, .bg = 0xb9a3ff_rgb, .bold = true};
+      case Style::FooterActive: return {.fg = 0x102038_rgb, .bg = 0x58ebcf_rgb, .bold = true};
+      case Style::Section: return {.fg = 0x51ddf6_rgb};
+      case Style::Gpu:
+      case Style::Value: return {.fg = 0x62e6a6_rgb};
+      case Style::Cpu: return {.fg = 0x69afff_rgb};
+      case Style::Memory: return {.fg = 0xc1a0ff_rgb};
+      case Style::Thermal: return {.fg = 0xffa65c_rgb};
+      case Style::Incoming: return {.fg = 0x43dcca_rgb};
+      case Style::Outgoing: return {.fg = 0xff8cc8_rgb};
+      case Style::Inference: return {.fg = 0xffd166_rgb};
+      case Style::Track: return {.fg = 0x536786_rgb};
+      case Style::Muted: return {.fg = 0x9baac5_rgb};
+      case Style::Warning: return {.fg = 0xff707c_rgb, .bold = true};
+      default: return {};
+    }
+  }
 
   // Light-blue footer label background (requested).
   const Color footerBg = Color(173, 216, 230);  // "light blue"
@@ -339,8 +368,9 @@ static FtxuiStyle styleToFtxuiStyle(Style style) {
 }
 
 // Convert Frame to FTXUI Elements
-static ftxui::Element frameToElement(const Frame& frame) {
+static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme, ftxui::Box& promptButton) {
   using namespace ftxui;
+  promptButton = Box{.x_max = -1};
   
   std::vector<Element> lines;
   lines.reserve(static_cast<std::size_t>(frame.height));
@@ -398,10 +428,11 @@ static ftxui::Element frameToElement(const Frame& frame) {
       }
       
       Element elem = text(utf8);
-      const FtxuiStyle style = styleToFtxuiStyle(currentStyle);
+      const FtxuiStyle style = styleToFtxuiStyle(currentStyle, theme);
       if (style.fg) elem = elem | color(*style.fg);
       if (style.bg) elem = elem | bgcolor(*style.bg);
       if (style.bold) elem = elem | bold;
+      if (currentStyle == Style::PromptButton) elem = elem | reflect(promptButton);
       lineElements.push_back(elem);
     }
     
@@ -415,14 +446,14 @@ static ftxui::Element frameToElement(const Frame& frame) {
 static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
   using namespace ftxui;
   
-  // Quit (only q/Q, not ESC - ESC is for back navigation)
+  // Q always quits outside text entry.
   if (event == Event::Character('q') || event == Event::Character('Q')) {
     return Command::Quit;
   }
   
   // ESC goes back (or quits if on main screen)
   if (event == Event::Escape) {
-    if (currentScreen == Screen::Timelines) {
+    if (currentScreen == Screen::Overview) {
       return Command::Quit;
     }
     return Command::Back;
@@ -483,22 +514,17 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
       return Command::BenchReport;
     }
   } else if (currentScreen == Screen::Timelines || currentScreen == Screen::Minimal || isCustomDashboard(currentScreen)) {
-    // View modes on timeline screens
-    if (event == Event::Character('1')) {
-      return Command::ViewTimelines;
-    }
-    if (event == Event::Character('2')) {
-      return Command::ViewBars;
-    }
-    if (event == Event::Character('3')) {
-      return Command::ViewMinimal;
-    }
-    if (event == Event::Character('4')) {
-      return Command::ViewCustom;
-    }
+    if (event == Event::Character('1')) return Command::ViewOverview;
+    if (event == Event::Character('2')) return Command::ViewTimelines;
+    if (event == Event::Character('3')) return Command::ViewBars;
+    if (event == Event::Character('4'))
+      return currentScreen == Screen::Custom ? Command::ChooseCustomView : Command::ViewCustom;
     if (event == Event::Character('5')) return Command::CycleCustomViews;
+    if (event == Event::m || event == Event::M) return Command::ViewMinimal;
+    if (event == Event::v || event == Event::V) return Command::ConfigureView;
   }
-  if (isCustomDashboard(currentScreen)) {
+  if (currentScreen == Screen::CustomPicker && event == Event::Character('4')) return Command::ViewCustom;
+  if (isCustomDashboard(currentScreen) || currentScreen == Screen::CustomPicker) {
     if (event == Event::PageUp) return Command::CustomPageUp;
     if (event == Event::PageDown) return Command::CustomPageDown;
   }
@@ -513,9 +539,8 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
   }
   
   // Config screen actions
-  if (currentScreen == Screen::Config) {
-    if (event == Event::Tab) return Command::NextConfigColumn;
-    if (event == Event::Character('4')) return Command::ViewCustom;
+  if (currentScreen == Screen::Config || currentScreen == Screen::ViewSettings) {
+    if (event == Event::Tab) return Command::NextSection;
     if (event == Event::Character('s') || event == Event::Character('S')) {
       return Command::Save;
     }
@@ -578,6 +603,13 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     state.overrideView = loadCustomView(viewFile, error);
     if (!state.overrideView) {
       std::cerr << "Error loading view " << viewFile << ": " << error << '\n';
+      return 1;
+    }
+    std::error_code ec;
+    const auto path = std::filesystem::absolute(viewFile, ec).lexically_normal().generic_u8string();
+    state.overrideViewId = "file:" + std::string(path.begin(), path.end());
+    if (ec || state.overrideViewId.find_first_of("\r\n") != std::string::npos) {
+      std::cerr << "Invalid view path.\n";
       return 1;
     }
     state.screen = Screen::Custom;
@@ -795,7 +827,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   bool inferencePasting = false;
   bool importPasteInvalid = false;
 
-  const auto inViewPicker = [&] { return state.screen == Screen::Config && state.configCol == 2; };
+  const auto inViewPicker = [&] { return state.screen == Screen::CustomPicker; };
   const auto finishImport = [&] {
     if (!viewImport.valid() || viewImport.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     state.customImportPending = false;
@@ -810,23 +842,21 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       state.customImportEditing = inViewPicker();
       return;
     }
-    cfg.customView = result.entry->id;
-    state.overrideView.reset();
-    state.customScroll = 0;
     state.customImportSource.clear();
     state.customImportCursor = 0;
     state.customImportDone = true;
     const auto existing = std::find_if(state.customViews.begin(), state.customViews.end(), [&](const ViewEntry& entry) {
       return entry.id == result.entry->id;
     });
-    if (state.screen != Screen::CustomPreview) {
+    if (inViewPicker()) {
       state.customViewSel = static_cast<int>(existing - state.customViews.begin());
     }
     if (existing == state.customViews.end()) state.customViews.push_back(std::move(*result.entry));
     else *existing = std::move(*result.entry);
   };
   
-  // Renderer component
+  // Use the actual rendered bounds, including any wrapping and scrolling.
+  ftxui::Box promptButton{.x_max = -1};
   auto renderer = ftxui::Renderer([&] {
     // Get terminal dimensions
     int cols = ftxui::Terminal::Size().dimx;
@@ -841,6 +871,10 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     ensureTimelineCapacity(state.cpuTl, desiredSamples);
     ensureTimelineCapacity(state.cpuMaxTl, desiredSamples);
     ensureTimelineCapacity(state.gpuMemUtilTl, desiredSamples);
+    ensureTimelineCapacity(state.gpuClockTl, desiredSamples);
+    ensureTimelineCapacity(state.gpuMemClockTl, desiredSamples);
+    ensureTimelineCapacity(state.gpuEncTl, desiredSamples);
+    ensureTimelineCapacity(state.gpuDecTl, desiredSamples);
     ensureTimelineCapacity(state.ramTl, desiredSamples);
     ensureTimelineCapacity(state.vramTl, desiredSamples);
     ensureTimelineCapacity(state.diskTl, desiredSamples);
@@ -868,7 +902,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     
     // Convert to FTXUI element and force it to fill the terminal
     using namespace ftxui;
-    return frameToElement(frame) | size(WIDTH, EQUAL, cols) | size(HEIGHT, EQUAL, rows);
+    const auto theme = state.screen == Screen::Config ? state.draft.colorTheme : cfg.colorTheme;
+    return frameToElement(frame, theme, promptButton) | size(WIDTH, EQUAL, cols) | size(HEIGHT, EQUAL, rows);
   });
 
   // Event handler component
@@ -900,7 +935,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         } else if (state.inferenceSel == 3 && !inference::validEndpoint(value)) {
           state.inferenceError = "Use an HTTP(S) base URL without credentials, query or fragment.";
         } else {
-          inferenceSetting(cfg.inference, state.inferenceSel) = value;
+          inferenceSetting(state.draft.inference, state.inferenceSel) = value;
           state.inferenceEditing = false;
         }
       } else if (event == Event::CtrlU) {
@@ -911,6 +946,22 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         if (inferenceInput->OnEvent(event)) state.inferenceError.clear();
       }
       return true;
+    }
+
+    if (state.screen == Screen::Config) {
+      bool copy = event == ftxui::Event::p || event == ftxui::Event::P;
+      if (event.is_mouse()) {
+        const auto& mouse = event.mouse();
+        copy = mouse.button == ftxui::Mouse::Left && mouse.motion == ftxui::Mouse::Pressed &&
+               promptButton.Contain(mouse.x, mouse.y);
+      }
+      if (copy) {
+        using i18n::MsgId;
+        const auto result = platform::copyToClipboard(agentPrompt());
+        state.promptNotice = result == platform::CopyResult::Copied ? MsgId::PromptCopied :
+            result == platform::CopyResult::TerminalRequest ? MsgId::PromptSent : MsgId::PromptUnavailable;
+        return true;
+      }
     }
 
     if (inViewPicker() && state.customImportEditing) {
@@ -953,9 +1004,10 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       }
       return true;
     }
-    if (inViewPicker() && (event == ftxui::Event::i || event == ftxui::Event::I)) {
+    if ((inViewPicker() || state.screen == Screen::Custom) &&
+        (event == ftxui::Event::i || event == ftxui::Event::I)) {
+      if (!inViewPicker()) applyCommand(state, cfg, Command::ChooseCustomView);
       if (!state.customImportPending) {
-        state.statusLine.reset();
         state.customImportDone = false;
         state.customImportEditing = true;
         importPasting = false;
@@ -964,11 +1016,11 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     }
     
     // Speed controls
-    if (event == ftxui::Event::Character('+') || event == ftxui::Event::Character('=')) {
+    if (!state.editingSettings() && (event == ftxui::Event::Character('+') || event == ftxui::Event::Character('='))) {
       adjustRefreshMs(true);
       return true;
     }
-    if (event == ftxui::Event::Character('-') || event == ftxui::Event::Character('_')) {
+    if (!state.editingSettings() && (event == ftxui::Event::Character('-') || event == ftxui::Event::Character('_'))) {
       adjustRefreshMs(false);
       return true;
     }
@@ -985,46 +1037,18 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       return true;
     }
     
-    // Navigation
-    if (cmd == Command::NavHelp || cmd == Command::NavHardware || cmd == Command::NavBenchmarks ||
-        cmd == Command::NavConfig || cmd == Command::NavMinimal || cmd == Command::NavProcesses ||
-        cmd == Command::Back || cmd == Command::Up || cmd == Command::Down ||
-        cmd == Command::Left || cmd == Command::Right || cmd == Command::NextConfigColumn ||
-        cmd == Command::CustomPageUp || cmd == Command::CustomPageDown) {
-      if (cmd == Command::NavConfig && state.screen != Screen::CustomPreview) state.customViews = loadCustomViews(viewsDir);
+    if (state.screen == Screen::Custom && cmd == Command::Activate) cmd = Command::ChooseCustomView;
+    if (cmd == Command::ChooseCustomView) state.customViews = loadCustomViews(viewsDir);
+    if (state.editingSettings() || state.screen == Screen::CustomPicker ||
+        cmd == Command::NavHelp || cmd == Command::NavHardware || cmd == Command::NavBenchmarks ||
+        cmd == Command::NavConfig || cmd == Command::NavProcesses || cmd == Command::Back ||
+        state.screen == Screen::Timelines || state.screen == Screen::Minimal || isCustomDashboard(state.screen)) {
       const auto size = ftxui::Terminal::Size();
       applyCommand(state, cfg, cmd, {size.dimx, size.dimy});
-      if (state.screen == Screen::Hardware || state.screen == Screen::Benchmarks) {
-        ensureHardwareAndBenches();
-      }
+      if (state.screen == Screen::Hardware || state.screen == Screen::Benchmarks) ensureHardwareAndBenches();
       return true;
     }
-    
-    if (cmd == Command::ViewCustom ||
-        ((state.screen == Screen::Timelines || state.screen == Screen::Minimal || isCustomDashboard(state.screen)) &&
-         (cmd == Command::ViewTimelines || cmd == Command::ViewBars || cmd == Command::ViewMinimal ||
-          cmd == Command::CycleCustomViews))) {
-      applyCommand(state, cfg, cmd);
-      return true;
-    }
-    if (state.screen == Screen::Timelines && state.timelineView == TimelineView::Bars &&
-        (cmd == Command::CpuBarsPageUp || cmd == Command::CpuBarsPageDown)) {
-      const auto size = ftxui::Terminal::Size();
-      applyCommand(state, cfg, cmd, {size.dimx, size.dimy});
-      return true;
-    }
-    
-    if (state.screen == Screen::Config &&
-        (cmd == Command::Toggle || cmd == Command::Defaults || cmd == Command::Save ||
-         cmd == Command::Activate || cmd == Command::Left || cmd == Command::Right)) {
-      applyCommand(state, cfg, cmd);
-      return true;
-    }
-    if (state.screen == Screen::CustomPreview && cmd == Command::Activate) {
-      applyCommand(state, cfg, cmd);
-      return true;
-    }
-    
+
     if (state.screen == Screen::Hardware) {
       if (cmd == Command::Refresh) {
         refreshHardware();
@@ -1103,8 +1127,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       {
         std::lock_guard lock(stateMutex);
         showProcesses = state.screen == Screen::Processes;
-        if (isCustomDashboard(state.screen)) {
-          if (const auto* view = activeCustomView(state, cfg)) {
+        if (isCustomDashboard(state.dashboard())) {
+          if (const auto view = activeCustomView(state, state.editingSettings() ? state.draft : cfg)) {
             cpuProcessRows = view->cpuProcessRows;
             ramProcessRows = view->ramProcessRows;
           }
@@ -1370,11 +1394,11 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       // Update timelines
       state.cpuTl.push(cpu ? cpu->value : 0.0);
       state.cpuMaxTl.push(state.latest.cpuMax ? state.latest.cpuMax->value : 0.0);
-      state.gpuMemUtilTl.push((gpuMemUtil && (cfg.showGpuMem || cfg.showGpuMemBars)) ? gpuMemUtil->value : 0.0);
-      state.gpuClockTl.push((gpuClock && (cfg.showGpuClock || cfg.showGpuClockBars)) ? gpuClock->value : 0.0);
-      state.gpuMemClockTl.push((gpuMemClock && (cfg.showGpuMemClock || cfg.showGpuMemClockBars)) ? gpuMemClock->value : 0.0);
-      state.gpuEncTl.push((gpuEnc && (cfg.showGpuEnc || cfg.showGpuEncBars)) ? gpuEnc->value : 0.0);
-      state.gpuDecTl.push((gpuDec && (cfg.showGpuDec || cfg.showGpuDecBars)) ? gpuDec->value : 0.0);
+      state.gpuMemUtilTl.push(gpuMemUtil ? gpuMemUtil->value : 0.0);
+      state.gpuClockTl.push(gpuClock ? gpuClock->value : 0.0);
+      state.gpuMemClockTl.push(gpuMemClock ? gpuMemClock->value : 0.0);
+      state.gpuEncTl.push(gpuEnc ? gpuEnc->value : 0.0);
+      state.gpuDecTl.push(gpuDec ? gpuDec->value : 0.0);
       state.ramTl.push(ramPct ? ramPct->value : 0.0);
       state.vramTl.push(vramPct ? vramPct->value : 0.0);
       state.diskReadTl.push(diskRead ? diskRead->value : 0.0);
@@ -1426,7 +1450,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       for (unsigned int i = 0; i < gpuCount; ++i) {
         const auto& s = (i < gpuSamples.size()) ? gpuSamples[i] : std::optional<Sample>{};
         if (i < state.gpuTls.size()) {
-          state.gpuTls[i].push((s && (cfg.showGpu || cfg.showGpuBars)) ? s->value : 0.0);
+          state.gpuTls[i].push(s ? s->value : 0.0);
         }
       }
       

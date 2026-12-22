@@ -1,12 +1,45 @@
 # Custom views
 
-Press `4` in AI-Z to open your selected dashboard. Press `5` to cycle through dashboards without changing your selection.
+AI-Z starts on **System Overview**. Press `1` to return home, `2` for Timelines, `3` for H. Bars or `4` for Custom. Press `M` for the compact Minimal display. A file passed with `--view` opens directly.
+
+## Configure this view
+
+Press `V` at the top of a dashboard. Use the arrow keys to move and change values, Space to toggle a setting, and Tab to jump between sections. Wide terminals show a live preview beside the settings. Press `S` to save or `Esc` to discard your changes. Press `D` to restore the current view's defaults, then `S` to keep them.
+
+On System Overview, you can hide panels, sort the process list by CPU or RAM and change its row count. Timelines and H. Bars have independent metric lists. Timelines also has graph and peak settings.
+
+Custom views get controls from their JSON layout. Give a row or column a title to let people hide its widgets together. A repeated layout shares its settings across all devices. Its column count is a maximum, so the layout can still stack on narrow terminals. AI-Z saves preferences in `config.ini` and leaves the JSON file unchanged. Each imported copy has its own preferences, even if two copies have the same title.
+
+Press `F4` or `C` for app settings, including sampling, metric colors, temperature units, language and inference sources. An explicit `--lang` or `AI_Z_LANG` takes precedence over the saved language at startup.
+
+Under **Appearance**, select **Color theme** and press Space to preview **Colorful**. CPU graphs turn blue, GPU graphs green and memory graphs purple. Incoming and outgoing traffic use teal and pink. Press `S` to keep the theme across views or `Esc` to cancel. **Classic** is the default.
+
+## Use a coding assistant
+
+Open **Config** with `F4`. In the **Use AI-Z with your coding assistant** box below the settings, click **P Copy AI prompt** or press `P`. Paste the text into Claude Code, Codex, Copilot or another assistant with access to the same machine. Add a request such as
+
+> Create a dashboard called Training with CPU history and a VRAM bar for each GPU. Validate it and make it my selected Custom view.
+
+The prompt names the running executable and tells the assistant how to read its built-in guide. Copying it leaves your settings and telemetry out of the clipboard. The assistant needs permission to run local commands and to write files for changes. Restart AI-Z after external edits. Press `4` to open your selected dashboard.
+
+If clipboard access is unavailable, run `ai-z --agent prompt` and copy the output. Use the same AI-Z executable you use for monitoring. Linux can use `wl-copy`, `xclip`, `xsel` or a terminal that accepts OSC 52 clipboard requests.
+
+| Command | What it provides |
+| --- | --- |
+| `ai-z --agent guide` | A standalone `SKILL.md` with a working example. You can save it as `ai-z/SKILL.md` in an assistant's skills directory. |
+| `ai-z --agent paths` | JSON with the config file and user views directory for this account. |
+| `ai-z --agent defaults` | The default settings for this build. |
+| `ai-z --agent schema` | The dashboard JSON schema and available metric IDs. |
+| `ai-z --check-view FILE` | A dashboard validation result and a nonzero exit code for errors. |
+| `ai-z --snapshot` | One JSON sample of the machine's telemetry. |
 
 ## Preview and import
 
-1. Press `F4` and tab to **Custom View**.
-2. Highlight a view and press `4` to preview. Use `Left` and `Right` to browse, `Enter` to select, or `Esc` to return without selecting. Press `S` in Config to remember your selection.
-3. To add a view, press `I` in the picker and paste a local JSON path or a direct HTTPS link, such as a GitHub **Raw** URL. AI-Z validates the file and saves a local copy. It works offline after import.
+1. Press `4` to open Custom. Press `4` again or `Enter` to open the picker.
+2. Highlight a view and press `4` to preview. Use `Left` and `Right` to browse, `Enter` to save and open a view, or `Esc` to return without selecting.
+3. To add a view, press `I` in Custom or the picker and paste a local JSON path or a direct HTTPS link, such as a GitHub **Raw** URL. AI-Z validates the file and saves a local copy. Press `Enter` to select the imported dashboard. It works offline after import.
+
+Press `5` to cycle through custom dashboards. During the session, `4` returns to the last dashboard you visited. The picker remembers your explicit selection across restarts.
 
 ## Make a dashboard
 
@@ -32,7 +65,7 @@ GPU Fleet shows memory controller activity (`gpu.memory.activity`) separately fr
 
 ## LLM inference
 
-**Timelines** (press `1`) and **System Overview** show an inference panel when a server is present. Select System Overview in **F4 → Custom View** or preview it from the repository root with `./build/ai-z --view examples/views/system-overview.json`. The dashboard scrolls so you can see all servers even on a small terminal. Add `--debug` to try a simulated server without contacting any real ones.
+**System Overview** (`1`) and **Timelines** (`2`) show an inference panel when a server is present. Use `V` to hide the panel on either view. System Overview scrolls so you can see all servers even on a small terminal. Run `./build/ai-z --debug` to try a simulated server without contacting any real ones.
 
 The generation chart shows **server throughput** in tokens per second, summed across concurrent requests. The collector polls about once per second. A first sample, changed task set, missing counter or reset leaves a gap until a rate can be calculated. Idle llama.cpp slots show 0. A short request can finish between polls. Check **Last** for the completed request's reported speed.
 
