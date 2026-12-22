@@ -32,6 +32,7 @@ const ViewEntry* currentCustomEntry(const TuiState& state, const Config& cfg);
 std::optional<ViewDefinition> activeCustomView(const TuiState& state, const Config& cfg);
 void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd);
 void renderSettings(Frame& frame, const TuiState& state);
+std::pair<int, std::wstring> promptButton(int columns);
 void renderDashboard(Frame& frame, const TuiState& state, const Config& cfg);
 Style metricNameStyle(const Config& cfg);
 Style metricAccent(const Config& cfg, ViewMetric metric);

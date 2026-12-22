@@ -14,6 +14,25 @@ Press `F4` or `C` for app settings, including sampling, metric colors, temperatu
 
 Under **Appearance**, select **Color theme** and press Space to preview **Colorful**. CPU graphs turn blue, GPU graphs green and memory graphs purple. Incoming and outgoing traffic use teal and pink. Press `S` to keep the theme across views or `Esc` to cancel. **Classic** is the default.
 
+## Use a coding assistant
+
+Open **Config** with `F4`. Click **P Copy AI prompt** or press `P`. Paste the text into Claude Code, Codex, Copilot or another assistant with access to the same machine. Add a request such as
+
+> Create a dashboard called Training with CPU history and a VRAM bar for each GPU. Validate it and make it my selected Custom view.
+
+The prompt names the running executable and tells the assistant how to read its built-in guide. Copying it leaves your settings and telemetry out of the clipboard. The assistant needs permission to run local commands and to write files for changes. Restart AI-Z after external edits. Press `4` to open your selected dashboard.
+
+If clipboard access is unavailable, run `ai-z --agent prompt` and copy the output. Use the same AI-Z executable you use for monitoring. Linux can use `wl-copy`, `xclip`, `xsel` or a terminal that accepts OSC 52 clipboard requests.
+
+| Command | What it provides |
+| --- | --- |
+| `ai-z --agent guide` | A standalone `SKILL.md` with a working example. You can save it as `ai-z/SKILL.md` in an assistant's skills directory. |
+| `ai-z --agent paths` | JSON with the config file and user views directory for this account. |
+| `ai-z --agent defaults` | The default settings for this build. |
+| `ai-z --agent schema` | The dashboard JSON schema and available metric IDs. |
+| `ai-z --check-view FILE` | A dashboard validation result and a nonzero exit code for errors. |
+| `ai-z --snapshot` | One JSON sample of the machine's telemetry. |
+
 ## Preview and import
 
 1. Press `4` to open Custom. Press `4` again or `Enter` to open the picker.

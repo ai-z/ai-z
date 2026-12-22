@@ -224,6 +224,12 @@ bool Config::save() const {
   if (ec) return false;
 
   std::ofstream out(path);
+  write(out);
+  out.close();
+  return !out.fail();
+}
+
+void Config::write(std::ostream& out) const {
   out << "# ai-z config\n";
   out << "showCpu=" << (showCpu ? "true" : "false") << "\n";
   out << "showCpuHot=" << (showCpuHot ? "true" : "false") << "\n";
@@ -287,8 +293,6 @@ bool Config::save() const {
     for (const auto& [key, value] : options)
       out << "viewOption=" << std::quoted(id) << ' ' << std::quoted(key) << ' ' << value << '\n';
   }
-  out.close();
-  return !out.fail();
 }
 
 }  // namespace aiz

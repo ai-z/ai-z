@@ -1,6 +1,8 @@
 #include <aiz/bench/bench.h>
 #include <aiz/tui/tui_core.h>
+#include <nlohmann/json.hpp>
 
+#include "../src/aiz/agent.h"
 #include "test_framework.h"
 
 #include <chrono>
@@ -8,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -47,6 +50,40 @@ struct TemporaryConfig {
 };
 
 }  // namespace
+
+TEST_CASE("Assistant resources work without a checkout or saved config and keep personal settings private") {
+  TemporaryConfig temp;
+  const auto resource = [](std::string_view name) {
+    std::ostringstream out;
+    REQUIRE(aiz::printAgentResource(name, out));
+    return out.str();
+  };
+  const auto paths = nlohmann::json::parse(resource("paths"));
+  REQUIRE(std::filesystem::path(paths.at("config").get<std::string>()) == aiz::Config::path());
+  REQUIRE(std::filesystem::path(paths.at("views").get<std::string>()) == temp.dir / "ai-z" / "views");
+  const auto schema = nlohmann::json::parse(resource("schema"));
+  REQUIRE(schema.at("properties").at("version").at("const") == 1);
+  const auto guide = resource("guide");
+  const auto start = guide.find("```json\n");
+  REQUIRE(start != std::string::npos);
+  const auto end = guide.find("\n```", start);
+  REQUIRE(end != std::string::npos);
+  std::string error;
+  REQUIRE(aiz::parseCustomView(guide.substr(start + 8, end - start - 8), error).has_value());
+  REQUIRE(!std::filesystem::exists(temp.dir));
+
+  aiz::Config cfg;
+  cfg.inference.endpoint = "http://private.example";
+  cfg.colorTheme = aiz::ColorTheme::Colorful;
+  REQUIRE(cfg.save());
+  REQUIRE(resource("prompt") == aiz::agentPrompt() + "\n");
+  REQUIRE(aiz::agentPrompt().find("--agent guide") != std::string::npos);
+  REQUIRE(aiz::agentPrompt().find("private.example") == std::string::npos);
+  const auto defaults = resource("defaults");
+  REQUIRE(defaults.find("private.example") == std::string::npos);
+  REQUIRE(defaults.find("colorTheme=classic") != std::string::npos);
+  REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::Colorful);
+}
 
 TEST_CASE("Custom JSON rejects invalid widget bindings and structural errors") {
   std::string error;
@@ -579,9 +616,14 @@ TEST_CASE("Config has independent inference controls and an optional endpoint ed
   const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
   cfg.inference.endpoint = "http://localhost:1234";
   press(aiz::Command::NavConfig);
-  press(aiz::Command::NextSection);
-  press(aiz::Command::NextSection);
   aiz::Frame frame;
+  for (int width : {32, 72, 120}) {
+    aiz::renderFrame(frame, {width, 24}, state, cfg, false);
+    REQUIRE(rowText(frame, 23).find(L"P Copy AI prompt") != std::wstring::npos);
+    REQUIRE(rowText(frame, 23).find(L"Esc") != std::wstring::npos);
+  }
+  press(aiz::Command::NextSection);
+  press(aiz::Command::NextSection);
   aiz::renderFrame(frame, {88, 20}, state, cfg, false);
   REQUIRE(shows(frame, L"Inference"));
   REQUIRE(shows(frame, L"Local discovery"));
@@ -597,6 +639,8 @@ TEST_CASE("Config has independent inference controls and an optional endpoint ed
   press(aiz::Command::Activate);
   REQUIRE(state.inferenceEditing);
   REQUIRE(state.inferenceInput == cfg.inference.endpoint);
+  aiz::renderFrame(frame, {88, 20}, state, cfg, false);
+  REQUIRE(!shows(frame, L"Copy AI prompt"));
 }
 
 TEST_CASE("Overview previews apply only to the draft and save an independent process layout") {

@@ -2,6 +2,7 @@
 
 #include <aiz/bench/bench.h>
 #include <aiz/config/config.h>
+#include <aiz/i18n.h>
 #include <aiz/metrics/process_list.h>
 #include <aiz/tui/custom_view.h>
 
@@ -9,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -241,6 +243,7 @@ struct TuiState {
   BenchmarkView benchmarks;
 
   bool settingsSaveFailed = false;
+  std::optional<i18n::MsgId> promptNotice;
 
   // Processes screen: latest snapshot of top processes.
   ProcessSort processSort = ProcessSort::Cpu;

@@ -285,6 +285,7 @@ std::optional<ViewDefinition> activeCustomView(const TuiState& state, const Conf
 }
 
 void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
+  state.promptNotice.reset();
   if (cmd == Command::Back || cmd == Command::Save) {
     if (cmd == Command::Save) {
       if (!state.draft.save()) {
@@ -325,6 +326,18 @@ void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
       state.inferenceEditing = true;
     }
   }
+}
+
+// Use the same bounds to render the Config action and handle mouse clicks.
+std::pair<int, std::wstring> promptButton(int columns) {
+  const int width = std::min(columns, 72);
+  const int pad = width >= 30 ? 1 : 0;
+  const int available = width - 2 * pad;
+  if (available < 10) return {0, {}};
+  auto text = L" " + label(MsgId::CopyPrompt) + L" ";
+  if (textWidth(text) + 7 > static_cast<std::size_t>(available)) text = L" " + label(MsgId::CopyPromptShort) + L" ";
+  if (textWidth(text) + 7 > static_cast<std::size_t>(available)) text = L" P ";
+  return {(columns - width) / 2 + width - pad - static_cast<int>(textWidth(text)), text};
 }
 
 void renderSettings(Frame& out, const TuiState& state) {
@@ -406,14 +419,29 @@ void renderSettings(Frame& out, const TuiState& state) {
     }
   }
   if (out.height > 2) {
-    if (state.settingsSaveFailed) write(bottom, tr(MsgId::SettingsSaveError), Style::Warning);
+    if (state.promptNotice) {
+      if (textWidth(tr(*state.promptNotice)) <= static_cast<std::size_t>(available))
+        write(bottom, tr(*state.promptNotice), Style::FooterKey);
+      else if (state.promptNotice == MsgId::PromptCopied)
+        write(bottom, tr(MsgId::PromptCopiedShort), Style::FooterKey);
+      else
+        write(bottom, L"ai-z --agent prompt", Style::FooterKey);
+    } else if (state.settingsSaveFailed) write(bottom, tr(MsgId::SettingsSaveError), Style::Warning);
     else if (textWidth(tr(MsgId::SettingsKeys)) <= static_cast<std::size_t>(available))
       write(bottom, tr(MsgId::SettingsKeys), Style::Muted);
     else write(bottom, tr(MsgId::SettingsKeysShort), Style::Muted);
   }
   if (out.height > 1) {
     auto actions = label(global ? MsgId::SettingsSaveApp : MsgId::SettingsSave) + L"   " + label(MsgId::SettingsCancel);
-    if (textWidth(actions) > static_cast<std::size_t>(available)) actions = L"S  Esc";
+    int room = available;
+    if (global) {
+      const auto [left, text] = promptButton(out.width);
+      if (!text.empty()) {
+        drawText(out, left, out.height - 1, text, Style::FooterBlock);
+        room = left - x - pad - 1;
+      }
+    }
+    if (textWidth(actions) > static_cast<std::size_t>(room)) actions = L"S  Esc";
     write(out.height - 1, actions, Style::FooterKey);
   }
 }

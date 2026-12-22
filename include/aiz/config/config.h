@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iosfwd>
 #include <map>
 #include <string>
 
@@ -116,6 +117,7 @@ struct Config {
 
   static Config load();
   static std::string path();
+  void write(std::ostream& out) const;
   bool save() const;
 };
 

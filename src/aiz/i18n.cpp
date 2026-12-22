@@ -76,6 +76,12 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::SettingsKeysShort: return L"↑↓ Move  Space Change  D Reset";
     case MsgId::SettingsKeys: return L"↑↓ Select   Space Change   Tab Section   D Reset";
     case MsgId::SettingsSaveError: return L"Could not save config";
+    case MsgId::CopyPrompt: return L"P Copy AI prompt";
+    case MsgId::CopyPromptShort: return L"P Copy";
+    case MsgId::PromptCopied: return L"Prompt copied. Paste into Claude Code, Codex or Copilot.";
+    case MsgId::PromptCopiedShort: return L"Prompt copied";
+    case MsgId::PromptSent: return L"Sent to terminal. If paste fails, run ai-z --agent prompt";
+    case MsgId::PromptUnavailable: return L"Clipboard unavailable. Run ai-z --agent prompt";
     case MsgId::SettingsReturn: return L"Esc Back";
     case MsgId::SettingsScroll: return L"↑↓ PgUp/PgDn Scroll";
     case MsgId::SettingsSources: return L"Connected sources";
@@ -268,6 +274,12 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::SettingsKeysShort: return L"↑↓ 选择  空格 更改  D 重置";
     case MsgId::SettingsKeys: return L"↑↓ 选择   空格 更改   Tab 分组   D 重置";
     case MsgId::SettingsSaveError: return L"无法保存配置";
+    case MsgId::CopyPrompt: return L"P 复制 AI 提示词";
+    case MsgId::CopyPromptShort: return L"P 复制";
+    case MsgId::PromptCopied: return L"提示词已复制，可粘贴到 Claude Code、Codex 或 Copilot。";
+    case MsgId::PromptCopiedShort: return L"提示词已复制";
+    case MsgId::PromptSent: return L"已发送到终端。如无法粘贴，请运行 ai-z --agent prompt";
+    case MsgId::PromptUnavailable: return L"剪贴板不可用，请运行 ai-z --agent prompt";
     case MsgId::SettingsReturn: return L"Esc 返回";
     case MsgId::SettingsScroll: return L"↑↓ PgUp/PgDn 滚动";
     case MsgId::SettingsSources: return L"已连接的数据源";

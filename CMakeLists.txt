@@ -258,6 +258,12 @@ endif()
 if (AI_Z_BUILD_CLI)
   add_executable(ai-z src/main.cpp)
   target_link_libraries(ai-z PRIVATE aiz-core)
+  if (AI_Z_PLATFORM_LINUX)
+    target_sources(ai-z PRIVATE src/aiz/platform/linux/clipboard_linux.cpp)
+  elseif (AI_Z_PLATFORM_WINDOWS)
+    target_sources(ai-z PRIVATE src/aiz/platform/windows/clipboard_windows.cpp)
+    target_link_libraries(ai-z PRIVATE user32)
+  endif()
 
   # Windows: embed application icon and version info
   if (AI_Z_PLATFORM_WINDOWS)
@@ -342,6 +348,14 @@ if (AI_Z_BUILD_CLI)
   endforeach()
   configure_file(src/aiz/tui/view_presets.inc.in "${AI_Z_GENERATED_DIR}/view_presets.inc" @ONLY)
 
+  # Ship the assistant guide and schema inside the CLI, including portable builds.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/skills/ai-z/SKILL.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/views/view.schema.json")
+  file(READ "skills/ai-z/SKILL.md" AI_Z_AGENT_GUIDE)
+  file(READ "examples/views/view.schema.json" AI_Z_VIEW_SCHEMA)
+  configure_file(src/aiz/agent_resources.inc.in "${AI_Z_GENERATED_DIR}/agent_resources.inc" @ONLY)
+
   add_library(aiz-custom-view STATIC src/aiz/tui/custom_view.cpp src/aiz/tui/custom_view_import.cpp)
   target_include_directories(aiz-custom-view PUBLIC include PRIVATE "${AI_Z_GENERATED_DIR}")
   target_link_libraries(aiz-custom-view PRIVATE nlohmann_json::nlohmann_json CURL::libcurl)
@@ -353,8 +367,9 @@ if (AI_Z_BUILD_CLI)
     target_sources(aiz-inference PRIVATE src/aiz/platform/linux/inference_linux.cpp)
   endif()
   target_link_libraries(aiz-inference PRIVATE aiz-core nlohmann_json::nlohmann_json CURL::libcurl)
-  target_link_libraries(ai-z PRIVATE aiz-custom-view aiz-inference)
+  target_link_libraries(ai-z PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
   target_sources(ai-z PRIVATE
+    src/aiz/agent.cpp
     src/aiz/tui/ftxui_ui.cpp
     src/aiz/tui/tui_core.cpp
     src/aiz/tui/tui_settings.cpp

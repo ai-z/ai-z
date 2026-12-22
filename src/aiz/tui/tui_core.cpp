@@ -235,6 +235,7 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
       state.settingsFrom = state.screen;
       state.configSel = 0;
       state.settingsSaveFailed = false;
+      state.promptNotice.reset();
       state.screen = cmd == Command::NavConfig ? Screen::Config : Screen::ViewSettings;
       return;
     case Command::Back:
@@ -1593,7 +1594,7 @@ static void renderHelp(Frame& out, int bodyTop) {
       "  4 again or Enter in Custom opens the picker. I imports a dashboard.",
       "  Hardware   Device overview. D for details, Space to fold, R to refresh",
       "  Benchmarks Run AI and bandwidth benchmarks",
-      "  F4 Config  App settings and inference sources",
+      "  F4 Config  App settings and colors. P copies the AI prompt.",
       "  5 Cycle    Switch to the next custom dashboard",
       "  Processes  Per-process CPU/GPU usage (when available)",
       "  Help       This help screen",
@@ -1601,6 +1602,8 @@ static void renderHelp(Frame& out, int bodyTop) {
       "Options:",
       "  --debug      Run with synthetic/fake timelines",
       "  --view FILE  Preview a custom JSON dashboard",
+      "  --check-view FILE  Validate a dashboard without opening it",
+      "  --agent guide      Read the local AI assistant guide",
       "  --help, -h   Show help and exit",
       "  --version    Print version and exit",
       "  --lang TAG   UI language (en, zh-CN). Also reads AI_Z_LANG / LANG",

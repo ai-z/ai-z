@@ -22,6 +22,13 @@ Run with synthetic/fake timelines (useful for debugging the timeline renderer).
 .BI \-\-view " FILE"
 Preview a custom JSON dashboard without changing the saved selection.
 .TP
+.BI \-\-check\-view " FILE"
+Check a dashboard with the built-in parser and exit. Invalid dashboards return a nonzero status.
+.TP
+.BI \-\-agent " RESOURCE"
+Print the assistant prompt (prompt), portable skill (guide), config and dashboard paths
+(paths), dashboard JSON schema (schema) or built-in settings (defaults).
+.TP
 .BR \-\-snapshot
 Write a JSON snapshot. Missing readings are omitted. For GPU entries,
 memory_activity is controller load and vram_util is occupied memory.
@@ -50,11 +57,13 @@ Benchmarks
 or
 .B C
 App settings for sampling, appearance, language and inference sources.
+Under Appearance, switch between Classic and Colorful.
+Press P in Config to copy a prompt for a coding assistant.
 .TP
 .B F5
 or
 .B P
-Processes. Linux AMD GPUs can show per-process VRAM, GTT and engine activity
+Processes outside Config. Linux AMD GPUs can show per-process VRAM, GTT and engine activity
 when the driver supplies DRM client counters.
 .TP
 .B F10

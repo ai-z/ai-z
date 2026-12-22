@@ -4,6 +4,7 @@
 
 #include <aiz/bench/bench.h>
 #include <aiz/hw/hardware_info.h>
+#include <aiz/i18n.h>
 #include <aiz/metrics/cpu_usage.h>
 #include <aiz/metrics/disk_bandwidth.h>
 #include <aiz/metrics/network_bandwidth.h>
@@ -71,6 +72,8 @@
 #include "ncurses_bootprobe.h"
 #include "ncurses_bench_rows.h"
 #include "tui_widgets.h"
+#include "../agent.h"
+#include "../platform/clipboard.h"
 #include "../metrics/inference.h"
 
 namespace aiz {
@@ -938,6 +941,25 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         if (inferenceInput->OnEvent(event)) state.inferenceError.clear();
       }
       return true;
+    }
+
+    if (state.screen == Screen::Config) {
+      bool copy = event == ftxui::Event::p || event == ftxui::Event::P;
+      if (event.is_mouse()) {
+        const auto& mouse = event.mouse();
+        const auto size = ftxui::Terminal::Size();
+        const auto [left, text] = promptButton(size.dimx);
+        copy = mouse.button == ftxui::Mouse::Left && mouse.motion == ftxui::Mouse::Pressed &&
+               size.dimy > 1 && mouse.y == size.dimy - 1 && mouse.x >= left &&
+               mouse.x < left + static_cast<int>(textWidth(text));
+      }
+      if (copy) {
+        using i18n::MsgId;
+        const auto result = platform::copyToClipboard(agentPrompt());
+        state.promptNotice = result == platform::CopyResult::Copied ? MsgId::PromptCopied :
+            result == platform::CopyResult::TerminalRequest ? MsgId::PromptSent : MsgId::PromptUnavailable;
+        return true;
+      }
     }
 
     if (inViewPicker() && state.customImportEditing) {
