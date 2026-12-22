@@ -177,6 +177,8 @@ add_library(aiz-core STATIC ${AI_Z_CORE_SOURCES} ${AI_Z_PLATFORM_SOURCES})
 set_target_properties(aiz-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(aiz-core PUBLIC include)
 target_include_directories(aiz-core PUBLIC ${AI_Z_GENERATED_DIR})
+# Read localized labels and symbols consistently in the core, CLI and tests.
+target_compile_options(aiz-core PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>")
 
 # Platform compile definitions for core library
 target_compile_definitions(aiz-core PUBLIC
