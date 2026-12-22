@@ -15,6 +15,8 @@ enum class TimelineAgg {
   Avg,  // average in bucket
 };
 
+enum class ColorTheme { Classic, Colorful };
+
 enum class MetricNameColor {
   Cyan,
   White,
@@ -104,6 +106,7 @@ struct Config {
   TimelineGraphStyle timelineGraphStyle = TimelineGraphStyle::Braille;
 
   // UI colors
+  ColorTheme colorTheme = ColorTheme::Classic;
   MetricNameColor metricNameColor = MetricNameColor::Cyan;
   std::string customView = kDefaultCustomView;
 

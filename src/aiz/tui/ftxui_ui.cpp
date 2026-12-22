@@ -304,8 +304,32 @@ struct FtxuiStyle {
   bool bold = false;
 };
 
-static FtxuiStyle styleToFtxuiStyle(Style style) {
+static FtxuiStyle styleToFtxuiStyle(Style style, ColorTheme theme) {
   using namespace ftxui;
+
+  if (theme == ColorTheme::Colorful) {
+    switch (style) {
+      case Style::Header: return {.fg = 0xc4a7ff_rgb, .bold = true};
+      case Style::FooterKey:
+      case Style::Hot: return {.fg = 0xffd166_rgb, .bold = true};
+      case Style::FooterBlock: return {.fg = 0x14182e_rgb, .bg = 0xb9a3ff_rgb};
+      case Style::FooterHot: return {.fg = 0x592042_rgb, .bg = 0xb9a3ff_rgb, .bold = true};
+      case Style::FooterActive: return {.fg = 0x102038_rgb, .bg = 0x58ebcf_rgb, .bold = true};
+      case Style::Section: return {.fg = 0x51ddf6_rgb};
+      case Style::Gpu:
+      case Style::Value: return {.fg = 0x62e6a6_rgb};
+      case Style::Cpu: return {.fg = 0x69afff_rgb};
+      case Style::Memory: return {.fg = 0xc1a0ff_rgb};
+      case Style::Thermal: return {.fg = 0xffa65c_rgb};
+      case Style::Incoming: return {.fg = 0x43dcca_rgb};
+      case Style::Outgoing: return {.fg = 0xff8cc8_rgb};
+      case Style::Inference: return {.fg = 0xffd166_rgb};
+      case Style::Track: return {.fg = 0x536786_rgb};
+      case Style::Muted: return {.fg = 0x9baac5_rgb};
+      case Style::Warning: return {.fg = 0xff707c_rgb, .bold = true};
+      case Style::Default: return {};
+    }
+  }
 
   // Light-blue footer label background (requested).
   const Color footerBg = Color(173, 216, 230);  // "light blue"
@@ -339,7 +363,7 @@ static FtxuiStyle styleToFtxuiStyle(Style style) {
 }
 
 // Convert Frame to FTXUI Elements
-static ftxui::Element frameToElement(const Frame& frame) {
+static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme) {
   using namespace ftxui;
   
   std::vector<Element> lines;
@@ -398,7 +422,7 @@ static ftxui::Element frameToElement(const Frame& frame) {
       }
       
       Element elem = text(utf8);
-      const FtxuiStyle style = styleToFtxuiStyle(currentStyle);
+      const FtxuiStyle style = styleToFtxuiStyle(currentStyle, theme);
       if (style.fg) elem = elem | color(*style.fg);
       if (style.bg) elem = elem | bgcolor(*style.bg);
       if (style.bold) elem = elem | bold;
@@ -870,7 +894,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     
     // Convert to FTXUI element and force it to fill the terminal
     using namespace ftxui;
-    return frameToElement(frame) | size(WIDTH, EQUAL, cols) | size(HEIGHT, EQUAL, rows);
+    const auto theme = state.screen == Screen::Config ? state.draft.colorTheme : cfg.colorTheme;
+    return frameToElement(frame, theme) | size(WIDTH, EQUAL, cols) | size(HEIGHT, EQUAL, rows);
   });
 
   // Event handler component

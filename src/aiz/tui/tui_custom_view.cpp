@@ -203,11 +203,11 @@ struct CustomCanvas {
   }
 
   void graph(int x, int y, int w, int height, const Timeline& history, double maxValue,
-             int window, TimelineAgg aggregation, TimelineGraphStyle style) const {
+             int window, TimelineAgg aggregation, TimelineGraphStyle style, Style accent) const {
     if (!visible(y, height) || w <= 0) return;
     Frame chart;
     chart.resize(w, height);
-    drawScrollingBars(chart, 0, 0, height, w, history, maxValue, window, aggregation, style, true);
+    drawScrollingBars(chart, 0, 0, height, w, history, maxValue, window, aggregation, style, accent, true);
     for (int row = 0; row < height; ++row) {
       if (!visible(y + row)) continue;
       for (int col = 0; col < w; ++col) frame.at(x + col, screenY(y + row)) = chart.at(col, row);
@@ -271,19 +271,23 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   const auto value = hasNumber ? numberText(*reading.number, reading.unit)
       : reading.text.empty() ? std::wstring(msg::tr(MsgId::CustomUnavailable)) : wideText(reading.text);
   const auto title = label + L": " + value;
+  const auto accent = metricAccent(cfg, node.metric);
   if (node.type == ViewWidget::Value || node.type == ViewWidget::Bar) {
-    canvas.text(x, y, w, title);
+    const auto valueStyle = accent == Style::Default ? Style::Value :
+        hasNumber || !reading.text.empty() ? accent : Style::Muted;
+    canvas.text(x, y, w, title, valueStyle);
     canvas.text(x, y, w, label, canvas.labelStyle);
     if (node.type == ViewWidget::Bar && hasNumber && canvas.visible(y)) {
       const auto titleWidth = static_cast<int>(textWidth(title));
       const int offset = titleWidth + 2;
       if (w - offset >= 2) {
+        const auto track = accent == Style::Default ? Style::Section : Style::Track;
         for (int i = offset; i < w; ++i) {
           auto& cell = canvas.frame.at(x + i, canvas.screenY(y));
-          cell = Cell{node.segmented ? L'\u2502' : L'\u2591', static_cast<std::uint16_t>(Style::Section)};
+          cell = Cell{node.segmented ? L'\u2502' : L'\u2591', static_cast<std::uint16_t>(track)};
         }
         drawHorizontalBarNoClear(canvas.frame, canvas.screenY(y), x + offset, w - offset,
-                                 *reading.number, 100.0, node.segmented);
+                                 *reading.number, 100.0, accent, node.segmented);
       }
     }
     return;
@@ -306,8 +310,13 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
     if (textWidth(heading) + textWidth(suffix) <= static_cast<std::size_t>(w)) heading += suffix;
   }
   canvas.heading(x, y, w, heading);
+  if (accent != Style::Default) {
+    const auto offset = static_cast<int>(textWidth(label));
+    canvas.text(x + offset, y, w - offset, std::wstring_view(heading).substr(label.size()),
+                hasNumber ? accent : Style::Muted);
+  }
   if (history) canvas.graph(x, y + 1, w, node.height, *history, maxValue, sampleWindow,
-                            cfg.timelineAgg, node.graphStyle.value_or(TimelineGraphStyle::Braille));
+                            cfg.timelineAgg, node.graphStyle.value_or(TimelineGraphStyle::Braille), accent);
 }
 
 // Use the same rows in Timelines and in scrollable custom dashboards.
@@ -359,7 +368,8 @@ int inferencePanel(const CustomCanvas* canvas, const TuiState& state, const Conf
       if (history) {
         const int window = std::clamp<int>(cfg.timelineSamples, 1, 4096);
         const auto peak = std::max(1.0, history->maxLast(window));
-        canvas->graph(x, y, width, height, *history, peak, window, cfg.timelineAgg, TimelineGraphStyle::Braille);
+        canvas->graph(x, y, width, height, *history, peak, window, cfg.timelineAgg, TimelineGraphStyle::Braille,
+                      metricAccent(cfg, ViewMetric::LlmGeneration));
       }
     }
     y += height;

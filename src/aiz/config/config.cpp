@@ -186,6 +186,7 @@ Config Config::load() {
     else if (key == "peakWindowSec") cfg.peakWindowSec = static_cast<std::uint32_t>(std::stoul(val));
     else if (key == "timelineAgg") cfg.timelineAgg = parseTimelineAgg(val, cfg.timelineAgg);
     else if (key == "timelineGraphStyle") cfg.timelineGraphStyle = parseTimelineGraphStyle(val, cfg.timelineGraphStyle);
+    else if (key == "colorTheme") cfg.colorTheme = val == "colorful" ? ColorTheme::Colorful : ColorTheme::Classic;
     else if (key == "metricNameColor") cfg.metricNameColor = parseMetricNameColor(val, cfg.metricNameColor);
     else if (key == "llmEnabled") cfg.inference.enabled = parseBool(val, cfg.inference.enabled);
     else if (key == "llmDiscover") cfg.inference.discover = parseBool(val, cfg.inference.discover);
@@ -268,6 +269,7 @@ bool Config::save() const {
   out << "peakWindowSec=" << peakWindowSec << "\n";
   out << "timelineAgg=" << timelineAggToString(timelineAgg) << "\n";
   out << "timelineGraphStyle=" << timelineGraphStyleToString(timelineGraphStyle) << "\n";
+  out << "colorTheme=" << (colorTheme == ColorTheme::Colorful ? "colorful" : "classic") << "\n";
   out << "metricNameColor=" << metricNameColorToString(metricNameColor) << "\n";
   out << "llmEnabled=" << inference.enabled << "\n";
   out << "llmDiscover=" << inference.discover << "\n";

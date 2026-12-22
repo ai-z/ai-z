@@ -43,6 +43,9 @@ void appRows(Rows& rows, const Config& cfg) {
     [](Config& c, int d) { c.refreshMs = cycle(c.refreshMs, d, {250u, 500u, 1000u, 2000u, 5000u}); }});
   rows.push_back({sample, label(MsgId::SettingsHistory), std::to_wstring(cfg.timelineSamples),
     [](Config& c, int d) { c.timelineSamples = cycle(c.timelineSamples, d, {60u, 120u, 240u, 480u, 960u}); }});
+  rows.push_back({display, label(MsgId::SettingsColorTheme),
+    label(cfg.colorTheme == ColorTheme::Colorful ? MsgId::ThemeColorful : MsgId::ThemeClassic),
+    [](Config& c, int d) { c.colorTheme = cycle(c.colorTheme, d, {ColorTheme::Classic, ColorTheme::Colorful}); }});
   const wchar_t* colors[] = {L"Cyan", L"White", L"Green", L"Yellow"};
   rows.push_back({display, label(MsgId::ConfigReadonlyMetricNameColor), colors[static_cast<int>(cfg.metricNameColor)],
     [](Config& c, int d) {
@@ -250,6 +253,7 @@ void resetSettings(TuiState& state) {
     draft.timelineSamples = defaults.timelineSamples;
     draft.language.clear();
     draft.fahrenheit = false;
+    draft.colorTheme = defaults.colorTheme;
     draft.metricNameColor = defaults.metricNameColor;
     draft.inference = defaults.inference;
   } else if (state.settingsFrom == Screen::Timelines) {

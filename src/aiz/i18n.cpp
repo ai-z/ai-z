@@ -44,6 +44,9 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::SettingsSampling: return L"Sampling";
     case MsgId::SettingsHistory: return L"History (samples)";
     case MsgId::SettingsAppearance: return L"Appearance";
+    case MsgId::SettingsColorTheme: return L"Color theme";
+    case MsgId::ThemeClassic: return L"Classic";
+    case MsgId::ThemeColorful: return L"Colorful";
     case MsgId::SettingsLanguage: return L"Language";
     case MsgId::SettingsAuto: return L"Automatic";
     case MsgId::SettingsTemperature: return L"Temperature";
@@ -233,6 +236,9 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::SettingsSampling: return L"采样";
     case MsgId::SettingsHistory: return L"历史采样数";
     case MsgId::SettingsAppearance: return L"外观";
+    case MsgId::SettingsColorTheme: return L"配色主题";
+    case MsgId::ThemeClassic: return L"经典";
+    case MsgId::ThemeColorful: return L"多彩";
     case MsgId::SettingsLanguage: return L"语言";
     case MsgId::SettingsAuto: return L"自动";
     case MsgId::SettingsTemperature: return L"温度";

@@ -421,6 +421,54 @@ static std::string pcieLinkSummary(const GpuTelemetrySnapshot& gpu) {
   return text;
 }
 
+// Use the same colors for a metric in built-in and user-authored layouts.
+Style metricAccent(const Config& cfg, ViewMetric metric) {
+  if (cfg.colorTheme == ColorTheme::Classic) return Style::Default;
+  switch (metric) {
+    case ViewMetric::CpuUsage:
+    case ViewMetric::CpuCoreUsage:
+    case ViewMetric::CpuCoreId:
+    case ViewMetric::CpuName: return Style::Cpu;
+    case ViewMetric::CpuHottestCore:
+    case ViewMetric::CpuTemperature:
+    case ViewMetric::GpuPower:
+    case ViewMetric::GpuPowerLimit:
+    case ViewMetric::GpuTemperature:
+    case ViewMetric::GpuHotspot:
+    case ViewMetric::GpuMemTemp: return Style::Thermal;
+    case ViewMetric::RamUsage:
+    case ViewMetric::RamSummary:
+    case ViewMetric::GpuVramUsage:
+    case ViewMetric::GpuVramUsed:
+    case ViewMetric::GpuVramTotal:
+    case ViewMetric::GpuGttUsed:
+    case ViewMetric::GpuGttTotal:
+    case ViewMetric::GpuMemoryActivity:
+    case ViewMetric::GpuMemoryClock: return Style::Memory;
+    case ViewMetric::DiskRead:
+    case ViewMetric::NetworkRx:
+    case ViewMetric::GpuPcieRx:
+    case ViewMetric::GpuPcieTotal: return Style::Incoming;
+    case ViewMetric::DiskWrite:
+    case ViewMetric::NetworkTx:
+    case ViewMetric::GpuPcieTx: return Style::Outgoing;
+    case ViewMetric::LlmEngine:
+    case ViewMetric::LlmModel:
+    case ViewMetric::LlmSource:
+    case ViewMetric::LlmGeneration:
+    case ViewMetric::LlmPrompt:
+    case ViewMetric::LlmLastGeneration:
+    case ViewMetric::LlmLastPrompt:
+    case ViewMetric::LlmActive:
+    case ViewMetric::LlmQueued:
+    case ViewMetric::LlmKv:
+    case ViewMetric::LlmTtft:
+    case ViewMetric::LlmContextUsed:
+    case ViewMetric::LlmContextSize: return Style::Inference;
+    default: return Style::Gpu;
+  }
+}
+
 Style metricNameStyle(const Config& cfg) {
   switch (cfg.metricNameColor) {
     case MetricNameColor::White:
@@ -616,6 +664,7 @@ void drawScrollingBars(
     int sampleWindow,
     TimelineAgg agg,
     TimelineGraphStyle graphStyle,
+    Style accent,
     bool preserveGaps) {
   if (height <= 0 || width <= 0) return;
 
@@ -754,7 +803,7 @@ void drawScrollingBars(
         if (pattern != 0x2800) {
           auto& c = out.at(x, y);
           c.ch = pattern;
-          c.style = static_cast<std::uint16_t>(Style::Value);  // Use value color for graph
+          c.style = static_cast<std::uint16_t>(accent == Style::Default ? Style::Value : accent);
         }
       }
     }
@@ -790,7 +839,7 @@ void drawScrollingBars(
           c.ch = 0x2584;  // lower half ▄
           remainingHalves -= 1;
         }
-        c.style = static_cast<std::uint16_t>(Style::Default);
+        c.style = static_cast<std::uint16_t>(accent);
       }
     }
     return;
@@ -812,7 +861,7 @@ void drawScrollingBars(
       if (y < 0 || y >= out.height) continue;
       auto& c = out.at(x, y);
       c.ch = 0x2593;  // dark shade block
-      c.style = static_cast<std::uint16_t>(Style::Default);
+      c.style = static_cast<std::uint16_t>(accent);
     }
   }
 }
@@ -843,7 +892,7 @@ static void drawHorizontalBar(Frame& out, int y, int leftX, int width, double va
   }
 }
 
-void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, double value, double maxV, bool segmented) {
+void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, double value, double maxV, Style accent, bool segmented) {
   if (width <= 0) return;
   if (y < 0 || y >= out.height) return;
   if (!std::isfinite(value) || maxV <= 0.0) return;
@@ -856,7 +905,7 @@ void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, double va
     if (xx < 0 || xx >= out.width) continue;
     auto& c = out.at(xx, y);
     c.ch = segmented ? L'\u258C' : L'\u2588';
-    c.style = static_cast<std::uint16_t>(Style::Default);
+    c.style = static_cast<std::uint16_t>(accent);
   }
 }
 
@@ -869,7 +918,8 @@ static void drawBarLineWithDots(
   int barStart,
   double valueNum,
   double maxV,
-  Style nameStyle) {
+  Style nameStyle,
+  Style accent = Style::Default) {
   if (y < 0 || y >= out.height) return;
 
   // Clear line.
@@ -922,11 +972,11 @@ static void drawBarLineWithDots(
   for (int x = barStartAligned; x < barEnd; ++x) {
     auto& c = out.at(x, y);
     c.ch = L'.';
-    c.style = static_cast<std::uint16_t>(Style::Default);
+    c.style = static_cast<std::uint16_t>(accent == Style::Default ? Style::Default : Style::Track);
   }
 
   if (barEnd > barStartAligned) {
-    drawHorizontalBarNoClear(out, y, barStartAligned, barEnd - barStartAligned, valueNum, maxV);
+    drawHorizontalBarNoClear(out, y, barStartAligned, barEnd - barStartAligned, valueNum, maxV, accent);
   }
 }
 
@@ -960,7 +1010,7 @@ static int drawCpuMeters(Frame& out, int top, const TuiState& state, const Confi
       value = fmt0(*cpu.busyPct) + "%";
     }
     const int barX = x + layout.labelWidth + 2;
-    drawText(out, barX, y, std::wstring(filled, L'|'), Style::Hot);
+    drawText(out, barX, y, std::wstring(filled, L'|'), cfg.colorTheme == ColorTheme::Colorful ? Style::Cpu : Style::Hot);
     drawText(out, barX + barWidth, y, widenAscii(fit(value, 4, Align::Right) + "]"), Style::Default);
   }
 
@@ -1058,6 +1108,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
   const int usable = std::max(0, (out.height - bottomReserved) - top);
 
   struct Panel {
+    ViewMetric metric;
     std::string name;
     bool enabled;
     // Title line uses these.
@@ -1094,29 +1145,29 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
   }
 
   std::vector<Panel> panels;
-  panels.push_back(Panel{"CPU", showCpu, &state.latest.cpu, &state.cpuTl, nullptr, 100.0, false, state.cpuDevice, "%"});
-  panels.push_back(Panel{"Hottest Core", showCpuHot, &state.latest.cpuMax, &state.cpuMaxTl, nullptr, 100.0, false, state.cpuDevice, "%"});
+  panels.push_back(Panel{ViewMetric::CpuUsage, "CPU", showCpu, &state.latest.cpu, &state.cpuTl, nullptr, 100.0, false, state.cpuDevice, "%"});
+  panels.push_back(Panel{ViewMetric::CpuHottestCore, "Hottest Core", showCpuHot, &state.latest.cpuMax, &state.cpuMaxTl, nullptr, 100.0, false, state.cpuDevice, "%"});
 
   // CPU/RAM first.
-  panels.push_back(Panel{"RAM", showRam, &state.latest.ramPct, &state.ramTl, nullptr, 100.0, false, state.ramDevice, "%"});
+  panels.push_back(Panel{ViewMetric::RamUsage, "RAM", showRam, &state.latest.ramPct, &state.ramTl, nullptr, 100.0, false, state.ramDevice, "%"});
 
   // GPU usage before VRAM and MemCtrl.
   if (showGpu) {
     const std::size_t n = std::min(state.gpuTls.size(), gpuUsageSamples.size());
     for (std::size_t i = 0; i < n; ++i) {
-      panels.push_back(Panel{gpuPrefix(i) + " USAGE", true, &gpuUsageSamples[i], &state.gpuTls[i], nullptr, 100.0, false, gpuContext(i), "%"});
+      panels.push_back(Panel{ViewMetric::GpuUsage, gpuPrefix(i) + " USAGE", true, &gpuUsageSamples[i], &state.gpuTls[i], nullptr, 100.0, false, gpuContext(i), "%"});
     }
   }
 
-  panels.push_back(Panel{gpuPrefix(0) + " VRAM", showVram, &state.latest.vramPct, &state.vramTl, nullptr, 100.0, false, gpuContext(0), "%"});
-  panels.push_back(Panel{gpuPrefix(0) + " MemCtrl", showGpuMem, &state.latest.gpuMemUtil, &state.gpuMemUtilTl, nullptr, 100.0, false, gpuContext(0), "%"});
+  panels.push_back(Panel{ViewMetric::GpuVramUsage, gpuPrefix(0) + " VRAM", showVram, &state.latest.vramPct, &state.vramTl, nullptr, 100.0, false, gpuContext(0), "%"});
+  panels.push_back(Panel{ViewMetric::GpuMemoryActivity, gpuPrefix(0) + " MemCtrl", showGpuMem, &state.latest.gpuMemUtil, &state.gpuMemUtilTl, nullptr, 100.0, false, gpuContext(0), "%"});
 
-  panels.push_back(Panel{gpuPrefix(0) + " MHz", showGpuClock, &state.latest.gpuClock, &state.gpuClockTl, nullptr, 3000.0, false, gpuContext(0), "MHz"});
-  panels.push_back(Panel{gpuPrefix(0) + " Mem MHz", showGpuMemClock, &state.latest.gpuMemClock, &state.gpuMemClockTl, nullptr, 14000.0, false, gpuContext(0), "MHz"});
+  panels.push_back(Panel{ViewMetric::GpuClock, gpuPrefix(0) + " MHz", showGpuClock, &state.latest.gpuClock, &state.gpuClockTl, nullptr, 3000.0, false, gpuContext(0), "MHz"});
+  panels.push_back(Panel{ViewMetric::GpuMemoryClock, gpuPrefix(0) + " Mem MHz", showGpuMemClock, &state.latest.gpuMemClock, &state.gpuMemClockTl, nullptr, 14000.0, false, gpuContext(0), "MHz"});
   const auto& gpus = state.latest.gpus;
   if (gpus.empty() || !gpus.front().hasCombinedVideoOnly()) {
-    panels.push_back(Panel{gpuPrefix(0) + " Enc", showGpuEnc, &state.latest.gpuEnc, &state.gpuEncTl, nullptr, 100.0, false, gpuContext(0), "%"});
-    panels.push_back(Panel{gpuPrefix(0) + " Dec", showGpuDec, &state.latest.gpuDec, &state.gpuDecTl, nullptr, 100.0, false, gpuContext(0), "%"});
+    panels.push_back(Panel{ViewMetric::GpuEncoderUsage, gpuPrefix(0) + " Enc", showGpuEnc, &state.latest.gpuEnc, &state.gpuEncTl, nullptr, 100.0, false, gpuContext(0), "%"});
+    panels.push_back(Panel{ViewMetric::GpuDecoderUsage, gpuPrefix(0) + " Dec", showGpuDec, &state.latest.gpuDec, &state.gpuDecTl, nullptr, 100.0, false, gpuContext(0), "%"});
   }
   std::vector<std::optional<Sample>> video(gpus.size());
   if (showGpuEnc || showGpuDec) {
@@ -1124,7 +1175,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
       if (!gpus[i].hasCombinedVideoOnly()) continue;
       video[i] = Sample{*gpus[i].videoActivityPct, "%", {}};
       const auto* history = i < state.customHistory.gpus.size() ? &state.customHistory.gpus[i].videoActivityPct : nullptr;
-      panels.push_back(Panel{gpuPrefix(i) + " Video (VCN)", true, &video[i], history, nullptr, 100.0,
+      panels.push_back(Panel{ViewMetric::GpuVideo, gpuPrefix(i) + " Video (VCN)", true, &video[i], history, nullptr, 100.0,
                              false, gpuContext(i), "%", {}, "unavailable", true});
     }
   }
@@ -1147,7 +1198,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
       combined[i] = Sample{*gpu.pcieCombinedGBps, "GB/s", "gpu_metrics"};
       if (i < state.customHistory.gpus.size()) history = &state.customHistory.gpus[i].pcieTotal;
     }
-    panels.push_back(Panel{gpuPrefix(i) + (combined[i] ? " PCIe RX+TX" : " PCIe RX/TX"),
+    panels.push_back(Panel{ViewMetric::GpuPcieTotal, gpuPrefix(i) + (combined[i] ? " PCIe RX+TX" : " PCIe RX/TX"),
                            showPcieRx || showPcieTx, &combined[i], history, nullptr,
                            2 * gpu.pcieCapacityGBps().value_or(32.0), false, gpuContext(i), "GB/s",
                            pcieLinkSummary(gpu), "N/A (" + gpu.pcieTrafficNote + ")", true});
@@ -1161,18 +1212,18 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
     }
     const std::string prefix = (aggregatePcie ? "Total" : gpuPrefix(0)) + (estimated ? " PCIe est. " : " PCIe ");
     const std::string device = aggregatePcie ? "" : gpuContext(0);
-    panels.push_back(Panel{prefix + "RX", showPcieRx, &state.latest.pcieRx, &state.pcieRxTl, nullptr,
+    panels.push_back(Panel{ViewMetric::GpuPcieRx, prefix + "RX", showPcieRx, &state.latest.pcieRx, &state.pcieRxTl, nullptr,
                            pcieMax, false, device, "MB/s", link, "unavailable", true});
-    panels.push_back(Panel{prefix + "TX", showPcieTx, &state.latest.pcieTx, &state.pcieTxTl, nullptr,
+    panels.push_back(Panel{ViewMetric::GpuPcieTx, prefix + "TX", showPcieTx, &state.latest.pcieTx, &state.pcieTxTl, nullptr,
                            pcieMax, false, device, "MB/s", link, "unavailable", true});
   }
 
   // Disk/network last.
-  panels.push_back(Panel{"Disk Read", showDiskRead, &state.latest.diskRead, &state.diskReadTl, nullptr, 5000.0, false, state.diskDevice, "MB/s"});
-  panels.push_back(Panel{"Disk Write", showDiskWrite, &state.latest.diskWrite, &state.diskWriteTl, nullptr, 5000.0, false, state.diskDevice, "MB/s"});
+  panels.push_back(Panel{ViewMetric::DiskRead, "Disk Read", showDiskRead, &state.latest.diskRead, &state.diskReadTl, nullptr, 5000.0, false, state.diskDevice, "MB/s"});
+  panels.push_back(Panel{ViewMetric::DiskWrite, "Disk Write", showDiskWrite, &state.latest.diskWrite, &state.diskWriteTl, nullptr, 5000.0, false, state.diskDevice, "MB/s"});
 
-  panels.push_back(Panel{"Net RX", showNetRx, &state.latest.netRx, &state.netRxTl, nullptr, 5000.0, false, state.netDevice, "MB/s"});
-  panels.push_back(Panel{"Net TX", showNetTx, &state.latest.netTx, &state.netTxTl, nullptr, 5000.0, false, state.netDevice, "MB/s"});
+  panels.push_back(Panel{ViewMetric::NetworkRx, "Net RX", showNetRx, &state.latest.netRx, &state.netRxTl, nullptr, 5000.0, false, state.netDevice, "MB/s"});
+  panels.push_back(Panel{ViewMetric::NetworkTx, "Net TX", showNetTx, &state.latest.netTx, &state.netTxTl, nullptr, 5000.0, false, state.netDevice, "MB/s"});
 
   panels.erase(
       std::remove_if(panels.begin(), panels.end(), [](const Panel& p) { return !p.enabled; }),
@@ -1257,7 +1308,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
         if (p.tl) {
           const int sampleWindow = static_cast<int>(std::clamp(cfg.timelineSamples, 1u, 4096u));
           drawScrollingBars(out, graphTop, 0, graphH, out.width, *p.tl, p.maxV, sampleWindow, cfg.timelineAgg,
-                            cfg.timelineGraphStyle, p.preserveGaps);
+                            cfg.timelineGraphStyle, metricAccent(cfg, p.metric), p.preserveGaps);
         } else {
           // Clear graph region even if TL is unavailable.
           for (int r = 0; r < graphH; ++r) {
@@ -1278,7 +1329,7 @@ static void renderTimelines(Frame& out, int /*bodyTop*/, const TuiState& state, 
       const std::string value = fmt1((*p.sample)->value) + " " + (*p.sample)->unit;
       if (barView) {
         drawBarLineWithDots(out, titleY, section, value, right, barStartCol, (*p.sample)->value, p.maxV,
-                            metricNameStyle(cfg));
+                            metricNameStyle(cfg), metricAccent(cfg, p.metric));
       } else {
         drawSectionTitleLineSplit(out, titleY, section, value, right, metricNameStyle(cfg), peakStr);
       }

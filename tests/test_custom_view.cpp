@@ -674,6 +674,7 @@ TEST_CASE("App settings, Timelines and H. Bars save or cancel independently") {
   press(aiz::Command::Right);
   press(aiz::Command::NextSection);
   press(aiz::Command::Down);
+  press(aiz::Command::Down);
   press(aiz::Command::Toggle);
   press(aiz::Command::Save);
   REQUIRE(state.screen == aiz::Screen::Timelines);
@@ -689,6 +690,54 @@ TEST_CASE("App settings, Timelines and H. Bars save or cancel independently") {
   press(aiz::Command::Save);
   REQUIRE(!cfg.showCpu);
   REQUIRE(!cfg.fahrenheit);
+}
+
+TEST_CASE("Colorful is an app preference with preview, cancel, save and reset") {
+  TemporaryConfig temp;
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  const auto draw = [&] { aiz::renderFrame(frame, {100, 30}, state, cfg, true); };
+  const auto edit = [&] {
+    press(aiz::Command::NavConfig);
+    press(aiz::Command::NextSection);
+    press(aiz::Command::Toggle);
+  };
+  edit();
+  draw();
+  REQUIRE(shows(frame, L"> Color theme"));
+  REQUIRE(shows(frame, L"Colorful"));
+  REQUIRE(cfg.colorTheme == aiz::ColorTheme::Classic);
+  press(aiz::Command::Back);
+  REQUIRE(cfg.colorTheme == aiz::ColorTheme::Classic);
+  REQUIRE(!std::filesystem::exists(aiz::Config::path()));
+
+  edit();
+  press(aiz::Command::Save);
+  cfg = aiz::Config::load();
+  REQUIRE(cfg.colorTheme == aiz::ColorTheme::Colorful);
+  state.customViews = aiz::loadCustomViews({});
+  state.latest.cpu = aiz::Sample{50, "%", ""};
+  state.latest.cpuMax = aiz::Sample{75, "%", ""};
+  press(aiz::Command::ViewCustom);
+  draw();
+  const auto cpu = rowText(frame, 1).find(L"50.0%");
+  const auto hot = rowText(frame, 1).find(L"75.0%");
+  REQUIRE(cpu != std::wstring::npos);
+  REQUIRE(hot != std::wstring::npos);
+  REQUIRE(frame.at(static_cast<int>(cpu), 1).style == static_cast<std::uint16_t>(aiz::Style::Cpu));
+  REQUIRE(frame.at(static_cast<int>(hot), 1).style == static_cast<std::uint16_t>(aiz::Style::Thermal));
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::Defaults);
+  press(aiz::Command::Save);
+  REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::Colorful);
+  press(aiz::Command::NavConfig);
+  press(aiz::Command::Defaults);
+  press(aiz::Command::Save);
+  REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::Classic);
+  draw();
+  REQUIRE(frame.at(static_cast<int>(cpu), 1).style == static_cast<std::uint16_t>(aiz::Style::Section));
 }
 
 TEST_CASE("Cycle edits the displayed dashboard by ID even when titles are identical") {

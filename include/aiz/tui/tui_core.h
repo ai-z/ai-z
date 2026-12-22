@@ -330,6 +330,14 @@ enum class Style : std::uint16_t {
   Value = 5,
   Warning = 6,
   Muted = 10,
+  Cpu,
+  Gpu,
+  Memory,
+  Thermal,
+  Incoming,
+  Outgoing,
+  Inference,
+  Track,
 };
 
 struct Viewport {

@@ -12,6 +12,8 @@ Custom views get controls from their JSON layout. Give a row or column a title t
 
 Press `F4` or `C` for app settings, including sampling, metric colors, temperature units, language and inference sources. An explicit `--lang` or `AI_Z_LANG` takes precedence over the saved language at startup.
 
+Under **Appearance**, select **Color theme** and press Space to preview **Colorful**. CPU graphs turn blue, GPU graphs green and memory graphs purple. Incoming and outgoing traffic use teal and pink. Press `S` to keep the theme across views or `Esc` to cancel. **Classic** is the default.
+
 ## Preview and import
 
 1. Press `4` to open Custom. Press `4` again or `Enter` to open the picker.
