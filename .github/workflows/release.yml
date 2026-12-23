@@ -231,13 +231,18 @@ jobs:
           set -euo pipefail
           find dist -type f -maxdepth 3 -print
 
-      - name: Create GitHub Release (manual runs)
-        if: ${{ github.event_name == 'workflow_dispatch' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.TAG }}
-          name: ai-z ${{ env.TAG }}
-          generate_release_notes: true
+      - name: Create missing GitHub release (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The release list includes drafts that the public tag endpoint omits.
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if ! grep -Fxq -- "$TAG" <<< "$tags"; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "AI-Z ${TAG#v}" --generate-notes
+          fi
 
       - name: Upload missing assets to GitHub Release
         id: assets
