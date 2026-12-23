@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
+  <metadata>
+    <id>ai-z</id>
+    <version>@VERSION@</version>
+    <title>AI-Z (Portable)</title>
+    <authors>Mathieu Poliquin</authors>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <licenseUrl>https://github.com/ai-z/ai-z/blob/v@VERSION@/LICENSE</licenseUrl>
+    <projectUrl>https://www.ai-z.org/</projectUrl>
+    <iconUrl>https://www.ai-z.org/assets/logo.png</iconUrl>
+    <description>AI-Z monitors CPU, GPU, memory and LLM performance in a terminal and runs hardware benchmarks. This package extracts the portable Windows x64 release into the Chocolatey package directory and makes ai-z available on PATH.</description>
+    <summary>Terminal-based hardware monitoring and AI benchmarking.</summary>
+    <releaseNotes>https://github.com/ai-z/ai-z/releases/tag/v@VERSION@</releaseNotes>
+    <copyright>Copyright (c) 2020 Mathieu Poliquin</copyright>
+    <tags>ai-z cpu gpu npu monitoring benchmark portable</tags>
+    <packageSourceUrl>https://github.com/ai-z/ai-z/tree/master/packaging/chocolatey</packageSourceUrl>
+    <docsUrl>https://www.ai-z.org/docs/</docsUrl>
+    <bugTrackerUrl>https://github.com/ai-z/ai-z/issues</bugTrackerUrl>
+    <dependencies>
+      <dependency id="vcredist140" version="14.50.35719" />
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="tools\chocolateyinstall.ps1" target="tools" />
+  </files>
+</package>
