@@ -18,6 +18,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
 env:
   TAG: ${{ inputs.tag || github.event.release.tag_name }}
 
@@ -55,17 +59,14 @@ jobs:
       - name: Stage portable folder
         shell: pwsh
         run: |
-          $stage = Join-Path $PWD "dist\ai-z-${{ env.TAG }}-windows-x64"
-          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-          New-Item -ItemType Directory -Path $stage | Out-Null
-
-          # Copy the built executable
-          $exe = "build-release/Release/ai-z.exe"
-          if (!(Test-Path $exe)) {
-            throw "Expected ai-z.exe at $exe"
+          # CMake installs the MSVC redistributables. vcpkg stages its DLLs beside the build output.
+          cmake --install build-release --config Release --prefix "$PWD/dist"
+          if ($LASTEXITCODE -ne 0) { throw 'CMake install failed' }
+          $stage = Join-Path $PWD 'dist/bin'
+          Copy-Item 'build-release/Release/*.dll' $stage
+          foreach ($file in 'ai-z.exe', 'msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            if (-not (Test-Path "$stage/$file" -PathType Leaf)) { throw "Missing portable file: $file" }
           }
-          Copy-Item $exe $stage
-          Get-ChildItem (Split-Path $exe) -Filter "*.dll" | Copy-Item -Destination $stage
           Copy-Item "build-release/vcpkg_installed/x64-windows/share/curl/copyright" (Join-Path $stage "LICENSE-libcurl")
 
           Copy-Item -Force LICENSE (Join-Path $stage "LICENSE")
@@ -79,7 +80,7 @@ jobs:
           if (Test-Path $zipVersioned) { Remove-Item -Force $zipVersioned }
           if (Test-Path $zipLatest) { Remove-Item -Force $zipLatest }
 
-          Compress-Archive -Path (Join-Path $PWD "dist\ai-z-${{ env.TAG }}-windows-x64\*") -DestinationPath $zipVersioned
+          Compress-Archive -Path (Join-Path $PWD "dist/bin/*") -DestinationPath $zipVersioned
           Copy-Item -Force $zipVersioned $zipLatest
 
       - name: Build installer (Inno Setup)
@@ -96,7 +97,7 @@ jobs:
           }
 
           $outDir = Join-Path $PWD "dist"
-          $sourceDir = Join-Path $PWD "dist\ai-z-${{ env.TAG }}-windows-x64"
+          $sourceDir = Join-Path $PWD "dist/bin"
           $iconFile = Join-Path $PWD "packaging\windows\ai-z.ico"
           
           $isccArgs = @(
@@ -206,6 +207,8 @@ jobs:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
     needs: [build-windows, build-linux]
+    outputs:
+      stable: ${{ steps.assets.outputs.stable }}
 
     steps:
       - name: Verify tag exists (safety check)
@@ -236,34 +239,48 @@ jobs:
           name: ai-z ${{ env.TAG }}
           generate_release_notes: true
 
-      - name: Upload assets to GitHub Release
+      - name: Upload missing assets to GitHub Release
+        id: assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
-          shopt -s nullglob
-          files=(
-            dist/**/ai-z-${TAG}-windows-x64.zip
-            dist/**/ai-z-windows-x64.zip
-            dist/**/ai-z-${TAG}-windows-x64-setup.exe
-            dist/**/ai-z-windows-x64-setup.exe
-            dist/**/ai-z-${TAG}-linux-amd64.deb
-            dist/**/ai-z-linux-amd64.deb
-          )
-          if (( ${#files[@]} == 0 )); then
-            echo "ERROR: no release assets found under dist/" >&2
-            find dist -maxdepth 4 -type f -print >&2 || true
-            exit 1
-          fi
+          release=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets)
+          stable=$(jq -r '(.isDraft == false) and (.isPrerelease == false)' <<< "$release")
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
 
-          echo "Uploading to release tag: ${TAG}"
-          printf ' - %s\n' "${files[@]}"
-          gh release upload "${TAG}" "${files[@]}" --clobber --repo "${GITHUB_REPOSITORY}"
+          # Chocolatey pins the ZIP digest. Never overwrite a published file, even
+          # when rerunning a build of the same commit produces different bytes.
+          has_asset() {
+            jq -e --arg name "$1" 'any(.assets[]; .name == $name and .state == "uploaded")' <<< "$release" >/dev/null
+          }
+          upload_pair() {
+            local dir="$1" name="ai-z-$TAG-$2" alias="ai-z-$2"
+            if has_asset "$name" && has_asset "$alias"; then
+              echo "Keeping published $name and $alias"
+              return
+            fi
+            # Recover a partial upload by copying the published bytes to the missing name.
+            if has_asset "$name"; then
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --output - > "$dir/$alias"
+              gh release upload "$TAG" "$dir/$alias" --repo "$GITHUB_REPOSITORY"
+            elif has_asset "$alias"; then
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$alias" --output - > "$dir/$name"
+              gh release upload "$TAG" "$dir/$name" --repo "$GITHUB_REPOSITORY"
+            else
+              gh release upload "$TAG" "$dir/$name" "$dir/$alias" --repo "$GITHUB_REPOSITORY"
+            fi
+          }
+          upload_pair dist/release-windows windows-x64.zip
+          upload_pair dist/release-linux linux-amd64.deb
+          if [[ -d dist/release-windows-installer ]]; then
+            upload_pair dist/release-windows-installer windows-x64-setup.exe
+          fi
 
   chocolatey:
     needs: publish
-    if: github.repository == 'ai-z/ai-z' && !github.event.release.prerelease
+    if: github.repository == 'ai-z/ai-z' && needs.publish.outputs.stable == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/chocolatey.yml

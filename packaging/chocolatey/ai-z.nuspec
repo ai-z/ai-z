@@ -17,6 +17,9 @@
     <packageSourceUrl>https://github.com/ai-z/ai-z/tree/master/packaging/chocolatey</packageSourceUrl>
     <docsUrl>https://www.ai-z.org/docs/</docsUrl>
     <bugTrackerUrl>https://github.com/ai-z/ai-z/issues</bugTrackerUrl>
+    <dependencies>
+      <dependency id="vcredist140" version="14.50.35719" />
+    </dependencies>
   </metadata>
   <files>
     <file src="tools\chocolateyinstall.ps1" target="tools" />

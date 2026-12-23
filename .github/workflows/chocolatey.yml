@@ -35,6 +35,8 @@ jobs:
   package:
     name: Pack and test on Windows
     runs-on: windows-2022
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,6 +82,9 @@ jobs:
         env:
           VERSION: ${{ steps.pack.outputs.version }}
         run: |
+          # Resolve the runtime from the public feed, then test only our local AI-Z package.
+          choco install vcredist140 --source https://community.chocolatey.org/api/v2/ --yes --no-progress
+          if ($LASTEXITCODE -notin 0, 3010) { throw 'Visual C++ runtime installation failed' }
           choco install ai-z --source "$PWD/build/chocolatey" --version $env:VERSION --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw 'Installation failed' }
           $info = ai-z --version
@@ -103,12 +108,32 @@ jobs:
     if: github.repository == 'ai-z/ai-z' && github.event_name != 'pull_request' && inputs.publish
     runs-on: windows-2022
     permissions: {}
+    concurrency:
+      group: chocolatey-submit-${{ needs.package.outputs.version }}
+      cancel-in-progress: false
     steps:
+      - name: Check for an existing submission, including versions awaiting moderation
+        id: lookup
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          $url = "https://community.chocolatey.org/api/v2/Packages(Id='ai-z',Version='$env:VERSION')"
+          $response = Invoke-WebRequest -Uri $url -SkipHttpErrorCheck
+          if ($response.StatusCode -eq 404) {
+            'submit=true' >> $env:GITHUB_OUTPUT
+          } elseif ($response.StatusCode -eq 200 -and ([xml]$response.Content).entry.properties.Version -eq $env:VERSION) {
+            Write-Host "AI-Z $env:VERSION was already submitted. Skipping push."
+          } else {
+            throw "Unable to check Chocolatey package status (HTTP $($response.StatusCode))"
+          }
       - uses: actions/download-artifact@v4
+        if: steps.lookup.outputs.submit == 'true'
         with:
           name: chocolatey-package
           path: dist
       - name: Push the tested package
+        if: steps.lookup.outputs.submit == 'true'
         shell: pwsh
         working-directory: dist
         env:

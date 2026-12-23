@@ -39,17 +39,14 @@ jobs:
       - name: Package (zip)
         shell: pwsh
         run: |
-          $stage = Join-Path $PWD "dist\ai-z-windows-${{ github.sha }}"
-          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-          New-Item -ItemType Directory -Path $stage | Out-Null
-
-          # Copy the built executable
-          $exe = "build-ci/Release/ai-z.exe"
-          if (!(Test-Path $exe)) {
-            throw "Expected ai-z.exe at $exe"
+          # CMake installs the MSVC redistributables. vcpkg stages its DLLs beside the build output.
+          cmake --install build-ci --config Release --prefix "$PWD/dist"
+          if ($LASTEXITCODE -ne 0) { throw 'CMake install failed' }
+          $stage = Join-Path $PWD 'dist/bin'
+          Copy-Item 'build-ci/Release/*.dll' $stage
+          foreach ($file in 'ai-z.exe', 'msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            if (-not (Test-Path "$stage/$file" -PathType Leaf)) { throw "Missing portable file: $file" }
           }
-          Copy-Item $exe $stage
-          Get-ChildItem (Split-Path $exe) -Filter "*.dll" | Copy-Item -Destination $stage
           Copy-Item "build-ci/vcpkg_installed/x64-windows/share/curl/copyright" (Join-Path $stage "LICENSE-libcurl")
 
           $zip = Join-Path $PWD "ai-z-windows-${{ github.sha }}.zip"
