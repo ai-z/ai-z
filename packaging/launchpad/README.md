@@ -1,36 +1,61 @@
-# Launchpad PPA (Jammy + Noble)
+# Launchpad PPA
 
-This project can be uploaded to a Launchpad PPA via GitHub Actions without committing any Debian changelog changes back to the repository.
+[AI-Z Stable](https://launchpad.net/~ai-z/+archive/ubuntu/stable) accepts signed
+Debian source packages. Launchpad builds the binaries for Ubuntu 22.04 (Jammy)
+and 24.04 (Noble).
 
-## How it works
+## Run the workflow
 
-- The workflow builds a *source package* twice (once for `jammy`, once for `noble`).
-- For each series it runs `dch --newversion ...` locally (in CI only) so the Debian version matches the Git tag.
-- Uploads with `dput ppa:OWNER/PPA`.
+- Pushing a stable tag such as `v0.5.0` signs, checks and uploads both packages.
+- For an existing tag, open **Actions → Upload to Launchpad PPA → Run workflow**.
+  Select `master` and enter the tag. Leave **publish** unchecked for a dry run.
+  Check it only when both versions are ready for submission.
 
-The binary version printed by `ai-z --version` is forced from the Debian changelog upstream version via `-DAI_Z_VERSION_OVERRIDE` in `debian/rules`.
+A dry run signs and simulates both uploads with `dput -s`. It makes no submission.
+A live run performs the same checks before sending either package. Check the
+[archive](https://launchpad.net/~ai-z/+archive/ubuntu/stable/+packages)
+before retrying a failed upload. Launchpad rejects duplicate versions. For a
+packaging correction, increment the final revision in `build-source.sh` and
+keep the original upstream tarball unchanged.
 
-## Required secrets
+## Test locally
 
-Set these GitHub repository secrets:
+Run from the repository root on Ubuntu with `git`, `devscripts`, `dpkg-dev`,
+`dput` and `gnupg` installed. Choose a new output directory.
 
-- `LAUNCHPAD_PPA`: `owner/ppa` (example: `mylaunchpadid/ai-z`)
-- `LAUNCHPAD_GPG_PRIVATE_KEY`: ASCII-armored private key used to sign `.changes`
-- `LAUNCHPAD_GPG_FINGERPRINT`: full fingerprint for that key
-- `LAUNCHPAD_GPG_PASSPHRASE`: passphrase (optional if the key is unencrypted)
-- `LAUNCHPAD_SSH_PRIVATE_KEY`: SSH private key registered with your Launchpad account (used by `dput`)
+```bash
+work=$(mktemp -d)
+packaging/launchpad/build-source.sh v0.5.0 "$work/sources"
+```
 
-Optional secrets used for changelog identity:
+The script packages the tracked files at the tag, using one upstream tarball
+for both releases. Each series gets its own copy of the tag's `debian/` tree,
+a new changelog entry and a test extraction in `$work/sources/<series>/check`.
+For a binary build with the listed build dependencies installed, run
+`dpkg-buildpackage -b -us -uc` inside the matching extracted tree.
 
-- `DEBFULLNAME`
-- `DEBEMAIL`
+The signing step is separate. With the signing environment below loaded,
+`packaging/launchpad/sign-source.sh "$work/sources"` signs the files in place
+and simulates both uploads. It requires an explicit `--publish` for a live
+upload. Start with a fresh build for another test.
 
-## Trigger
+## GitHub configuration
 
-- Push a tag like `v0.1.23` to run automatically, or use **workflow_dispatch**.
+Use the `launchpad` GitHub Actions environment. Restrict deployment to the
+`master` branch and release tags matching `v[0-9]*.[0-9]*.[0-9]*`. The workflow
+also checks for a stable `vX.Y.Z` tag. Keep the following secrets in this
+environment.
 
-## Notes
+| Environment secret | Purpose |
+| --- | --- |
+| `LAUNCHPAD_PPA` | Public destination `ai-z/stable` (script variable `PPA`) |
+| `LAUNCHPAD_GPG_FINGERPRINT` | Full primary fingerprint validated on the uploader's Launchpad account (`GPG_FINGERPRINT`) |
+| `LAUNCHPAD_GPG_PRIVATE_KEY` | ASCII-armored export of the signing subkey only (`GPG_PRIVATE_KEY`) |
+| `LAUNCHPAD_GPG_PASSPHRASE` | Separate passphrase protecting that export (`GPG_PASSPHRASE`) |
+| `DEBFULLNAME`, `DEBEMAIL` | Uploader's name and registered email for the public changelog |
 
-- Launchpad must have your public GPG key associated with your account.
-- The SSH public key must be added to Launchpad as well (the private key is stored in GitHub Secrets).
-- If you upload the same version again, Launchpad will reject it; bump the Debian revision or re-tag.
+Keep the primary and decryption keys offline from CI. The workflow imports
+the signing subkey into a temporary keyring and removes it on exit. The
+[standard Ubuntu dput target](https://ubuntu.com/docs/launchpad/user/how-to/packaging/ppa-package-upload/)
+uses anonymous FTP for public PPA uploads. Launchpad authenticates the signed
+source files. No SSH key or Launchpad access token is required.
