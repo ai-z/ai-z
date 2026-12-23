@@ -1,0 +1,118 @@
+name: Chocolatey
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/chocolatey.yml
+      - .github/workflows/release.yml
+      - packaging/chocolatey/**
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published GitHub release tag (e.g. v0.5.0)
+        type: string
+        required: true
+      publish:
+        description: Submit the tested package to the Chocolatey Community Repository
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+    secrets:
+      CHOCOLATEY_API_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Pack and test on Windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build from the published portable ZIP
+        id: pack
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          # Pull requests exercise the latest public release without publishing.
+          $endpoint = 'latest'
+          if ($env:TAG) {
+            if ($env:TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Expected a vX.Y.Z tag' }
+            $endpoint = "tags/$env:TAG"
+          }
+          $release = gh api "repos/ai-z/ai-z/releases/$endpoint" | ConvertFrom-Json
+          if ($release.draft -or $release.prerelease -or $release.tag_name -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
+            throw 'Expected a published stable AI-Z release'
+          }
+          $version = $Matches[1]
+          $asset = $release.assets | Where-Object name -CEQ "ai-z-v$version-windows-x64.zip"
+          if ($asset.digest -cnotmatch '^sha256:([0-9a-f]{64})$') {
+            throw "Missing Windows x64 ZIP or SHA-256 digest for v$version"
+          }
+          $sha256 = $Matches[1]
+
+          $dir = 'build/chocolatey'
+          New-Item -ItemType Directory -Path "$dir/tools" -Force | Out-Null
+          foreach ($file in 'ai-z.nuspec', 'tools/chocolateyinstall.ps1') {
+            $template = Get-Content "packaging/chocolatey/$file" -Raw
+            $template.Replace('@VERSION@', $version).Replace('@SHA256@', $sha256) |
+              Set-Content "$dir/$file" -Encoding utf8NoBOM
+          }
+          choco pack "$dir/ai-z.nuspec" --output-directory "$dir"
+          if ($LASTEXITCODE -ne 0) { throw 'Chocolatey pack failed' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Test installation, command shim and uninstall
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          choco install ai-z --source "$PWD/build/chocolatey" --version $env:VERSION --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Installation failed' }
+          $info = ai-z --version
+          if ($LASTEXITCODE -ne 0 -or $info -notcontains "AI-Z $env:VERSION") {
+            throw "Unexpected ai-z --version output: $info"
+          }
+          choco uninstall ai-z --yes --no-progress
+          if ($LASTEXITCODE -ne 0 -or (Get-Command ai-z -ErrorAction SilentlyContinue)) {
+            throw 'Uninstall failed or left ai-z on PATH'
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chocolatey-package
+          path: build/chocolatey/ai-z.${{ steps.pack.outputs.version }}.nupkg
+          if-no-files-found: error
+
+  publish:
+    name: Submit to Chocolatey
+    needs: package
+    if: github.repository == 'ai-z/ai-z' && github.event_name != 'pull_request' && inputs.publish
+    runs-on: windows-2022
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: chocolatey-package
+          path: dist
+      - name: Push the tested package
+        shell: pwsh
+        working-directory: dist
+        env:
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: |
+          if (-not $env:CHOCOLATEY_API_KEY) { throw 'Missing CHOCOLATEY_API_KEY' }
+          choco push --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY

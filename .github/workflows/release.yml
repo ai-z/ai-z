@@ -260,3 +260,15 @@ jobs:
           echo "Uploading to release tag: ${TAG}"
           printf ' - %s\n' "${files[@]}"
           gh release upload "${TAG}" "${files[@]}" --clobber --repo "${GITHUB_REPOSITORY}"
+
+  chocolatey:
+    needs: publish
+    if: github.repository == 'ai-z/ai-z' && !github.event.release.prerelease
+    permissions:
+      contents: read
+    uses: ./.github/workflows/chocolatey.yml
+    with:
+      tag: ${{ inputs.tag || github.event.release.tag_name }}
+      publish: true
+    secrets:
+      CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
