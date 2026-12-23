@@ -255,12 +255,25 @@ jobs:
           has_asset() {
             jq -e --arg name "$1" 'any(.assets[]; .name == $name and .state == "uploaded")' <<< "$release" >/dev/null
           }
+          # A failed upload can reserve the filename with an empty "starter" asset.
+          # Delete only that placeholder by ID, never a replacement with the same name.
+          remove_starter() {
+            local id
+            id=$(jq -r --arg name "$1" '.assets[] |
+              select(.name == $name and .state == "starter" and .size == 0) |
+              .apiUrl | split("/")[-1]' <<< "$release")
+            if [[ "$id" =~ ^[0-9]+$ ]]; then
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+            fi
+          }
           upload_pair() {
             local dir="$1" name="ai-z-$TAG-$2" alias="ai-z-$2"
             if has_asset "$name" && has_asset "$alias"; then
               echo "Keeping published $name and $alias"
               return
             fi
+            remove_starter "$name"
+            remove_starter "$alias"
             # Recover a partial upload by copying the published bytes to the missing name.
             if has_asset "$name"; then
               gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --output - > "$dir/$alias"
@@ -287,5 +300,3 @@ jobs:
     with:
       tag: ${{ inputs.tag || github.event.release.tag_name }}
       publish: true
-    secrets:
-      CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}

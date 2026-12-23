@@ -24,9 +24,6 @@ on:
       publish:
         type: boolean
         default: false
-    secrets:
-      CHOCOLATEY_API_KEY:
-        required: true
 
 permissions:
   contents: read
@@ -105,7 +102,11 @@ jobs:
   publish:
     name: Submit to Chocolatey
     needs: package
-    if: github.repository == 'ai-z/ai-z' && github.event_name != 'pull_request' && inputs.publish
+    if: >-
+      github.repository == 'ai-z/ai-z' && github.event_name != 'pull_request' && inputs.publish &&
+      (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
+       github.ref == format('refs/tags/{0}', inputs.tag))
+    environment: chocolatey
     runs-on: windows-2022
     permissions: {}
     concurrency:

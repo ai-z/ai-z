@@ -4,9 +4,11 @@ The [Release workflow](../../.github/workflows/release.yml) calls [Chocolatey](.
 
 The package depends on `vcredist140` so the existing 0.5.0 ZIP works on machines without the Visual C++ runtime. Future ZIPs and installers also include the runtime DLLs from CMake's install step.
 
-A Windows runner installs the runtime from the community feed, installs the local AI-Z package, checks `ai-z --version` on PATH and uninstalls AI-Z. A separate job checks the exact package version before submitting it for moderation. Only the push step receives the repository Actions secret `CHOCOLATEY_API_KEY`.
+A Windows runner installs the runtime from the community feed, installs the local AI-Z package, checks `ai-z --version` on PATH and uninstalls AI-Z. A separate job checks the exact package version before submitting it for moderation.
 
-Release reruns preserve published downloads so their checksums stay valid. If one filename in a pair is missing, the workflow restores it from the existing download. Publish a new version to change the binaries. Both manual and automatic Release runs use the GitHub release's draft and prerelease flags to decide whether to call Chocolatey.
+Keep `CHOCOLATEY_API_KEY` in the `chocolatey` GitHub environment. Its deployment rules allow the `master` branch and tags matching `v[0-9]*.[0-9]*.[0-9]*`. The submission job also checks that a tag run targets its own release. Only the push step reads the key.
+
+Release reruns preserve published downloads so their checksums stay valid. A retry removes empty GitHub upload placeholders and restores a missing filename from its published counterpart. Publish a new version to change the binaries. Both manual and automatic Release runs use the GitHub release's draft and prerelease flags to decide whether to call Chocolatey.
 
 ## Submit an existing release
 
