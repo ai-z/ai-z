@@ -26,6 +26,8 @@
 #include "../dyn/opencl_library.h"
 #include "../dyn/rocm_library.h"
 #include "../metrics/gpu_inventory.h"
+#include <aiz/metrics/intel_level_zero.h>
+#include "../bench/gpu_devices.h"
 
 namespace aiz {
 
@@ -126,10 +128,26 @@ static std::optional<std::string> runCommand(const std::string& cmd) {
 // same indices used by the sampler even if DRM and NVML enumerate differently.
 static void appendDrmGpuDetails(HardwareInfo& info, const GpuInventory& inventory) {
   if (std::none_of(inventory.drm.begin(), inventory.drm.end(),
-                   [](const auto& d) { return d.vendor == GpuVendor::Amd; })) return;
+                   [](const auto& d) { return d.vendor == GpuVendor::Amd || d.vendor == GpuVendor::Intel; })) return;
   for (unsigned i = inventory.nvmlCount; i < inventory.size(); ++i) {
     const auto& dev = *inventory.device(i);
     auto name = dev.name;
+    std::string computeDriver;
+    double intelMemory = 0;
+    std::uint64_t clMemory = 0;
+    if (dev.vendor == GpuVendor::Intel) {
+      if (auto memory = readIntelLevelZeroMemoryForPci(dev.pciSlotName)) intelMemory = memory->totalGiB;
+#ifdef AI_Z_ENABLE_OPENCL
+      const auto& cl = bench::openClDevices();
+      const auto index = bench::matchGpu({dev.vendor, bench::parsePciAddress(dev.pciSlotName)},
+                                         cl.identities, inventory.size() == 1);
+      if (index != bench::noGpu) {
+        if (auto model = cl.deviceString(index, CL_DEVICE_NAME); !model.empty()) name = model;
+        computeDriver = cl.deviceString(index, CL_DRIVER_VERSION);
+        if (!intelMemory) clMemory = cl.discreteGlobalMemory(index);
+      }
+#endif
+    }
     if (name.empty() && dev.vendor == GpuVendor::Amd) name = readAmdSmi(dev.pciSlotName).name;
     if (name.empty() || name == "N/A") name = i == 0 ? info.gpuName : dev.driver + " (" + dev.drmCard + ")";
     if (i == 0) {
@@ -140,11 +158,16 @@ static void appendDrmGpuDetails(HardwareInfo& info, const GpuInventory& inventor
     lines.push_back("GPU" + std::to_string(i) + ": " + name);
     if (!dev.pciSlotName.empty()) lines.push_back(" PCI address: " + dev.pciSlotName);
     if (!dev.driver.empty()) lines.push_back(" Driver: " + dev.driver);
+    if (!computeDriver.empty()) lines.push_back(" OpenCL driver: " + computeDriver);
     std::uint64_t bytes = 0;
     std::ifstream memory(std::filesystem::path(dev.sysfsDevicePath) / "mem_info_vram_total");
-    if (memory >> bytes && bytes && bytes != UINT64_MAX) {
+    double gib = intelMemory;
+    if (memory >> bytes && bytes && bytes != UINT64_MAX) gib = static_cast<double>(bytes) / (1ULL << 30);
+    if (gib > 0 || clMemory) {
       std::ostringstream size;
-      size << std::fixed << std::setprecision(1) << static_cast<double>(bytes) / (1ULL << 30) << " GiB";
+      size << std::fixed << std::setprecision(1);
+      if (gib > 0) size << gib << " GiB";
+      else size << static_cast<double>(clMemory) / (1ULL << 30) << " GiB (OpenCL global memory)";
       lines.push_back(" Memory: " + size.str());
       if (i == 0) info.vramSummary = size.str();
     }
@@ -203,12 +226,14 @@ static std::string probeRocmVersion() {
 
 static std::string probeOpenCLVersion() {
   // Prefer OpenCL ICD loader if present (no external tools needed).
-  // We avoid including OpenCL headers; use minimal ABI.
+  // The hardware probe also builds without OpenCL headers.
+#ifndef AI_Z_ENABLE_OPENCL
   using cl_int = int;
   using cl_uint = unsigned int;
   using cl_platform_id = void*;
   constexpr cl_int CL_SUCCESS = 0;
   constexpr cl_uint CL_PLATFORM_VERSION = 0x0901;
+#endif
 
   using clGetPlatformIDs_t = cl_int (*)(cl_uint, cl_platform_id*, cl_uint*);
   using clGetPlatformInfo_t = cl_int (*)(cl_platform_id, cl_uint, std::size_t, void*, std::size_t*);

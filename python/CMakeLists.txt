@@ -42,3 +42,4 @@ target_link_libraries(_aiz_core PRIVATE aiz-core)
 # Install the module
 install(TARGETS _aiz_core DESTINATION aiz)
 install(FILES "${AI_Z_CORE_DIR}/LICENSE" DESTINATION aiz)
+install(FILES "${AI_Z_CORE_DIR}/third_party/level_zero/LICENSE" DESTINATION aiz RENAME LICENSE-level-zero)

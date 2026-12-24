@@ -25,7 +25,7 @@ public:
   virtual std::string unavailableReason() const { return {}; }
 };
 
-enum class BenchMetric { Pcie, VramRead, VramWrite, VramCopy, Fp16, Fp32, Fp64, Int8, Int4, MatMul, Memory };
+enum class BenchMetric { Pcie, VramRead, VramWrite, VramCopy, Fp16, Fp32, Fp64, Int8, Int4, MatMul, Memory, GemmFp16, GemmBf16, GemmInt8 };
 
 struct BenchSpec {
   BenchMetric metric;

@@ -227,7 +227,7 @@ std::optional<std::string> bench::saveReport(const std::string& prefix, const st
 
 std::optional<BenchReport> runBenchmarksAndGenerateHtmlReport() {
   const HardwareInfo hw = HardwareInfo::probe();
-  std::vector<BenchRowInternal> rows = buildBenchRows(hw, detectGpus());
+  std::vector<BenchRowInternal> rows = buildBenchRows(hw, detectBenchmarkGpus());
 
   for (auto& row : rows) {
     if (row.isHeader) continue;

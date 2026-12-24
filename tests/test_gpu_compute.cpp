@@ -4,6 +4,7 @@
 #include "../src/aiz/bench/gpu_devices.h"
 #include "../src/aiz/bench/gpu_memory.h"
 #include "../src/aiz/bench/gpu_identity.h"
+#include "../src/aiz/bench/gpu_matrix.h"
 #include "../src/aiz/bench/transfer_check.h"
 
 #include <algorithm>
@@ -60,6 +61,111 @@ TEST_CASE("AMD OpenCL topology must be unique across PCI domains and visible dev
   REQUIRE(matchGpu(target, {partial}, false, {first, collision}) == noGpu);
   REQUIRE(matchGpu(target, {partial}, false, {first, missing}) == noGpu);
   REQUIRE(matchGpu(target, {target}, false, {first, collision}) == 0);
+}
+
+#ifdef AI_Z_ENABLE_VULKAN
+TEST_CASE("Vulkan prefers a transfer-only queue over compute and graphics queues") {
+  const VkQueueFamilyProperties graphics{VK_QUEUE_GRAPHICS_BIT, 1};
+  const VkQueueFamilyProperties compute{VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1};
+  const VkQueueFamilyProperties copy{VK_QUEUE_TRANSFER_BIT, 1};
+  const VkQueueFamilyProperties empty{VK_QUEUE_TRANSFER_BIT, 0};
+  REQUIRE(bench::transferQueueFamily({graphics, compute, copy}) == 2);
+  REQUIRE(bench::transferQueueFamily({copy, compute, graphics}) == 0);
+  REQUIRE(bench::transferQueueFamily({empty, graphics, compute}) == 2);
+  REQUIRE(bench::transferQueueFamily({empty, graphics}) == 1);
+  REQUIRE(bench::transferQueueFamily({empty}) == bench::noGpu);
+}
+#endif
+
+TEST_CASE("Intel benchmark rows exclude unrelated vendor backends") {
+  const LinuxGpuDevice intel{.pciSlotName = "0000:01:00.0", .vendor = GpuVendor::Intel};
+  const auto tests = makeGpuBenchmarks(0, {0, {intel}}, 1);
+  unsigned native = 0, matrices = 0;
+  for (const auto& test : tests) {
+    REQUIRE(test.benchmark);
+    if (test.backend == "oneAPI") {
+      ++native;
+      REQUIRE(test.title().find("Level Zero") != std::string::npos);
+      if (bench::matrix::isGemm(test.metric)) ++matrices;
+    } else {
+      REQUIRE((test.backend == "Vulkan" || test.backend == "OpenCL"));
+    }
+  }
+  REQUIRE(tests.size() == 18 + native);
+#ifdef AI_Z_HAS_LEVEL_ZERO_BENCH
+  REQUIRE(native == 12);
+  REQUIRE(matrices == 3);
+#else
+  REQUIRE(native == 0);
+#endif
+}
+
+TEST_CASE("Intel runtime identity requires an unambiguous adapter LUID") {
+  using namespace bench;
+  const GpuIdentity first{GpuVendor::Intel, std::nullopt, true, 0x123400000001ULL};
+  const GpuIdentity other{GpuVendor::Intel, std::nullopt, true, 0x432100000001ULL};
+  REQUIRE(matchGpu(first, {other, first}, false) == 1);
+  REQUIRE(matchGpu(first, {other}, true) == noGpu);
+  REQUIRE(matchGpu(first, {first, first}, false) == noGpu);
+  REQUIRE(matchGpu(first, {{GpuVendor::Amd, std::nullopt, true, first.luid}}, true) == noGpu);
+}
+
+TEST_CASE("NVIDIA matrix rows belong to CUDA alone") {
+  const LinuxGpuDevice nvidia{.pciSlotName = "ffff:fe:00.0", .vendor = GpuVendor::Nvidia};
+  unsigned matrices = 0;
+  for (const auto& test : makeGpuBenchmarks(0, {0, {nvidia}}, 1)) {
+    if (!bench::matrix::isGemm(test.metric)) continue;
+    ++matrices;
+    REQUIRE(test.backend == "CUDA");
+    REQUIRE(test.title().find("GEMM") != std::string::npos);
+  }
+  REQUIRE(matrices == 3);
+}
+
+TEST_CASE("Half precision probe distinguishes wider arithmetic from binary16 rounding") {
+  auto bits = [](float value) {
+    std::uint32_t word;
+    std::memcpy(&word, &value, sizeof(word));
+    return word;
+  };
+  REQUIRE(bench::halfProbeVerified(bits(16.0f + 1.0f / 256)));
+  REQUIRE(bench::halfProbeVerified(bits(16.0f)));
+  REQUIRE(!bench::halfProbeVerified(bits(10.0f + 6.0f * bench::halfProbeFactor)));
+  REQUIRE(!bench::halfProbeVerified(0));
+}
+
+TEST_CASE("GEMM packing, output and rates cover BLAS and both Intel subgroup widths") {
+  using namespace bench::matrix;
+  for (const auto metric : {BenchMetric::GemmFp16, BenchMetric::GemmBf16, BenchMetric::GemmInt8}) {
+    for (const auto width : {0u, 8u, 16u}) {
+      const Plan plan{metric, width};
+      REQUIRE(plan.steps() * plan.depth() == plan.n);
+      if (width) {
+        REQUIRE(plan.left(7, plan.depth() - 1) == 8 * plan.depth() - 1);
+        REQUIRE(plan.right(plan.depth(), 1) == (plan.n + 1) * plan.depth());
+        REQUIRE(plan.output(8, 1) == plan.n * 8 + 8);
+      } else {
+        REQUIRE(plan.left(7, 3) == plan.n * 3 + 7);
+        REQUIRE(plan.right(3, 7) == plan.n * 7 + 3);
+        REQUIRE(plan.output(8, 1) == plan.n + 8);
+      }
+      REQUIRE(plan.left(plan.n - 1, plan.n - 1) == plan.n * plan.n - 1);
+      auto read = [&](unsigned offset) {
+        const int value = width ? plan.expected(offset / (8 * plan.n) * 8 + offset % 8, offset / 8 % plan.n)
+                                : plan.expected(offset % plan.n, offset / plan.n);
+        if (plan.integer()) return static_cast<std::uint32_t>(value);
+        const float f = static_cast<float>(value);
+        std::uint32_t bits;
+        std::memcpy(&bits, &f, sizeof(f));
+        return bits;
+      };
+      const auto result = plan.result({0.01}, read);
+      REQUIRE(result.ok);
+      REQUIRE(std::abs(result.rate.value() - 17179.869184) < 1e-6);
+      REQUIRE(!plan.result({0.01}, [&](unsigned i) { return read(i) ^ 1u; }).ok);
+      REQUIRE(!plan.result({0}, read).ok);
+    }
+  }
 }
 
 TEST_CASE("Kernel timing excludes warmup, rejects bad samples and uses the median batch") {
@@ -210,19 +316,35 @@ TEST_CASE("PCIe checks detect missing pages and incomplete transfers") {
 }
 
 TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
-  // AI_Z_TEST_GPU_BACKEND=CUDA, ROCm, Vulkan or OpenCL. Required metrics include
+  // AI_Z_TEST_GPU_BACKEND=CUDA, ROCm, oneAPI, Vulkan or OpenCL. Required metrics include
   // packed fallbacks. FP64 can be unsupported on a real device.
   const char* backend = std::getenv("AI_Z_TEST_GPU_BACKEND");
   if (!backend || !*backend) return;
   unsigned ran = 0;
-  const auto inventory = detectGpus();
-  for (const auto& test : makeGpuBenchmarks(0, inventory, std::max(1u, inventory.size()))) {
+  const auto inventory = detectBenchmarkGpus();
+  unsigned index = 0;
+  if (const char* slot = std::getenv("AI_Z_TEST_GPU_PCI"); slot && *slot) {
+    const auto pci = bench::parsePciAddress(slot);
+    REQUIRE(pci);
+    index = bench::noGpu;
+    for (unsigned i = 0; i < inventory.size(); ++i) {
+      const auto* dev = inventory.device(i);
+      const auto address = dev ? dev->pciSlotName : readNvmlPciBusIdForGpu(i).value_or("");
+      if (bench::parsePciAddress(address) != pci) continue;
+      REQUIRE(index == bench::noGpu);
+      index = i;
+    }
+    REQUIRE(index != bench::noGpu);
+  }
+  unsigned matrices = 0;
+  for (const auto& test : makeGpuBenchmarks(index, inventory, std::max(1u, inventory.size()))) {
     const auto requested = std::string_view(backend) == "HIP" ? "ROCm" : backend;
     if (test.backend != requested) continue;
+    if (bench::matrix::isGemm(test.metric) && !test.benchmark->isAvailable()) continue;
     if ((test.metric == BenchMetric::Fp64 || test.metric == BenchMetric::Pcie) &&
         !test.benchmark->isAvailable()) continue;
     REQUIRE(test.benchmark->isAvailable());
-    if (test.backend == "Vulkan" || test.backend == "OpenCL") {
+    if (test.backend == "Vulkan" || test.backend == "OpenCL" || test.backend == "oneAPI") {
       REQUIRE(!test.version.empty());
       REQUIRE(test.title().starts_with(test.backend + " " + test.version + " "));
     }
@@ -233,10 +355,15 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
     if (test.metric == BenchMetric::Pcie) {
       REQUIRE(result.txGBps.value() > 0);
       REQUIRE(std::isfinite(result.txGBps.value()));
+    } else if (bench::matrix::isGemm(test.metric)) {
+      REQUIRE(!result.emulated);
+      ++matrices;
     } else {
       ++ran;
     }
   }
   REQUIRE(ran >= 7);
+  if (const char* requireMatrix = std::getenv("AI_Z_TEST_GPU_MATRIX");
+      requireMatrix && std::string_view(requireMatrix) == "1") REQUIRE(matrices == 3);
 }
 }  // namespace

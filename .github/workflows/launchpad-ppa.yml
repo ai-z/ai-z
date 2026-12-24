@@ -5,6 +5,14 @@ on:
     paths:
       - .github/workflows/launchpad-ppa.yml
       - packaging/launchpad/**
+      - debian/**
+      - CMakeLists.txt
+      - src/**
+      - include/**
+      - third_party/**
+      - tools/generate_level_zero.py
+      - tools/intel_matrix.cl
+      - docs/ai-z.1
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
@@ -36,31 +44,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  test-resolute:
-    name: Build and install the latest stable tag on Ubuntu 26.04
+  test-packages:
+    name: Build and install PR package on ${{ matrix.series }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { series: jammy, runner: ubuntu-22.04 }
+          - { series: noble, runner: ubuntu-24.04 }
+          - { series: resolute, runner: ubuntu-26.04 }
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Test the Resolute-only path without signing or uploading
+      - name: Build and smoke-test the proposed source without signing or uploading
         env:
-          PPA_SERIES: resolute
+          PPA_SERIES: ${{ matrix.series }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends devscripts
-          tag=$(git tag --sort=-version:refname | grep -m1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$')
+          # build-source.sh archives a stable-format tag. Use a local-only
+          # tag at the PR merge commit so changes actually get tested.
+          tag="v999.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          git tag "$tag" HEAD
           out="$RUNNER_TEMP/sources"
           packaging/launchpad/build-source.sh "$tag" "$out"
           test "$(find "$out" -name '*_source.changes' | wc -l)" -eq 1
-          cd "$out/resolute/check"
+          cd "$out/$PPA_SERIES/check"
           sudo apt-get build-dep -y --no-install-recommends ./
           dpkg-buildpackage -b -us -uc -j4
           sudo apt-get install -y --no-install-recommends ../ai-z_*_amd64.deb
           ai-z --version | grep -Fx "AI-Z ${tag#v}"
           ai-z --snapshot | jq -e 'has("devices")'
+          if readelf -d /usr/bin/ai-z | grep -E 'NEEDED.*lib(ze_loader|sycl|mkl|OpenCL|vulkan|cuda|cublas|rocblas|amdhip64)'; then
+            echo "Unexpected required GPU runtime"
+            exit 1
+          fi
+          HOME="$RUNNER_TEMP" ai-z --bench-report
+          test -s "$RUNNER_TEMP"/ai-z-bench-*.html
 
   package:
     name: Build and check signed sources (${{ inputs.series || 'all' }})

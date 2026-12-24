@@ -433,6 +433,13 @@ if (AI_Z_ENABLE_LIBTORCH)
   target_compile_definitions(ai-z PRIVATE AI_Z_HAS_TORCH)
 endif()
 
+# The core loader uses bundled ABI declarations and offline SPIR-V. Sysman
+# telemetry below remains optional, independent of the benchmark backend.
+if (AI_Z_ENABLE_LEVEL_ZERO AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  target_sources(aiz-core PRIVATE src/aiz/bench/gpu_level_zero.cpp)
+  target_compile_definitions(aiz-core PUBLIC AI_Z_HAS_LEVEL_ZERO_BENCH)
+endif()
+
 if (AI_Z_PLATFORM_LINUX AND AI_Z_ENABLE_LEVEL_ZERO)
   find_path(AI_Z_LEVEL_ZERO_INCLUDE_DIR
     NAMES level_zero/zes_api.h
@@ -606,6 +613,14 @@ if (AI_Z_BUILD_CLI)
   install(TARGETS ai-z
     RUNTIME DESTINATION "${AI_Z_INSTALL_BINDIR}"
   )
+
+  if (AI_Z_ENABLE_LEVEL_ZERO AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(AI_Z_NOTICE_DIR "${CMAKE_INSTALL_DOCDIR}")
+    if (AI_Z_PLATFORM_WINDOWS)
+      set(AI_Z_NOTICE_DIR "${AI_Z_INSTALL_BINDIR}")
+    endif()
+    install(FILES third_party/level_zero/LICENSE DESTINATION "${AI_Z_NOTICE_DIR}" RENAME LICENSE-level-zero)
+  endif()
 
   # Windows: best-effort staging of Intel Level Zero loader next to ai-z.exe.
   # IGCL loads ze_loader.dll dynamically (not a link-time dependency), but having it

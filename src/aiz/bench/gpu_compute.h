@@ -80,6 +80,9 @@ inline const char* metricName(BenchMetric metric) {
     case BenchMetric::Fp64: return "FP64";
     case BenchMetric::Int8: return "INT8";
     case BenchMetric::Int4: return "INT4";
+    case BenchMetric::GemmFp16: return "FP16 GEMM";
+    case BenchMetric::GemmBf16: return "BF16 GEMM";
+    case BenchMetric::GemmInt8: return "INT8 GEMM";
     default: return "unknown";
   }
 }
@@ -88,6 +91,16 @@ inline const char* metricName(BenchMetric metric) {
 // exactly representable integers. The other precisions use a non-unit factor.
 inline float multiplier(BenchMetric metric) {
   return metric == BenchMetric::Fp16 ? 1.0f : 0.9990234375f;
+}
+
+// One untimed step with the smallest binary16 number above one. For
+// seeds 0..3, half products plus their increments round to 1, 3, 5 and
+// 7 + 1/256 (nearest-even) or 7 (toward zero). FP32 sums to 16 + 6/1024.
+inline constexpr float halfProbeFactor = 1.0f + 1.0f / 1024;
+inline bool halfProbeVerified(std::uint32_t bits) {
+  float sum;
+  std::memcpy(&sum, &bits, sizeof(sum));
+  return sum == 16.0f + 1.0f / 256 || sum == 16.0f;
 }
 
 template <class T>

@@ -763,6 +763,13 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     }
     // A late boot probe must never replace a running test or erase results.
     if (state.screen == Screen::Benchmarks && state.benchmarks.devices.empty()) {
+#if defined(AI_Z_PLATFORM_WINDOWS)
+      const auto adapters = detectBenchmarkGpus();
+      if (!debugMode && adapters.size()) {
+        ncurses::buildBenchRows(state, hwCache, adapters.size(), adapters);
+        return;
+      }
+#endif
       const bool hasGpu = detectedGpu || ncurses::hasRealDeviceNames(state.gpuDeviceNames);
       ncurses::buildBenchRows(state, hwCache, hasGpu ? gpuCount : 0, inventory);
     }

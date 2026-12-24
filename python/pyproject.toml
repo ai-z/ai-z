@@ -48,6 +48,7 @@ wheel.packages = ["aiz"]
 "../CMakeLists.txt" = "core/CMakeLists.txt"
 "../include" = "core/include"
 "../src" = "core/src"
+"../third_party/level_zero" = "core/third_party/level_zero"
 "../third_party/onnxruntime" = "core/third_party/onnxruntime"
 "../LICENSE" = "core/LICENSE"
 

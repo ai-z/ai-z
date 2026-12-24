@@ -217,7 +217,7 @@ TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable
   }
   REQUIRE(portable == 18);
 #if defined(AI_Z_ENABLE_HIP)
-  REQUIRE(hip == 9);
+  REQUIRE(hip == 12);
   for (const auto& test : aiz::makeGpuBenchmarks(0, {0, {radeon("bad-slot")}}, 1)) {
     if (test.backend != "ROCm") continue;
     REQUIRE(test.version.empty());
@@ -249,7 +249,8 @@ TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable
       if (test.metric == aiz::BenchMetric::Pcie) {
         REQUIRE(result.txGBps.value() > 0);
         REQUIRE(std::isfinite(result.txGBps.value()));
-      } else {
+      } else if (test.metric != aiz::BenchMetric::GemmFp16 && test.metric != aiz::BenchMetric::GemmBf16 &&
+                 test.metric != aiz::BenchMetric::GemmInt8) {
         ++passed;
       }
     }

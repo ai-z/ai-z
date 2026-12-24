@@ -369,6 +369,16 @@ struct Run {
       submit(queue, init);
     }
 
+    if (metric == BenchMetric::Fp16) {
+      const auto probe = beginCommands();
+      const Params one{1, bench::halfProbeFactor};
+      dispatch(probe, set, &one);
+      check(vk.vkEndCommandBuffer(probe), "vkEndCommandBuffer");
+      submit(queue, probe);
+      if (!bench::halfProbeVerified(readback<bench::Sample>(queue, output.handle, nullptr)[0]))
+        return {false, "Vulkan FP16 rounding verification failed"};
+    }
+
     const auto cb = beginCommands();
     vk.vkCmdResetQueryPool(cb, queries, 0, 2);
     const Params params{bench::iterations, bench::multiplier(metric)};

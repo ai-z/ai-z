@@ -6,6 +6,10 @@ Files: *
 Copyright: 2026 ai-z contributors
 License: MIT
 
+Files: third_party/level_zero/*
+Copyright: 2019-2025 Intel Corporation
+License: MIT
+
 Files: third_party/onnxruntime/*
 Copyright: Microsoft Corporation
 License: MIT
