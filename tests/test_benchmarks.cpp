@@ -83,6 +83,28 @@ TEST_CASE("Reports distinguish unavailable tests and recover from allocation err
   REQUIRE(!bench::run(test).ok);
 }
 
+TEST_CASE("The Intel matrix rows display floating-point and integer rates in trillions") {
+  ScreenTest ui;
+  auto& gpu = ui.view.devices.front();
+  for (const auto metric : {BenchMetric::GemmFp16, BenchMetric::GemmBf16, BenchMetric::GemmInt8}) {
+    auto& test = add(gpu, metric, "oneAPI", true, "1.18");
+    gpu.tests.back().result = test.run();
+  }
+  const auto screen = ui.screen();
+  REQUIRE(screen.find(L"oneAPI 1.18") != std::wstring::npos);
+  for (const auto* label : {L"FP16 GEMM", L"BF16 GEMM", L"INT8 GEMM"}) {
+    const auto start = screen.find(label);
+    REQUIRE(start != std::wstring::npos);
+    const auto row = screen.substr(start, screen.find(L'\n', start) - start);
+    REQUIRE(row.find(L"12.34") != std::wstring::npos);
+    REQUIRE(row.find(label[0] == L'I' ? L"TOPS" : L"TFLOPS") != std::wstring::npos);
+  }
+  const auto compact = ui.screen(29, 20);
+  REQUIRE(compact.find(L"FP16 \u00d7 TFLOPS") != std::wstring::npos);
+  REQUIRE(compact.find(L"BF16 \u00d7 TFLOPS") != std::wstring::npos);
+  REQUIRE(compact.find(L"INT8 \u00d7 TOPS") != std::wstring::npos);
+}
+
 TEST_CASE("ROCm remains identifiable when the compiler is unavailable") {
   ScreenTest ui;
   auto& gpu = ui.view.devices.front();

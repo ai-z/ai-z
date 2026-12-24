@@ -85,8 +85,11 @@ public:
 #ifdef CL_DEVICE_HOST_UNIFIED_MEMORY
     cl_bool unified = CL_FALSE;
     const auto* cl = dyn::opencl::api();
-    if (cl->clGetDeviceInfo(devs[gpuIndex_], CL_DEVICE_HOST_UNIFIED_MEMORY, sizeof(unified), &unified, nullptr)
-        == CL_SUCCESS && unified) return "GPU shares host memory";
+    const auto status = cl->clGetDeviceInfo(devs[gpuIndex_], CL_DEVICE_HOST_UNIFIED_MEMORY, sizeof(unified),
+                                             &unified, nullptr);
+    if (status != CL_SUCCESS && bench::openClDevices().identities[gpuIndex_].vendor == GpuVendor::Intel)
+      return "Cannot determine whether the Intel GPU shares host memory";
+    if (status == CL_SUCCESS && unified) return "GPU shares host memory";
 #endif
     return {};
   }

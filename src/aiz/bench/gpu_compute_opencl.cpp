@@ -108,6 +108,9 @@ __kernel void compute(__global uint *out, uint iterations, float factor) {
   T x = CONVERT((uint4)(0, 1, 2, 3) + (id & 3u));
   T step = x + (T)1;
   T scale = CONVERT((float4)factor);
+#ifdef UNROLL_FMA
+#pragma unroll 16
+#endif
   for (uint i = 0; i < iterations; ++i) {
     x = fma(x, scale, step);
 #ifdef EMULATE
@@ -248,12 +251,19 @@ public:
     // Relaxed math allowed the compiler to collapse the old constant FP32 loop.
     std::string options = memory ? "" : std::string("-D") + bench::metricName(metric_);
     if (halfEmu) options += " -DEMULATE";
+    // Reduce loop control and register moves on Intel without changing
+    // the recurrence, its iteration count or the half-rounding fallback.
+    const bool unroll = !memory && !bench::integer(metric_) && !halfEmu &&
+                        bench::openClDevices().identities[index_].vendor == GpuVendor::Intel;
     bool dot8 = metric_ == BenchMetric::Int8 && supportsDot8(cl, dev);
-    if (dot8) {
-      const auto native = options + " -DDOT8 -cl-std=CL3.0";
-      dot8 = cl.clBuildProgram(res.program, 1, &dev, native.c_str(), nullptr, nullptr) == CL_SUCCESS;
+    if (dot8 || unroll) {
+      const auto tuned = options + (dot8 ? " -DDOT8 -cl-std=CL3.0" : " -DUNROLL_FMA");
+      e = cl.clBuildProgram(res.program, 1, &dev, tuned.c_str(), nullptr, nullptr);
     }
-    if (!dot8) e = cl.clBuildProgram(res.program, 1, &dev, options.c_str(), nullptr, nullptr);
+    if ((!dot8 && !unroll) || e != CL_SUCCESS) {
+      dot8 = false;
+      e = cl.clBuildProgram(res.program, 1, &dev, options.c_str(), nullptr, nullptr);
+    }
     if (e != CL_SUCCESS) {
       std::size_t size = 0;
       cl.clGetProgramBuildInfo(res.program, dev, CL_PROGRAM_BUILD_LOG, 0, nullptr, &size);
@@ -284,6 +294,19 @@ public:
       }
       if (e == CL_SUCCESS) e = cl.clSetKernelArg(res.kernel, 2, sizeof(plan.mode), &plan.mode);
     } else {
+      if (metric_ == BenchMetric::Fp16) {
+        const cl_uint one = 1;
+        cl_uint bits{};
+        e = cl.clSetKernelArg(res.kernel, 1, sizeof(one), &one);
+        if (e == CL_SUCCESS)
+          e = cl.clSetKernelArg(res.kernel, 2, sizeof(cl_float), &bench::halfProbeFactor);
+        if (e == CL_SUCCESS)
+          e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, nullptr, 0, nullptr, nullptr);
+        if (e == CL_SUCCESS)
+          e = cl.clEnqueueReadBuffer(res.queue, res.buffer, CL_TRUE, 0, sizeof(bits), &bits, 0, nullptr, nullptr);
+        if (e != CL_SUCCESS) return {false, "OpenCL FP16 probe: " + clErrToString(e)};
+        if (!bench::halfProbeVerified(bits)) return {false, "OpenCL FP16 rounding verification failed"};
+      }
       const cl_float factor = bench::multiplier(metric_);
       e = cl.clSetKernelArg(res.kernel, 1, sizeof(cl_uint), &bench::iterations);
       if (e == CL_SUCCESS) e = cl.clSetKernelArg(res.kernel, 2, sizeof(factor), &factor);

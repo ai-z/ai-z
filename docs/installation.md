@@ -66,7 +66,9 @@ Use `.\ai-z.exe` in place of `ai-z` in the guides if the executable is outside y
 
 Run `ai-z --version` and `ai-z --hardware` to check the installation. Then start `ai-z` and leave it open for a few samples. The available readings depend on your drivers. Try `ai-z --debug` to see simulated processes, timelines and inference.
 
-For NVIDIA, the installed driver supplies NVML and the CUDA driver library. AI-Z can run its CUDA tests without the CUDA Toolkit. See [AMD on Linux](amd-linux.md) for optional AMD SMI and ROCm (HIP) support. On Windows, `ai-z --diag-igcl-full` helps diagnose missing Intel graphics readings.
+For NVIDIA, the installed driver supplies NVML and the CUDA driver library. The CUDA matrix rows also need cuBLAS 11 or later. The other CUDA tests run without the CUDA Toolkit. See [AMD on Linux](amd-linux.md) for optional AMD SMI and ROCm (HIP) support. On Windows, `ai-z --diag-igcl-full` helps diagnose missing Intel graphics readings.
+
+For Intel GPU benchmarks on 64-bit systems, the **oneAPI** column loads the Level Zero loader (`libze_loader.so.1` on Linux or `ze_loader.dll` on Windows) and requires a compatible Intel GPU driver. The program starts without them. The Ubuntu packages include the benchmark kernels and require no oneAPI toolkit. A source build can disable Level Zero benchmarks and Sysman support with `-DAI_Z_ENABLE_LEVEL_ZERO=OFF`.
 
 ## Build from source
 

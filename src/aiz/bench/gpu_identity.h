@@ -4,6 +4,7 @@
 
 #include <array>
 #include <charconv>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -42,10 +43,17 @@ inline GpuVendor gpuVendor(unsigned vendorId) {
   }
 }
 
+inline std::uint64_t readLuid(const void* bytes) {
+  std::uint64_t value{};
+  std::memcpy(&value, bytes, sizeof(value));
+  return value;
+}
+
 struct GpuIdentity {
   GpuVendor vendor = GpuVendor::Unknown;
   std::optional<PciAddress> pci;
   bool hasDomain = true;
+  std::optional<std::uint64_t> luid;
 };
 
 // All backend factories treat an out-of-range ordinal as unavailable.
@@ -73,7 +81,9 @@ inline unsigned matchGpu(const GpuIdentity& target, const std::vector<GpuIdentit
   for (unsigned i = 0; i < devices.size(); ++i) {
     const auto& device = devices[i];
     if (target.vendor != GpuVendor::Unknown && target.vendor != device.vendor) continue;
-    if (target.pci && device.pci) {
+    if (target.luid && device.luid) {
+      if (target.luid != device.luid) continue;
+    } else if (target.pci && device.pci) {
       auto address = *device.pci;
       if (!device.hasDomain) {
         if (!uniqueAmdSlot(*target.pci, drm)) continue;

@@ -4,9 +4,9 @@ AI-Z times small workloads that isolate arithmetic, device memory and host trans
 
 ## Device matching
 
-AI-Z matches devices exposed by CUDA, HIP, OpenCL and Vulkan to the monitoring inventory. On multi-GPU systems it uses PCI addresses. If it cannot identify a device unambiguously, it leaves the backend unavailable. Two drivers can assign different indices to the same board.
+AI-Z matches devices exposed by Level Zero, CUDA, HIP, OpenCL and Vulkan to the monitoring inventory. It matches PCI addresses or Windows adapter identifiers (LUIDs). It accepts a missing identifier only when the system and runtime each expose a single compatible device. If it cannot identify a device unambiguously, it leaves the backend unavailable. Two drivers can assign different indices to the same board.
 
-The build and runtime both matter. CUDA uses the NVIDIA driver. The [ROCm column](amd-linux.md#rocm-benchmarks) on Linux loads HIP at runtime. OpenCL and Vulkan need their respective loaders, drivers and device features. For instance, the Vulkan compute path needs a queue with usable GPU timestamps.
+The build and runtime both matter. The oneAPI column uses the Intel Level Zero GPU driver with API 1.2 or later. CUDA uses the NVIDIA driver. The [ROCm column](amd-linux.md#rocm-benchmarks) on Linux loads HIP at runtime. OpenCL and Vulkan need their respective loaders, drivers and device features. For instance, the Vulkan compute path needs a queue with usable GPU timestamps.
 
 ## GPU arithmetic
 
@@ -34,6 +34,16 @@ A GPU with native INT4 matrix hardware can still show a starred INT4 shader resu
 
 AI-Z checks the first and last outputs and two evenly spaced interior outputs from the last arithmetic dispatch against CPU calculations. Integer results must match exactly. Floating-point checks allow small rounding differences. For FP64 the kernel reports the residual lost when rounding to FP32, which helps catch a kernel accidentally running in single precision.
 
+For FP16 on Level Zero, OpenCL and Vulkan, an extra untimed dispatch uses a multiplier of `1 + 2⁻¹⁰`. Its first checksum must match binary16 rounding to nearest-even or toward zero. This catches accidental FP32 arithmetic that would pass the regular integer-valued check.
+
+## GPU matrix multiplication
+
+Each GEMM dispatch computes `C = A × B` for two **2048 × 2048** matrices already on the device. FP16 and BF16 inputs use FP32 accumulation and output. Signed INT8 inputs use INT32 accumulation and output. Each dispatch counts `2 × 2048³` operations. Input generation, packing, transfers and result checks are outside the timed batches.
+
+Level Zero uses tiled subgroup matrix multiply-accumulate kernels for SIMD8 or SIMD16. CUDA calls `cublasGemmEx` and ROCm calls `rocblas_gemm_ex` using column-major inputs. All paths use the same deterministic, nonuniform signed values. AI-Z checks 144 output positions, including tile boundaries, against CPU dot products. Small integer inputs keep the reference exactly representable at all three precisions.
+
+The warmup and five-batch median follow the arithmetic tests. Level Zero sums individual GPU kernel timestamps. CUDA and ROCm use event pairs around each batch. Kernel tuning, matrix size and library algorithm selection can all affect results. These numbers describe this workload and may differ from peak matrix throughput.
+
 ## VRAM bandwidth
 
 Adjacent work items access adjacent 16-byte vectors. The target buffer is **256 MiB**, reduced to fit API limits down to **128 MiB**. Copy needs two full buffers. These tests use the same warmup and median timing procedure as the arithmetic kernels.
@@ -50,7 +60,7 @@ After timing, AI-Z verifies sample values or checksums at the beginning, middle 
 
 ## PCIe transfers
 
-The PCIe test copies data from host memory to the GPU (**RX**) and back (**TX**), timing each direction separately. The CUDA path uses a 256 MiB pinned host allocation, two warmup transfers and ten timed transfers per direction. ROCm uses a 32 MiB pinned buffer with one warmup and sixteen timed transfers per direction. Vulkan and OpenCL each use a 256 MiB buffer, two warmups and ten timed transfers per direction. CUDA and OpenCL use device events. ROCm and Vulkan use elapsed host time through completion.
+The PCIe test copies data from host memory to the GPU (**RX**) and back (**TX**), timing each direction separately. CUDA and Level Zero each use a 256 MiB pinned host allocation, two warmup transfers and ten timed transfers per direction. ROCm uses a 32 MiB pinned buffer with one warmup and sixteen timed transfers per direction. Vulkan and OpenCL each use a 256 MiB buffer, two warmups and ten timed transfers per direction. CUDA and OpenCL use device events. Level Zero, ROCm and Vulkan use elapsed host time through completion. Vulkan prefers a dedicated transfer queue, then a compute queue, then a graphics queue.
 
 After upload warmup, AI-Z writes a distinct marker to every page. It clears the host buffer after download warmup and checks every returned byte after timing. The PCIe test is unavailable for GPUs the backend identifies as integrated or sharing host memory.
 
@@ -64,4 +74,4 @@ This test generates traffic and can work even if the driver has no live PCIe cou
 
 ## Source code
 
-The [GPU workload definitions](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_compute.h), [VRAM test plan](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_memory.h) and [CPU benchmarks](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/onnxruntime_bench.cpp) contain the constants, calculations and acceptance checks. Keep the AI-Z version with each report because these methods can change.
+The [GPU workload definitions](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_compute.h), [matrix test plan](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_matrix.h), [VRAM test plan](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_memory.h) and [CPU benchmarks](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/onnxruntime_bench.cpp) contain the constants, calculations and acceptance checks. Keep the AI-Z version with each report because these methods can change.

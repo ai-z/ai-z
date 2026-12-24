@@ -3,6 +3,9 @@
 #ifdef AI_Z_ENABLE_CUDA
 
 #include "gpu_memory.h"
+#include "gpu_matrix.h"
+#include "gpu_identity.h"
+#include <aiz/platform/dynlib.h>
 #include <aiz/dyn/cuda.h>
 
 #include <sstream>
@@ -196,15 +199,48 @@ std::string makePtx(BenchMetric metric, bool emulated) {
   return ptx.str();
 }
 
+// Only the GEMM rows need cuBLAS. Keep its lifetime longer than the
+// handles and use the CUDA 11+ cublasGemmEx compute-type ABI.
+struct Blas {
+#if defined(AI_Z_PLATFORM_WINDOWS)
+  std::unique_ptr<platform::DynamicLibrary> lib = platform::loadLibrary(
+      {"cublas64_13.dll", "cublas64_12.dll", "cublas64_11.dll"});
+#else
+  std::unique_ptr<platform::DynamicLibrary> lib = platform::loadLibrary(
+      {"libcublas.so.13", "libcublas.so.12", "libcublas.so.11"});
+#endif
+  int (*create)(void**){};
+  int (*destroy)(void*){};
+  int (*setStream)(void*, cu::CUstream){};
+  int (*gemm)(void*, int, int, int, int, int, const void*, const void*, int, int,
+              const void*, int, int, const void*, void*, int, int, int, int){};
+  bool ready = lib && lib->loadSymbol("cublasCreate_v2", create) && lib->loadSymbol("cublasDestroy_v2", destroy) &&
+               lib->loadSymbol("cublasSetStream_v2", setStream) && lib->loadSymbol("cublasGemmEx", gemm);
+  static void check(int status) {
+    if (status) throw std::runtime_error("cuBLAS error " + std::to_string(status));
+  }
+};
+
+const Blas& blas() {
+  static const Blas instance;
+  return instance;
+}
+
 struct Run {
   const cu::Api& api;
   cu::CUcontext context{};
   cu::CUmodule module{};
   cu::CUdeviceptr output{}, scratch{};
   cu::CUstream stream{};
+  cu::CUdeviceptr right{};
+  void* pinned{};
+  void* handle{};
   cu::CUevent start{}, stop{};
 
   ~Run() {
+    if (handle) blas().destroy(handle);
+    if (right) api.cuMemFree_v2(right);
+    if (pinned) api.cuMemFreeHost(pinned);
     if (start) api.cuEventDestroy_v2(start);
     if (stop) api.cuEventDestroy_v2(stop);
     if (stream) api.cuStreamDestroy_v2(stream);
@@ -214,10 +250,62 @@ struct Run {
     if (context) api.cuCtxDestroy_v2(context);
   }
 
+  template <class Launch>
+  bench::KernelTiming time(Launch launch) {
+    return bench::measureKernels([&](int dispatches) {
+      check(api.cuEventRecord(start, stream), "cuEventRecord");
+      for (int i = 0; i < dispatches; ++i) launch();
+      check(api.cuEventRecord(stop, stream), "cuEventRecord");
+      check(api.cuEventSynchronize(stop), "cuEventSynchronize");
+      float ms = 0;
+      check(api.cuEventElapsedTime(&ms, start, stop), "cuEventElapsedTime");
+      return ms * 1e-3;
+    });
+  }
+
+  BenchResult gemm(BenchMetric metric) {
+    const bench::matrix::Plan plan{metric};
+    const auto& lib = blas();
+    Blas::check(lib.create(&handle));
+    Blas::check(lib.setStream(handle, stream));
+    check(api.cuMemHostAlloc(&pinned, plan.n * plan.n * plan.bytes(), 0), "cuMemHostAlloc");
+    auto upload = [&](cu::CUdeviceptr& dst, const std::vector<uint8_t>& data) {
+      check(api.cuMemAlloc_v2(&dst, data.size()), "cuMemAlloc");
+      std::memcpy(pinned, data.data(), data.size());
+      check(api.cuMemcpyHtoDAsync_v2(dst, pinned, data.size(), stream), "cuMemcpyHtoDAsync");
+      check(api.cuStreamSynchronize(stream), "cuStreamSynchronize");
+    };
+    upload(scratch, plan.input(true));
+    upload(right, plan.input(false));
+    check(api.cuMemAlloc_v2(&output, plan.n * plan.n * sizeof(uint32_t)), "cuMemAlloc");
+    // cudaDataType and cublasComputeType_t. Column-major, no transpose.
+    constexpr int fp16 = 2, bf16 = 14, i8 = 3, fp32 = 0, i32 = 10, compute32f = 68, compute32i = 72;
+    const int input = plan.integer() ? i8 : metric == BenchMetric::GemmFp16 ? fp16 : bf16;
+    const auto timing = time([&] {
+      plan.multiply([&](const void* alpha, const void* beta) {
+        Blas::check(lib.gemm(handle, 0, 0, plan.n, plan.n, plan.n, alpha,
+                             reinterpret_cast<void*>(scratch), input, plan.n,
+                             reinterpret_cast<void*>(right), input, plan.n, beta,
+                             reinterpret_cast<void*>(output), plan.integer() ? i32 : fp32, plan.n,
+                             plan.integer() ? compute32i : compute32f, -1));
+      });
+    });
+    return plan.result(timing, [&](unsigned offset) {
+      uint32_t bits{};
+      check(api.cuMemcpyDtoH_v2(&bits, output + offset * sizeof(bits), sizeof(bits)), "cuMemcpyDtoH");
+      return bits;
+    });
+  }
+
   BenchResult measure(unsigned index, BenchMetric metric) {
     cu::CUdevice device{};
     check(api.cuDeviceGet(&device, static_cast<int>(index)), "cuDeviceGet");
     check(api.cuCtxCreate_v2(&context, 0, device), "cuCtxCreate");
+    check(api.cuStreamCreate(&stream, cu::CU_STREAM_NON_BLOCKING), "cuStreamCreate");
+    check(api.cuEventCreate(&start, cu::CU_EVENT_DEFAULT), "cuEventCreate");
+    check(api.cuEventCreate(&stop, cu::CU_EVENT_DEFAULT), "cuEventCreate");
+
+    if (bench::matrix::isGemm(metric)) return gemm(metric);
     char log[4096]{};
     auto load = [&](bool emulated) {
       const auto ptx = makePtx(metric, emulated);
@@ -240,10 +328,6 @@ struct Run {
     const auto bytes = memory ? plan.bytes() : bench::workItems * sizeof(uint32_t);
     check(api.cuMemAlloc_v2(&output, bytes), "cuMemAlloc");
     if (memory) check(api.cuMemAlloc_v2(&scratch, plan.scratchBytes()), "cuMemAlloc");
-    check(api.cuStreamCreate(&stream, cu::CU_STREAM_NON_BLOCKING), "cuStreamCreate");
-    check(api.cuEventCreate(&start, cu::CU_EVENT_DEFAULT), "cuEventCreate");
-    check(api.cuEventCreate(&stop, cu::CU_EVENT_DEFAULT), "cuEventCreate");
-
     auto count = bench::iterations;
     auto factor = bench::multiplier(metric);
     void* arithmeticArgs[]{&output, &count, &factor};
@@ -257,15 +341,7 @@ struct Run {
       launch();  // Seed the source on the same stream before warmup.
       mode = plan.mode;
     }
-    const auto timing = bench::measureKernels([&](int dispatches) {
-      check(api.cuEventRecord(start, stream), "cuEventRecord");
-      for (int i = 0; i < dispatches; ++i) launch();
-      check(api.cuEventRecord(stop, stream), "cuEventRecord");
-      check(api.cuEventSynchronize(stop), "cuEventSynchronize");
-      float ms = 0;
-      check(api.cuEventElapsedTime(&ms, start, stop), "cuEventElapsedTime");
-      return ms * 1e-3;
-    });
+    const auto timing = time(launch);
     if (memory) {
       vram::Samples samples{};
       const auto buffer = mode == vram::write ? output : scratch;
@@ -290,12 +366,28 @@ class CudaCompute final : public IBenchmark {
 
 public:
   CudaCompute(unsigned index, BenchMetric metric) : index_(index), metric_(metric) {}
-  std::string name() const override { return std::string("CUDA ") + bench::metricName(metric_); }
+  std::string name() const override { return std::string(bench::matrix::isGemm(metric_) ? "CUDA cuBLAS " : "CUDA ") + bench::metricName(metric_); }
 
   bool isAvailable() const override {
     const auto* api = cu::api(nullptr);
     int n = 0;
-    return api && api->cuDeviceGetCount(&n) == cu::CUDA_SUCCESS && n > 0 && index_ < static_cast<unsigned>(n);
+    if (!api || api->cuDeviceGetCount(&n) != cu::CUDA_SUCCESS || n <= 0 || index_ >= static_cast<unsigned>(n)) return false;
+    return !bench::matrix::isGemm(metric_) || unavailableReason().empty();
+  }
+
+  std::string unavailableReason() const override {
+    if (!bench::matrix::isGemm(metric_)) return {};
+    const auto* api = cu::api(nullptr);
+    cu::CUdevice dev{};
+    int major = 0, minor = 0;
+    // CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR/MINOR.
+    if (!api || !api->cuDeviceGetAttribute || index_ == bench::noGpu ||
+        api->cuDeviceGet(&dev, static_cast<int>(index_)) ||
+        api->cuDeviceGetAttribute(&major, 75, dev) || api->cuDeviceGetAttribute(&minor, 76, dev))
+      return "No matching CUDA GPU with known compute capability";
+    const int minimum = metric_ == BenchMetric::GemmBf16 ? 80 : metric_ == BenchMetric::GemmInt8 ? 61 : 53;
+    if (major * 10 + minor < minimum) return "Unsupported CUDA matrix type";
+    return blas().ready ? "" : "cuBLAS 11+ unavailable";
   }
 
   BenchResult run() override {
@@ -303,6 +395,7 @@ public:
     const auto* api = cu::api(&err);
     if (!api) return {false, err};
     try {
+      if (const auto why = unavailableReason(); !why.empty()) return {false, why};
       return Run{*api}.measure(index_, metric_);
     } catch (const std::runtime_error& error) {
       return {false, error.what()};

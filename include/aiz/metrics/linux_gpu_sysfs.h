@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aiz/metrics/gpu_sensors.h>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,6 +23,7 @@ struct LinuxGpuDevice {
   GpuVendor vendor = GpuVendor::Unknown;
   std::string driver;             // e.g. "amdgpu", "i915", "xe", "nvidia"
   std::string name;
+  std::optional<std::uint64_t> luid;  // DXGI identity on Windows.
 };
 
 struct LinuxGpuTelemetry : GpuSensors {

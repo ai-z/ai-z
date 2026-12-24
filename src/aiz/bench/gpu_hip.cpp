@@ -1,5 +1,6 @@
 #include "gpu_benchmarks.h"
 #include "gpu_memory.h"
+#include "gpu_matrix.h"
 #include "gpu_memory_kernel.h"
 #include "gpu_identity.h"
 #include "transfer_check.h"
@@ -57,8 +58,43 @@ struct Libraries {
   }
 };
 
+// rocBLAS is optional even when HIP is installed. Restrict lookup to
+// the runtime's own directory first to keep ROCm installations paired.
+struct RocBlas {
+  std::unique_ptr<platform::DynamicLibrary> library;
+  int (*create)(void**){};
+  int (*destroy)(void*){};
+  int (*gemm)(void*, int, int, int, int, int, const void*, const void*, int, int,
+              const void*, int, int, const void*, const void*, int, int, void*, int, int,
+              int, int, int32_t, uint32_t){};
+  bool ready = false;
+
+  explicit RocBlas(const Libraries& libs) {
+    if (!libs.runtime) return;
+    Dl_info info{};
+    if (!dladdr(libs.runtime->getSymbol("hipGetDeviceCount"), &info) || !info.dli_fname) return;
+    const auto dir = std::filesystem::path(info.dli_fname).parent_path();
+    if (!dir.is_absolute()) return;
+    for (const auto* name : {"librocblas.so", "librocblas.so.5", "librocblas.so.4"}) {
+      library = platform::loadLibrary({(dir / name).c_str()});
+      if (library) break;
+    }
+    ready = library && library->loadSymbol("rocblas_create_handle", create) &&
+            library->loadSymbol("rocblas_destroy_handle", destroy) &&
+            library->loadSymbol("rocblas_gemm_ex", gemm);
+  }
+  static void check(int status) {
+    if (status) throw std::runtime_error("rocBLAS error " + std::to_string(status));
+  }
+};
+
 struct Hip {
   Libraries libs;
+
+  const RocBlas& blas() const {
+    static const RocBlas instance(libs);
+    return instance;
+  }
 
   template <typename T>
   static T* symbol(const std::unique_ptr<platform::DynamicLibrary>& lib, const char* name) {
@@ -127,6 +163,7 @@ struct Hip {
       return hipHostMallocFn && hipHostFreeFn && hipDeviceSynchronizeFn && hipDeviceGetAttributeFn;
     if (!hipEventCreateFn || !hipEventRecordFn || !hipEventSynchronizeFn ||
         !hipEventElapsedTimeFn || !hipEventDestroyFn) return false;
+    if (bench::matrix::isGemm(test)) return blas().ready;
     return hipModuleLoadDataFn && hipModuleUnloadFn &&
            hipModuleGetFunctionFn && hipModuleLaunchKernelFn && hipDeviceSynchronizeFn &&
            hiprtcCreateProgramFn && hiprtcDestroyProgramFn && hiprtcCompileProgramFn &&
@@ -221,11 +258,15 @@ struct Run {
   void* device = nullptr;
   void* host = nullptr;
   void* scratch = nullptr;
+  void* right = nullptr;
+  void* handle = nullptr;
   hipEvent_t startEvent{}, stopEvent{};
   hiprtcProgram program = nullptr;
   hipModule_t module = nullptr;
 
   ~Run() {
+    if (handle) hip.blas().destroy(handle);
+    if (right) hip.hipFreeFn(right);
     if (startEvent) (void)hip.hipEventDestroyFn(startEvent);
     if (stopEvent) (void)hip.hipEventDestroyFn(stopEvent);
     if (scratch) (void)hip.hipFreeFn(scratch);
@@ -311,17 +352,47 @@ struct Run {
     hip.check(hip.hipModuleLaunchKernelFn(function, bench::workItems / 128, 1, 1, 128, 1, 1, 0, nullptr, args, nullptr));
   }
 
-  bench::KernelTiming measure(hipFunction_t function, void** args) {
+  template <class Dispatch>
+  bench::KernelTiming time(Dispatch dispatch) {
     hip.check(hip.hipEventCreateFn(&startEvent));
     hip.check(hip.hipEventCreateFn(&stopEvent));
     return bench::measureKernels([&](int dispatches) {
       hip.check(hip.hipEventRecordFn(startEvent, nullptr));
-      for (int i = 0; i < dispatches; ++i) launch(function, args);
+      for (int i = 0; i < dispatches; ++i) dispatch();
       hip.check(hip.hipEventRecordFn(stopEvent, nullptr));
       hip.check(hip.hipEventSynchronizeFn(stopEvent));
       float ms = 0;
       hip.check(hip.hipEventElapsedTimeFn(&ms, startEvent, stopEvent));
       return ms * 1e-3;
+    });
+  }
+
+  BenchResult gemm(BenchMetric metric) {
+    const bench::matrix::Plan plan{metric};
+    const auto& lib = hip.blas();
+    RocBlas::check(lib.create(&handle));
+    auto upload = [&](void*& dst, const std::vector<uint8_t>& data) {
+      hip.check(hip.hipMallocFn(&dst, data.size()));
+      hip.check(hip.hipMemcpyFn(dst, data.data(), data.size(), hipMemcpyHostToDevice));
+    };
+    upload(scratch, plan.input(true));
+    upload(right, plan.input(false));
+    hip.check(hip.hipMallocFn(&device, plan.n * plan.n * sizeof(uint32_t)));
+    // rocblas_datatype, rocblas_operation_none and rocblas_gemm_algo_standard.
+    constexpr int fp16 = 150, fp32 = 151, i8 = 160, i32 = 162, bf16 = 168, none = 111, standard = 0;
+    const int input = plan.integer() ? i8 : metric == BenchMetric::GemmFp16 ? fp16 : bf16;
+    const int output = plan.integer() ? i32 : fp32;
+    const auto timing = time([&] {
+      plan.multiply([&](const void* alpha, const void* beta) {
+        RocBlas::check(lib.gemm(handle, none, none, plan.n, plan.n, plan.n, alpha, scratch, input, plan.n,
+                                right, input, plan.n, beta, device, output, plan.n, device, output, plan.n,
+                                output, standard, 0, 0));
+      });
+    });
+    return plan.result(timing, [&](unsigned offset) {
+      uint32_t bits{};
+      hip.check(hip.hipMemcpyFn(&bits, static_cast<uint32_t*>(device) + offset, sizeof(bits), hipMemcpyDeviceToHost));
+      return bits;
     });
   }
 
@@ -334,7 +405,7 @@ struct Run {
     void* args[]{&device, &scratch, &mode, &plan.passes};
     if (plan.mode != vram::write) launch(function, args);
     mode = plan.mode;
-    const auto timing = measure(function, args);
+    const auto timing = time([&] { launch(function, args); });
     vram::Samples samples{};
     const auto* buffer = static_cast<const unsigned char*>(mode == vram::write ? device : scratch);
     for (std::size_t i = 0; i < samples.size(); ++i) {
@@ -350,7 +421,7 @@ struct Run {
     auto count = bench::iterations;
     auto factor = bench::multiplier(test);
     void* args[]{&device, &count, &factor};
-    const auto timing = measure(function, args);
+    const auto timing = time([&] { launch(function, args); });
     bench::Sample sample{};
     const auto* output = static_cast<const std::uint32_t*>(device);
     for (std::size_t i = 0; i < sample.size(); ++i) {
@@ -371,7 +442,8 @@ public:
       : hip(api), test_(test), index_(index) {
     if (!hip.libs.runtime) unavailable_ = "HIP runtime (libamdhip64) missing";
     else if (index == bench::noGpu) unavailable_ = "No unique visible HIP device at " + slot;
-    else if (test != BenchMetric::Pcie && !hip.libs.rtc) unavailable_ = "HIP compiler (libhiprtc) missing";
+    else if (bench::matrix::isGemm(test) && !hip.blas().ready) unavailable_ = "rocBLAS unavailable";
+    else if (test != BenchMetric::Pcie && !bench::matrix::isGemm(test) && !hip.libs.rtc) unavailable_ = "HIP compiler (libhiprtc) missing";
     else if (!hip.available(test)) unavailable_ = "Required HIP functions missing";
     else if (test == BenchMetric::Pcie) {
       int integrated = 0;
@@ -383,6 +455,7 @@ public:
 
   std::string name() const override {
     if (test_ == BenchMetric::Pcie) return "ROCm HIP PCIe bandwidth";
+    if (bench::matrix::isGemm(test_)) return std::string("ROCm HIP rocBLAS ") + bench::metricName(test_);
     auto title = std::string("ROCm HIP ") + bench::metricName(test_);
     if (!vram::isMemory(test_)) title += bench::integer(test_) ? " dot" : " FMA";
     return title;
@@ -396,6 +469,7 @@ public:
       Run run{hip};
       hip.check(hip.hipGetDeviceFn(&run.previous));
       hip.check(hip.hipSetDeviceFn(static_cast<int>(index_)));
+      if (bench::matrix::isGemm(test_)) return run.gemm(test_);
       if (vram::isMemory(test_)) return run.memory(test_);
       return test_ == BenchMetric::Pcie ? run.pcie() : run.compute(test_);
     } catch (const std::exception& e) {
@@ -412,7 +486,8 @@ GpuBenchmarks makeHipBenchmarks(const std::string& pciSlot) {
   const auto version = index == bench::noGpu ? std::string{} : hip.libs.rocmVersion();
   GpuBenchmarks result;
   for (auto metric : {BenchMetric::Pcie, BenchMetric::VramRead, BenchMetric::VramWrite, BenchMetric::VramCopy,
-                      BenchMetric::Fp16, BenchMetric::Fp32, BenchMetric::Fp64, BenchMetric::Int8, BenchMetric::Int4}) {
+                      BenchMetric::Fp16, BenchMetric::Fp32, BenchMetric::Fp64, BenchMetric::Int8, BenchMetric::Int4,
+                      BenchMetric::GemmFp16, BenchMetric::GemmBf16, BenchMetric::GemmInt8}) {
     result.push_back({metric, "ROCm", std::make_unique<HipBenchmark>(hip, metric, index, pciSlot), version});
   }
   return result;

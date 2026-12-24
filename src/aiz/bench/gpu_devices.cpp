@@ -32,16 +32,31 @@ const std::vector<GpuIdentity>& cudaDevices() {
 #endif
 
 #ifdef AI_Z_ENABLE_OPENCL
-std::string OpenClDevices::deviceVersion(unsigned index) const {
+std::string OpenClDevices::deviceString(unsigned index, cl_device_info key) const {
   if (index >= handles.size()) return {};
   const auto* cl = dyn::opencl::api();
   std::size_t size = 0;
-  if (!cl || cl->clGetDeviceInfo(handles[index], CL_DEVICE_VERSION, 0, nullptr, &size) != CL_SUCCESS ||
+  if (!cl || cl->clGetDeviceInfo(handles[index], key, 0, nullptr, &size) != CL_SUCCESS ||
       !size || size > 4096) return {};
   std::string value(size, '\0');
-  if (cl->clGetDeviceInfo(handles[index], CL_DEVICE_VERSION, size, value.data(), nullptr) != CL_SUCCESS) return {};
+  if (cl->clGetDeviceInfo(handles[index], key, size, value.data(), nullptr) != CL_SUCCESS) return {};
   value.resize(size - 1);  // Exclude the terminating NUL.
-  return openClApiVersion(value);
+  return value;
+}
+
+std::uint64_t OpenClDevices::discreteGlobalMemory(unsigned index) const {
+  if (index >= handles.size()) return 0;
+  const auto* cl = dyn::opencl::api();
+  cl_bool shared = CL_TRUE;
+  cl_ulong bytes{};
+  if (!cl || cl->clGetDeviceInfo(handles[index], CL_DEVICE_HOST_UNIFIED_MEMORY, sizeof(shared), &shared, nullptr) ||
+      shared || cl->clGetDeviceInfo(handles[index], CL_DEVICE_GLOBAL_MEM_SIZE, sizeof(bytes), &bytes, nullptr))
+    return 0;
+  return bytes;
+}
+
+std::string OpenClDevices::deviceVersion(unsigned index) const {
+  return openClApiVersion(deviceString(index, CL_DEVICE_VERSION));
 }
 
 const OpenClDevices& openClDevices() {
@@ -61,6 +76,13 @@ const OpenClDevices& openClDevices() {
         cl_uint vendor = 0;
         cl->clGetDeviceInfo(handle, CL_DEVICE_VENDOR_ID, sizeof(vendor), &vendor, nullptr);
         GpuIdentity id{gpuVendor(vendor), std::nullopt};
+#if defined(AI_Z_PLATFORM_WINDOWS) && defined(CL_DEVICE_LUID_VALID_KHR) && defined(CL_DEVICE_LUID_KHR)
+        cl_bool valid = CL_FALSE;
+        std::uint64_t luid{};
+        if (cl->clGetDeviceInfo(handle, CL_DEVICE_LUID_VALID_KHR, sizeof(valid), &valid, nullptr) == CL_SUCCESS &&
+            valid && cl->clGetDeviceInfo(handle, CL_DEVICE_LUID_KHR, sizeof(luid), &luid, nullptr) == CL_SUCCESS)
+          id.luid = luid;
+#endif
 #if defined(CL_DEVICE_PCI_BUS_INFO_KHR)
         cl_device_pci_bus_info_khr pci{};
         if (cl->clGetDeviceInfo(handle, CL_DEVICE_PCI_BUS_INFO_KHR, sizeof(pci), &pci, nullptr) == CL_SUCCESS)
@@ -149,6 +171,15 @@ VulkanDevices::VulkanDevices() {
     if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) continue;
     GpuIdentity id{gpuVendor(props.vendorID), std::nullopt};
     id.pci = vulkanAddress(*vk, pd, version);
+#if defined(AI_Z_PLATFORM_WINDOWS) && defined(VK_VERSION_1_1)
+    if (version >= VK_API_VERSION_1_1 && props.apiVersion >= VK_API_VERSION_1_1 && vk->vkGetPhysicalDeviceProperties2) {
+      VkPhysicalDeviceIDProperties ids{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
+      VkPhysicalDeviceProperties2 details{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+      details.pNext = &ids;
+      vk->vkGetPhysicalDeviceProperties2(pd, &details);
+      if (ids.deviceLUIDValid) id.luid = readLuid(ids.deviceLUID);
+    }
+#endif
     handles.push_back(pd);
     identities.push_back(id);
   }

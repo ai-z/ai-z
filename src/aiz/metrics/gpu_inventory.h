@@ -26,4 +26,12 @@ inline GpuInventory detectGpus() {
   return {nvmlGpuCount().value_or(0), enumerateLinuxGpus()};
 }
 
+// Windows telemetry has its own DXGI ordering. Build one LUID-based
+// benchmark inventory for both the TUI and headless report.
+#if defined(AI_Z_PLATFORM_WINDOWS)
+GpuInventory detectBenchmarkGpus();
+#else
+inline GpuInventory detectBenchmarkGpus() { return detectGpus(); }
+#endif
+
 }  // namespace aiz

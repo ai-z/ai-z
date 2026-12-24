@@ -6,8 +6,9 @@ Debian source packages. The workflow targets Ubuntu 22.04 (Jammy), 24.04
 
 ## Run the workflow
 
-- Pull requests that change this workflow or its scripts build and install the
-  latest stable tag on Ubuntu 26.04 without accessing the signing environment.
+- Pull requests affecting packaged code, dependencies or packaging build and
+  install the proposed commit on all three Ubuntu releases. A temporary local
+  tag exercises the source archive without signing, pushing a tag or uploading.
 - Pushing a stable `vX.Y.Z` tag signs, checks and uploads all three packages.
 - For an existing tag, open **Actions → Upload to Launchpad PPA → Run workflow**.
   Select `master`, enter the tag and choose **series**. The default is `all`.

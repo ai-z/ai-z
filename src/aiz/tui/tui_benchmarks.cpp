@@ -98,6 +98,9 @@ Measurement measurement(BenchMetric metric, bool tx, bool narrow) {
     case BenchMetric::Fp64: return {L"FP64", L"GFLOPS"};
     case BenchMetric::Int8: return {L"INT8", L"TOPS", 1000};
     case BenchMetric::Int4: return {L"INT4", L"TOPS", 1000};
+    case BenchMetric::GemmFp16: return {narrow ? L"FP16 \u00d7" : L"FP16 GEMM", L"TFLOPS", 1000};
+    case BenchMetric::GemmBf16: return {narrow ? L"BF16 \u00d7" : L"BF16 GEMM", L"TFLOPS", 1000};
+    case BenchMetric::GemmInt8: return {narrow ? L"INT8 \u00d7" : L"INT8 GEMM", L"TOPS", 1000};
     case BenchMetric::MatMul: return {narrow ? L"MatMul" : label(MsgId::BenchMatMul), L"GFLOPS"};
     case BenchMetric::Memory: return {narrow ? L"Memory" : label(MsgId::BenchMemory), L"GB/s"};
   }

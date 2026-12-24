@@ -59,22 +59,9 @@ static bool findQueueFamily(VkPhysicalDevice phys, uint32_t& qfamOut) {
   std::vector<VkQueueFamilyProperties> props(count);
   vk->vkGetPhysicalDeviceQueueFamilyProperties(phys, &count, props.data());
 
-  // Prefer a dedicated transfer queue; otherwise any queue.
-  for (uint32_t i = 0; i < count; ++i) {
-    if ((props[i].queueFlags & VK_QUEUE_TRANSFER_BIT) &&
-        !(props[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
-        props[i].queueCount > 0) {
-      qfamOut = i;
-      return true;
-    }
-  }
-  for (uint32_t i = 0; i < count; ++i) {
-    if ((props[i].queueFlags & VK_QUEUE_TRANSFER_BIT) && props[i].queueCount > 0) {
-      qfamOut = i;
-      return true;
-    }
-  }
-  return false;
+  props.resize(count);
+  qfamOut = bench::transferQueueFamily(props);
+  return qfamOut != bench::noGpu;
 }
 
 static std::optional<uint32_t> findMemType(VkPhysicalDevice phys, uint32_t typeBits, VkMemoryPropertyFlags want) {

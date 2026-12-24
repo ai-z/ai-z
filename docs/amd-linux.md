@@ -18,7 +18,7 @@ cmake --build build --parallel 4 --config Release
 ```
 
 - `AI_Z_ENABLE_AMD_SMI` checks for a compatible `amd_smi/amdsmi.h`. At runtime, AI-Z loads the matching major version of `libamd_smi.so`.
-- `AI_Z_ENABLE_HIP` includes the **ROCm** benchmark column even when the build machine has no ROCm development headers. PCIe uses `libamdhip64.so`. Arithmetic and VRAM also need the matching `libhiprtc.so` at runtime.
+- `AI_Z_ENABLE_HIP` includes the **ROCm** benchmark column even when the build machine has no ROCm development headers. PCIe uses `libamdhip64.so`. Arithmetic and VRAM also need the matching `libhiprtc.so` at runtime. The GEMM rows use `librocblas.so` from the HIP runtime directory and work without HIPRTC.
 
 The binaries start without ROCm. The HIP loader checks an absolute `ROCM_PATH` prefix, the system library search path and `/opt/rocm/lib`. AMD SMI headers are optional for benchmarks, Linux monitoring and process accounting.
 

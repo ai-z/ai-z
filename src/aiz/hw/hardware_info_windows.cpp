@@ -1,5 +1,7 @@
 #include <aiz/hw/hardware_info.h>
 #include "nvidia_specs.h"
+#include "../bench/gpu_identity.h"
+#include "../metrics/gpu_inventory.h"
 
 #include <aiz/dyn/cuda.h>
 #include <aiz/metrics/amd_adlx.h>
@@ -30,8 +32,9 @@ static std::string wideToUtf8(const wchar_t* s) {
   if (!s) return {};
   int len = WideCharToMultiByte(CP_UTF8, 0, s, -1, nullptr, 0, nullptr, nullptr);
   if (len <= 1) return {};
-  std::string out(len - 1, '\0');
+  std::string out(len, '\0');
   WideCharToMultiByte(CP_UTF8, 0, s, -1, out.data(), len, nullptr, nullptr);
+  out.pop_back();
   return out;
 }
 
@@ -149,7 +152,7 @@ static std::vector<DxgiGpuInfo> probeDxgiGpus() {
   std::unordered_map<std::string, std::size_t> byKey;
   for (UINT i = 0; ; ++i) {
     IDXGIAdapter1* adapter = nullptr;
-    if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND) break;
+    if (FAILED(factory->EnumAdapters1(i, &adapter)) || !adapter) break;
 
     DXGI_ADAPTER_DESC1 desc{};
     if (SUCCEEDED(adapter->GetDesc1(&desc))) {
@@ -186,12 +189,9 @@ static std::vector<DxgiGpuInfo> probeDxgiGpus() {
           }
         }
 
-        // Collapse duplicate DXGI adapters that appear identical.
-        // This avoids listing the same physical GPU multiple times on some systems.
-        std::ostringstream key;
-        key << info.vendorId << ":" << info.deviceId << ":" << info.subsysId << ":" << info.revision << ":";
-        key << info.dedicatedBytes << ":" << info.sharedBytes << ":" << info.name;
-        const std::string k = key.str();
+        // Identical boards have different LUIDs, even when every model
+        // and memory field agrees.
+        const auto k = std::to_string(bench::readLuid(&desc.AdapterLuid));
 
         if (const auto it = byKey.find(k); it != byKey.end()) {
           gpus[it->second].duplicateCount++;
@@ -207,6 +207,21 @@ static std::vector<DxgiGpuInfo> probeDxgiGpus() {
 
   factory->Release();
   return gpus;
+}
+
+GpuInventory detectBenchmarkGpus() {
+  std::vector<LinuxGpuDevice> adapters;
+  for (const auto& info : probeDxgiGpus()) {
+    LinuxGpuDevice device;
+    device.vendor = bench::gpuVendor(info.vendorId);
+    device.name = info.name;
+    if (info.adapterLuid) {
+      const auto luid = *info.adapterLuid;
+      device.luid = (static_cast<std::uint64_t>(luid.highPart) << 32) | luid.lowPart;
+    }
+    adapters.push_back(std::move(device));
+  }
+  return {nvmlGpuCount().value_or(0), std::move(adapters)};
 }
 
 static std::string vendorNameFromId(std::uint32_t vendorId) {

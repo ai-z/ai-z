@@ -32,12 +32,33 @@ struct OpenClDevices {
   std::vector<cl_device_id> handles;
   std::vector<GpuIdentity> identities;
 
+  std::string deviceString(unsigned index, cl_device_info key) const;
+  std::uint64_t discreteGlobalMemory(unsigned index) const;
   std::string deviceVersion(unsigned index) const;
 };
 const OpenClDevices& openClDevices();
 #endif
 
 #ifdef AI_Z_ENABLE_VULKAN
+inline unsigned transferQueueFamily(const std::vector<VkQueueFamilyProperties>& props) {
+  // A compute queue can also advertise transfer support. Prefer a copy
+  // engine, then compute, then graphics. Both implicitly support transfers.
+  int best = 0;
+  unsigned family = noGpu;
+  for (uint32_t i = 0; i < props.size(); ++i) {
+    if (!props[i].queueCount) continue;
+    const auto flags = props[i].queueFlags;
+    const int rank = (flags & VK_QUEUE_GRAPHICS_BIT) ? 1 :
+                     (flags & VK_QUEUE_COMPUTE_BIT) ? 2 :
+                     (flags & VK_QUEUE_TRANSFER_BIT) ? 3 : 0;
+    if (rank > best) {
+      family = i;
+      best = rank;
+    }
+  }
+  return family;
+}
+
 struct VulkanDevices {
   VkInstance instance{};
   uint32_t version = VK_API_VERSION_1_0;

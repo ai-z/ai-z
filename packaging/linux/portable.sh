@@ -36,6 +36,7 @@ done
 install -m755 "$build/ai-z" "$stage/ai-z"
 install -m644 LICENSE "$stage/LICENSE"
 install -m644 third_party/ftxui/LICENSE "$stage/licenses/ftxui-bundled"
+install -m644 third_party/level_zero/LICENSE "$stage/licenses/level-zero"
 install -m644 third_party/onnxruntime/LICENSE.onnxruntime "$stage/licenses/onnxruntime"
 share="$build/vcpkg_installed/x64-linux/share"
 if [[ ! -f $share/curl/copyright ]]; then
