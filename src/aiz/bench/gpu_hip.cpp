@@ -1,16 +1,15 @@
 #include "gpu_benchmarks.h"
 #include "gpu_memory.h"
 #include "gpu_memory_kernel.h"
-
-#include <aiz/platform/dynlib.h>
-
-#define __HIP_PLATFORM_AMD__
-#include <hip/hip_runtime_api.h>
-#include <hip/hiprtc.h>
+#include "gpu_identity.h"
+#include "transfer_check.h"
+#include "../dyn/rocm_library.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <dlfcn.h>
+#include <filesystem>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
@@ -20,73 +19,124 @@ namespace {
 
 namespace vram = bench::vram;
 
-std::unique_ptr<platform::DynamicLibrary> load(const std::string& name) {
-  const auto soname = name + "." + std::to_string(HIP_VERSION_MAJOR);
-  const auto path = "/opt/rocm/lib/" + soname;
-  return platform::loadLibrary({soname.c_str(), path.c_str(), name.c_str()});
-}
+// Use only scalar and opaque-handle HIP APIs. Distribution builds do not
+// require ROCm development headers or a versioned hipDeviceProp_t layout.
+using hipError_t = int;
+using hipMemcpyKind = int;
+using hipEvent_t = struct ihipEvent_t*;
+using hipStream_t = struct ihipStream_t*;
+using hipModule_t = struct ihipModule_t*;
+using hipFunction_t = struct ihipModuleSymbol_t*;
+using hiprtcProgram = struct _hiprtcProgram*;
+constexpr hipError_t hipSuccess = 0;
+constexpr hipMemcpyKind hipMemcpyHostToDevice = 1, hipMemcpyDeviceToHost = 2;
+constexpr int hipDeviceAttributeIntegrated = 16;
+constexpr int HIPRTC_SUCCESS = 0, HIPRTC_ERROR_COMPILATION = 6;
+
+struct Libraries {
+  std::unique_ptr<platform::DynamicLibrary> runtime, rtc;
+
+  Libraries() {
+    // Keep the HIP and HIPRTC SONAMEs paired. PCIe can run without HIPRTC.
+    for (const auto* suffix : {".7", ".6", ""}) {
+      runtime = dyn::loadRocmLibrary(std::string("libamdhip64.so") + suffix);
+      if (!runtime) continue;
+      rtc = dyn::loadRocmLibrary(std::string("libhiprtc.so") + suffix);
+      break;
+    }
+  }
+
+  std::string rocmVersion() const {
+    // Resolve the loaded runtime, including LD_LIBRARY_PATH and symlinks.
+    // Another ROCm installation may be the default under /opt/rocm.
+    Dl_info info{};
+    if (!runtime || !dladdr(runtime->getSymbol("hipGetDeviceCount"), &info) || !info.dli_fname) return {};
+    std::error_code error;
+    const auto path = std::filesystem::canonical(info.dli_fname, error);
+    return error ? std::string{} : dyn::rocmVersionAt(path.parent_path());
+  }
+};
 
 struct Hip {
-  std::unique_ptr<platform::DynamicLibrary> runtime = load("libamdhip64.so");
-  std::unique_ptr<platform::DynamicLibrary> rtc = load("libhiprtc.so");
-  hipError_t (*allocate)(void**, size_t) = nullptr;
-  hipError_t (*pinned)(void**, size_t, unsigned) = nullptr;
+  Libraries libs;
 
   template <typename T>
-  T symbol(const std::unique_ptr<platform::DynamicLibrary>& lib, const char* name) {
-    T fn = nullptr;
+  static T* symbol(const std::unique_ptr<platform::DynamicLibrary>& lib, const char* name) {
+    T* fn = nullptr;
     if (lib) lib->loadSymbol(name, fn);
     return fn;
   }
-#define HIP_FN(api) decltype(&api) api##Fn = symbol<decltype(&api)>(runtime, #api)
-  HIP_FN(hipDeviceGetByPCIBusId);
-  HIP_FN(hipGetDevice);
-  HIP_FN(hipSetDevice);
-  HIP_FN(hipGetDevicePropertiesR0600);
-  HIP_FN(hipGetErrorString);
-  HIP_FN(hipFree);
-  HIP_FN(hipHostFree);
-  HIP_FN(hipMemcpy);
-  HIP_FN(hipModuleLoadData);
-  HIP_FN(hipModuleUnload);
-  HIP_FN(hipModuleGetFunction);
-  HIP_FN(hipModuleLaunchKernel);
+#define HIP_FN(api, ...) hipError_t (*api##Fn)(__VA_ARGS__) = \
+    symbol<hipError_t(__VA_ARGS__)>(libs.runtime, #api)
+  HIP_FN(hipGetDeviceCount, int*);
+  HIP_FN(hipDeviceGetAttribute, int*, int, int);
+  HIP_FN(hipDeviceGetPCIBusId, char*, int, int);
+  HIP_FN(hipGetDevice, int*);
+  HIP_FN(hipSetDevice, int);
+  HIP_FN(hipMalloc, void**, size_t);
+  HIP_FN(hipHostMalloc, void**, size_t, unsigned);
+  HIP_FN(hipFree, void*);
+  HIP_FN(hipHostFree, void*);
+  HIP_FN(hipMemcpy, void*, const void*, size_t, hipMemcpyKind);
+  HIP_FN(hipModuleLoadData, hipModule_t*, const void*);
+  HIP_FN(hipModuleUnload, hipModule_t);
+  HIP_FN(hipModuleGetFunction, hipFunction_t*, hipModule_t, const char*);
+  HIP_FN(hipModuleLaunchKernel, hipFunction_t, unsigned, unsigned, unsigned, unsigned, unsigned,
+         unsigned, unsigned, hipStream_t, void**, void**);
   HIP_FN(hipDeviceSynchronize);
-  HIP_FN(hipEventCreate);
-  HIP_FN(hipEventRecord);
-  HIP_FN(hipEventSynchronize);
-  HIP_FN(hipEventElapsedTime);
-  HIP_FN(hipEventDestroy);
+  HIP_FN(hipEventCreate, hipEvent_t*);
+  HIP_FN(hipEventRecord, hipEvent_t, hipStream_t);
+  HIP_FN(hipEventSynchronize, hipEvent_t);
+  HIP_FN(hipEventElapsedTime, float*, hipEvent_t, hipEvent_t);
+  HIP_FN(hipEventDestroy, hipEvent_t);
 #undef HIP_FN
-#define RTC_FN(api) decltype(&api) api##Fn = symbol<decltype(&api)>(rtc, #api)
-  RTC_FN(hiprtcCreateProgram);
-  RTC_FN(hiprtcDestroyProgram);
-  RTC_FN(hiprtcCompileProgram);
-  RTC_FN(hiprtcGetCodeSize);
-  RTC_FN(hiprtcGetCode);
-  RTC_FN(hiprtcGetProgramLogSize);
-  RTC_FN(hiprtcGetProgramLog);
+  const char* (*hipGetErrorStringFn)(hipError_t) =
+      symbol<const char*(hipError_t)>(libs.runtime, "hipGetErrorString");
+#define RTC_FN(api, ...) int (*api##Fn)(__VA_ARGS__) = symbol<int(__VA_ARGS__)>(libs.rtc, #api)
+  RTC_FN(hiprtcCreateProgram, hiprtcProgram*, const char*, const char*, int, const char* const*, const char* const*);
+  RTC_FN(hiprtcDestroyProgram, hiprtcProgram*);
+  RTC_FN(hiprtcCompileProgram, hiprtcProgram, int, const char* const*);
+  RTC_FN(hiprtcGetCodeSize, hiprtcProgram, size_t*);
+  RTC_FN(hiprtcGetCode, hiprtcProgram, char*);
+  RTC_FN(hiprtcGetProgramLogSize, hiprtcProgram, size_t*);
+  RTC_FN(hiprtcGetProgramLog, hiprtcProgram, char*);
 #undef RTC_FN
 
-  Hip() {
-    allocate = symbol<decltype(allocate)>(runtime, "hipMalloc");
-    pinned = symbol<decltype(pinned)>(runtime, "hipHostMalloc");
+  // Multiple logical devices can share a BDF. Require exactly one visible
+  // device with the full address, just like the other compute backends.
+  unsigned device(const std::string& slot) const {
+    const auto address = bench::parsePciAddress(slot);
+    int count = 0;
+    if (!address || !hipGetDeviceCountFn || !hipDeviceGetPCIBusIdFn ||
+        hipGetDeviceCountFn(&count) != hipSuccess) return bench::noGpu;
+    std::vector<bench::GpuIdentity> devices;
+    for (int i = 0; i < count; ++i) {
+      char pci[32]{};
+      if (hipDeviceGetPCIBusIdFn(pci, sizeof(pci), i) != hipSuccess) return bench::noGpu;
+      const auto parsed = bench::parsePciAddress(pci);
+      if (!parsed) return bench::noGpu;
+      devices.push_back({GpuVendor::Amd, parsed});
+    }
+    return bench::matchGpu({GpuVendor::Amd, address}, devices, false);
   }
 
   bool available(BenchMetric test) const {
-    if (!hipDeviceGetByPCIBusIdFn || !hipGetDeviceFn || !hipSetDeviceFn || !hipGetErrorStringFn ||
-        !allocate || !hipFreeFn || !hipMemcpyFn) return false;
-    if (test == BenchMetric::Pcie) return pinned && hipHostFreeFn && hipDeviceSynchronizeFn;
+    if (!hipGetDeviceFn || !hipSetDeviceFn || !hipGetErrorStringFn ||
+        !hipMallocFn || !hipFreeFn || !hipMemcpyFn) return false;
+    if (test == BenchMetric::Pcie)
+      return hipHostMallocFn && hipHostFreeFn && hipDeviceSynchronizeFn && hipDeviceGetAttributeFn;
     if (!hipEventCreateFn || !hipEventRecordFn || !hipEventSynchronizeFn ||
         !hipEventElapsedTimeFn || !hipEventDestroyFn) return false;
-    return hipGetDevicePropertiesR0600Fn && hipModuleLoadDataFn && hipModuleUnloadFn &&
+    return hipModuleLoadDataFn && hipModuleUnloadFn &&
            hipModuleGetFunctionFn && hipModuleLaunchKernelFn && hipDeviceSynchronizeFn &&
            hiprtcCreateProgramFn && hiprtcDestroyProgramFn && hiprtcCompileProgramFn &&
            hiprtcGetCodeSizeFn && hiprtcGetCodeFn && hiprtcGetProgramLogSizeFn && hiprtcGetProgramLogFn;
   }
 
   void check(hipError_t status) const {
-    if (status != hipSuccess) throw std::runtime_error(hipGetErrorStringFn(status));
+    if (status == hipSuccess) return;
+    const char* error = hipGetErrorStringFn(status);
+    throw std::runtime_error(error ? error : "HIP error " + std::to_string(status));
   }
 };
 
@@ -101,16 +151,30 @@ using T = float;
 #elif defined(FP64)
 using T = double;
 #define STEP(a,b,c) __builtin_fma(a,b,c)
+#elif defined(EMULATE)
+__device__ int unpackDot(unsigned a, unsigned b, int acc) {
+#ifdef INT4
+  constexpr unsigned bits = 4;
+#else
+  constexpr unsigned bits = 8;
+#endif
+  #pragma unroll
+  for (unsigned j = 0; j < 32; j += bits) {
+    int x = int(a << (32 - bits - j)) >> (32 - bits);
+    int y = int(b << (32 - bits - j)) >> (32 - bits);
+    acc += x * y;
+  }
+  return acc;
+}
+#define STEP(a,b,c) unpackDot(a,b,c)
 #elif defined(INT4)
-using T = int;
-#ifdef MIXED_SIGN
+#if __has_builtin(__builtin_amdgcn_sudot8)
 #define STEP(a,b,c) __builtin_amdgcn_sudot8(true,a,true,b,c,false)
 #else
 #define STEP(a,b,c) __builtin_amdgcn_sdot8(a,b,c,false)
 #endif
 #else
-using T = int;
-#ifdef MIXED_SIGN
+#if __has_builtin(__builtin_amdgcn_sudot4)
 #define STEP(a,b,c) __builtin_amdgcn_sudot4(true,a,true,b,c,false)
 #else
 #define STEP(a,b,c) __builtin_amdgcn_sdot4(a,b,c,false)
@@ -176,48 +240,60 @@ struct Run {
     // Pinned, synchronous transfers, one warmup followed by timed copies.
     constexpr size_t bytes = 32 * 1024 * 1024;
     constexpr int repeats = 16;
-    hip.check(hip.allocate(&device, bytes));
-    hip.check(hip.pinned(&host, bytes, 0));
-    std::memset(host, 0x5a, bytes);
+    hip.check(hip.hipMallocFn(&device, bytes));
+    hip.check(hip.hipHostMallocFn(&host, bytes, 0));
+    std::memset(host, 0, bytes);
     const auto rate = [&](void* dst, const void* src, hipMemcpyKind direction) {
       hip.check(hip.hipMemcpyFn(dst, src, bytes, direction));
       hip.check(hip.hipDeviceSynchronizeFn());
+      if (direction == hipMemcpyHostToDevice) bench::prepareTransfer(host, bytes);
+      else std::memset(host, 0, bytes);
       auto start = std::chrono::steady_clock::now();
       for (int i = 0; i < repeats; ++i) hip.check(hip.hipMemcpyFn(dst, src, bytes, direction));
       hip.check(hip.hipDeviceSynchronizeFn());
       const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-      if (seconds <= 0) throw std::runtime_error("Invalid HIP transfer timing");
+      if (seconds <= 0 || !std::isfinite(seconds)) throw std::runtime_error("Invalid HIP transfer timing");
       return bytes * repeats / (1e9 * seconds);
     };
     const auto rx = rate(device, host, hipMemcpyHostToDevice);
-    std::memset(host, 0, bytes);
     const auto tx = rate(host, device, hipMemcpyDeviceToHost);
-    auto data = static_cast<unsigned char*>(host);
-    if (!std::all_of(data, data + bytes, [](auto v) { return v == 0x5a; }))
+    if (!bench::verifyTransfer(host, bytes))
       throw std::runtime_error("HIP transfer verification failed");
     std::ostringstream result;
     result << std::fixed << std::setprecision(2) << "RX " << rx << " GB/s  TX " << tx << " GB/s";
     return {true, result.str(), rx, tx};
   }
 
-  hipFunction_t compile(BenchMetric test, int index) {
+  bool emulated = false;
+
+  hipFunction_t compile(BenchMetric test) {
+    // HIPRTC targets the current device, selected with hipSetDevice below.
     const bool memory = vram::isMemory(test);
-    hipDeviceProp_tR0600 props{};
-    hip.check(hip.hipGetDevicePropertiesR0600Fn(&props, index));
-    const std::string arch = props.gcnArchName;
-    const auto target = "--gpu-architecture=" + arch;
     const auto mode = std::string("-D") + bench::metricName(test);
-    const char* options[] = {target.c_str(), mode.c_str(), "-DMIXED_SIGN"};
-    const bool mixed = arch.starts_with("gfx11") || arch.starts_with("gfx12");
+    const char* options[] = {mode.c_str(), "-DEMULATE"};
     const auto source = memory ? vram::kernel : kernel;
-    if (hip.hiprtcCreateProgramFn(&program, source, "aiz.hip", 0, nullptr, nullptr) != HIPRTC_SUCCESS)
-      throw std::runtime_error("Cannot create HIPRTC program");
-    if (hip.hiprtcCompileProgramFn(program, memory ? 1 : (mixed ? 3 : 2), options) != HIPRTC_SUCCESS) {
+    const auto build = [&] {
+      if (hip.hiprtcCreateProgramFn(&program, source, "aiz.hip", 0, nullptr, nullptr) != HIPRTC_SUCCESS)
+        throw std::runtime_error("Cannot create HIPRTC program");
+      const int count = memory ? 0 : emulated ? 2 : 1;
+      return hip.hiprtcCompileProgramFn(program, count, memory ? nullptr : options);
+    };
+    auto status = build();
+    if (status == HIPRTC_ERROR_COMPILATION && bench::integer(test)) {
+      // Targets without packed dots need a fresh program. Reusing a failed
+      // HIPRTC program can retain objects and cause duplicate definitions.
+      if (hip.hiprtcDestroyProgramFn(&program) != HIPRTC_SUCCESS)
+        throw std::runtime_error("Cannot reset HIPRTC program");
+      program = nullptr;
+      emulated = true;
+      status = build();
+    }
+    if (status != HIPRTC_SUCCESS) {
       size_t size = 0;
       hip.hiprtcGetProgramLogSizeFn(program, &size);
       std::vector<char> log(size + 1);
       if (size) hip.hiprtcGetProgramLogFn(program, log.data());
-      throw std::runtime_error("HIPRTC " + arch + ": " + std::string(log.data()).substr(0, 240));
+      throw std::runtime_error("HIPRTC error " + std::to_string(status) + ": " + std::string(log.data()).substr(0, 240));
     }
     size_t size = 0;
     if (hip.hiprtcGetCodeSizeFn(program, &size) != HIPRTC_SUCCESS || !size)
@@ -235,84 +311,93 @@ struct Run {
     hip.check(hip.hipModuleLaunchKernelFn(function, bench::workItems / 128, 1, 1, 128, 1, 1, 0, nullptr, args, nullptr));
   }
 
-  double measure(hipFunction_t function, void** args) {
+  bench::KernelTiming measure(hipFunction_t function, void** args) {
     hip.check(hip.hipEventCreateFn(&startEvent));
     hip.check(hip.hipEventCreateFn(&stopEvent));
-    for (int i = 0; i < bench::warmups; ++i) launch(function, args);
-    hip.check(hip.hipEventRecordFn(startEvent, nullptr));
-    for (int i = 0; i < bench::repeats; ++i) launch(function, args);
-    hip.check(hip.hipEventRecordFn(stopEvent, nullptr));
-    hip.check(hip.hipEventSynchronizeFn(stopEvent));
-    float ms = 0;
-    hip.check(hip.hipEventElapsedTimeFn(&ms, startEvent, stopEvent));
-    return ms * 1e-3;
+    return bench::measureKernels([&](int dispatches) {
+      hip.check(hip.hipEventRecordFn(startEvent, nullptr));
+      for (int i = 0; i < dispatches; ++i) launch(function, args);
+      hip.check(hip.hipEventRecordFn(stopEvent, nullptr));
+      hip.check(hip.hipEventSynchronizeFn(stopEvent));
+      float ms = 0;
+      hip.check(hip.hipEventElapsedTimeFn(&ms, startEvent, stopEvent));
+      return ms * 1e-3;
+    });
   }
 
-  BenchResult memory(BenchMetric test, int index) {
-    const auto function = compile(test, index);
+  BenchResult memory(BenchMetric test) {
+    const auto function = compile(test);
     vram::Plan plan(test);
-    hip.check(hip.allocate(&device, plan.bytes()));
-    hip.check(hip.allocate(&scratch, plan.scratchBytes()));
+    hip.check(hip.hipMallocFn(&device, plan.bytes()));
+    hip.check(hip.hipMallocFn(&scratch, plan.scratchBytes()));
     auto mode = vram::write;
     void* args[]{&device, &scratch, &mode, &plan.passes};
     if (plan.mode != vram::write) launch(function, args);
     mode = plan.mode;
-    const auto seconds = measure(function, args);
+    const auto timing = measure(function, args);
     vram::Samples samples{};
     const auto* buffer = static_cast<const unsigned char*>(mode == vram::write ? device : scratch);
     for (std::size_t i = 0; i < samples.size(); ++i) {
       hip.check(hip.hipMemcpyFn(samples[i].data(), buffer + plan.sampleOffset(i), sizeof(samples[i]),
                                 hipMemcpyDeviceToHost));
     }
-    return vram::result(plan, seconds, samples);
+    return vram::result(plan, timing, samples);
   }
 
-  BenchResult compute(BenchMetric test, int index) {
-    const auto function = compile(test, index);
-    hip.check(hip.allocate(&device, bench::workItems * sizeof(std::uint32_t)));
+  BenchResult compute(BenchMetric test) {
+    const auto function = compile(test);
+    hip.check(hip.hipMallocFn(&device, bench::workItems * sizeof(std::uint32_t)));
     auto count = bench::iterations;
     auto factor = bench::multiplier(test);
     void* args[]{&device, &count, &factor};
-    const auto seconds = measure(function, args);
+    const auto timing = measure(function, args);
     bench::Sample sample{};
-    hip.check(hip.hipMemcpyFn(sample.data(), device, sizeof(sample), hipMemcpyDeviceToHost));
-    return bench::computeResult(test, seconds, sample, false);
+    const auto* output = static_cast<const std::uint32_t*>(device);
+    for (std::size_t i = 0; i < sample.size(); ++i) {
+      hip.check(hip.hipMemcpyFn(&sample[i], output + bench::sampleId(i), sizeof(sample[i]), hipMemcpyDeviceToHost));
+    }
+    return bench::computeResult(test, timing, sample, emulated);
   }
 };
 
 class HipBenchmark final : public IBenchmark {
+  const Hip& hip;
   BenchMetric test_;
-  std::string slot_;
-
-  static const Hip& api() {
-    static const Hip instance;
-    return instance;
-  }
+  unsigned index_;
+  std::string unavailable_;
 
 public:
-  HipBenchmark(BenchMetric test, std::string slot) : test_(test), slot_(std::move(slot)) {}
+  HipBenchmark(const Hip& api, BenchMetric test, unsigned index, const std::string& slot)
+      : hip(api), test_(test), index_(index) {
+    if (!hip.libs.runtime) unavailable_ = "HIP runtime (libamdhip64) missing";
+    else if (index == bench::noGpu) unavailable_ = "No unique visible HIP device at " + slot;
+    else if (test != BenchMetric::Pcie && !hip.libs.rtc) unavailable_ = "HIP compiler (libhiprtc) missing";
+    else if (!hip.available(test)) unavailable_ = "Required HIP functions missing";
+    else if (test == BenchMetric::Pcie) {
+      int integrated = 0;
+      if (hip.hipDeviceGetAttributeFn(&integrated, hipDeviceAttributeIntegrated, static_cast<int>(index)) != hipSuccess)
+        unavailable_ = "Cannot determine HIP memory type";
+      else if (integrated) unavailable_ = "Integrated GPU shares host memory";
+    }
+  }
+
   std::string name() const override {
-    if (test_ == BenchMetric::Pcie) return "HIP PCIe bandwidth";
-    auto title = std::string("HIP ") + bench::metricName(test_);
+    if (test_ == BenchMetric::Pcie) return "ROCm HIP PCIe bandwidth";
+    auto title = std::string("ROCm HIP ") + bench::metricName(test_);
     if (!vram::isMemory(test_)) title += bench::integer(test_) ? " dot" : " FMA";
     return title;
   }
-  bool isAvailable() const override {
-    int index = -1;
-    return !slot_.empty() && api().available(test_) &&
-           api().hipDeviceGetByPCIBusIdFn(&index, slot_.c_str()) == hipSuccess && index >= 0;
-  }
+  bool isAvailable() const override { return unavailable_.empty(); }
+  std::string unavailableReason() const override { return unavailable_; }
+
   BenchResult run() override {
-    if (!isAvailable()) return {false, "HIP runtime, compiler or GPU unavailable"};
-    const auto& hip = api();
+    if (!isAvailable()) return {false, unavailable_};
     try {
-      int index = -1;
-      hip.check(hip.hipDeviceGetByPCIBusIdFn(&index, slot_.c_str()));
       Run run{hip};
       hip.check(hip.hipGetDeviceFn(&run.previous));
-      hip.check(hip.hipSetDeviceFn(index));
-      if (vram::isMemory(test_)) return run.memory(test_, index);
-      return test_ == BenchMetric::Pcie ? run.pcie() : run.compute(test_, index);
+      hip.check(hip.hipSetDeviceFn(static_cast<int>(index_)));
+      if (vram::isMemory(test_)) return run.memory(test_);
+      return test_ == BenchMetric::Pcie ? run.pcie() : run.compute(test_);
     } catch (const std::exception& e) {
       return {false, e.what()};
     }
@@ -322,10 +407,13 @@ public:
 }  // namespace
 
 GpuBenchmarks makeHipBenchmarks(const std::string& pciSlot) {
+  static const Hip hip;
+  const auto index = hip.device(pciSlot);
+  const auto version = index == bench::noGpu ? std::string{} : hip.libs.rocmVersion();
   GpuBenchmarks result;
   for (auto metric : {BenchMetric::Pcie, BenchMetric::VramRead, BenchMetric::VramWrite, BenchMetric::VramCopy,
                       BenchMetric::Fp16, BenchMetric::Fp32, BenchMetric::Fp64, BenchMetric::Int8, BenchMetric::Int4}) {
-    result.push_back({metric, "HIP", std::make_unique<HipBenchmark>(metric, pciSlot)});
+    result.push_back({metric, "ROCm", std::make_unique<HipBenchmark>(hip, metric, index, pciSlot), version});
   }
   return result;
 }

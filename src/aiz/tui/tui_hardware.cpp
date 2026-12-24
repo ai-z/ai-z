@@ -189,14 +189,14 @@ HardwareSection systemInfo(const HardwareInfo& hw, const std::vector<std::string
   add(system, label(MsgId::HwGpuDriver), driver);
   add(system, label(MsgId::HwCuda), hw.cudaVersion);
   add(system, L"ROCm", hw.rocmVersion);
-  add(system, L"Vulkan", hw.vulkanVersion);
+  add(system, label(MsgId::HwVulkanLoader), hw.vulkanVersion);
   const std::string_view opencl = hw.openclVersion;
   const auto build = opencl.find(" (");
   if (build != opencl.npos && opencl.ends_with(')') && opencl.find(" | ") == opencl.npos) {
-    add(system, L"OpenCL", opencl.substr(0, build));
+    add(system, label(MsgId::HwOpenClPlatform), opencl.substr(0, build));
     add(system, label(MsgId::HwOpenClBuild), opencl.substr(build + 2, opencl.size() - build - 3), true);
   } else {
-    add(system, L"OpenCL", opencl);
+    add(system, label(MsgId::HwOpenClPlatform), opencl);
   }
   add(system, label(MsgId::HwKernel), hw.kernelVersion, true);
   add(system, L"NVML", hw.nvmlVersion, true);

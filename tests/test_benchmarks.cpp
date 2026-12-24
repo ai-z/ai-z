@@ -7,6 +7,7 @@
 #include <fstream>
 #include <functional>
 #include <future>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -17,22 +18,25 @@ struct TestBench final : IBenchmark {
   std::string title;
   bool available = true;
   int calls = 0;
+  std::string reason;
   std::function<BenchResult()> perform = [] { return BenchResult{true, "12340 GFLOPS", 12340.0}; };
 
   std::string name() const override { return title; }
   bool isAvailable() const override { return available; }
+  std::string unavailableReason() const override { return reason; }
   BenchResult run() override {
     ++calls;
     return perform();
   }
 };
 
-TestBench& add(BenchDevice& device, BenchMetric metric, const std::string& backend, bool available = true) {
+TestBench& add(BenchDevice& device, BenchMetric metric, const std::string& backend, bool available = true,
+               const std::string& version = {}) {
   auto test = std::make_unique<TestBench>();
   auto& ref = *test;
   ref.title = backend + " test";
   ref.available = available;
-  device.tests.emplace_back(BenchSpec{metric, backend, std::move(test)});
+  device.tests.emplace_back(BenchSpec{metric, backend, std::move(test), version});
   return ref;
 }
 
@@ -73,6 +77,58 @@ TEST_CASE("Reports distinguish unavailable tests and recover from allocation err
   test.perform = [] { return BenchResult{true, "42 GB/s"}; };
   REQUIRE(bench::reportResult(test) == "42 GB/s");
   REQUIRE(test.calls == 2);
+  test.perform = [] { return BenchResult{true, "invalid", 42.0, std::numeric_limits<double>::quiet_NaN()}; };
+  REQUIRE(bench::reportResult(test) == "FAIL: Invalid benchmark rate");
+  test.perform = [] { return BenchResult{true, "invalid", -1.0}; };
+  REQUIRE(!bench::run(test).ok);
+}
+
+TEST_CASE("ROCm remains identifiable when the compiler is unavailable") {
+  ScreenTest ui;
+  auto& gpu = ui.view.devices.front();
+  add(gpu, BenchMetric::Pcie, "ROCm");
+  add(gpu, BenchMetric::Pcie, "Vulkan");
+  auto& compute = add(gpu, BenchMetric::Fp32, "ROCm", false);
+  compute.reason = "HIP compiler (libhiprtc) missing";
+  REQUIRE(ui.screen().find(L"ROCm") != std::wstring::npos);
+  ui.key(Command::BenchDetails);
+  ui.key(Command::Down);
+  REQUIRE(ui.screen().find(L"libhiprtc") != std::wstring::npos);
+  REQUIRE(bench::reportResult(compute) == "n/a (HIP compiler (libhiprtc) missing)");
+  REQUIRE(compute.calls == 0);
+}
+
+TEST_CASE("Benchmark versions follow each GPU and stay readable at narrow widths") {
+  ScreenTest ui;
+  auto& gpu = ui.view.devices.front();
+  for (auto metric : {BenchMetric::Pcie, BenchMetric::Fp32}) {
+    add(gpu, metric, "ROCm", true, "10.2.0");
+    add(gpu, metric, "Vulkan", true, "1.4.354");
+    add(gpu, metric, "OpenCL", true, "2.0");
+  }
+  REQUIRE(gpu.tests[0].title == "ROCm 10.2.0 test");
+  REQUIRE(gpu.tests[1].spec.backend == "Vulkan");
+  REQUIRE(gpu.tests[1].spec.title() == "Vulkan 1.4.354 test");
+  ui.view.devices.push_back({"GPU 1", "Second GPU", {}});
+  add(ui.view.devices.back(), BenchMetric::Fp32, "Vulkan", true, "1.2.99");
+  add(ui.view.devices.back(), BenchMetric::Fp32, "OpenCL");
+  const auto screen = ui.screen();
+  const auto top = screen.substr(0, screen.find(L"PCIe RX"));
+  REQUIRE(top.find(L"ROCm 10.2.0") != std::wstring::npos);
+  REQUIRE(top.find(L"Vulkan 1.4.354") != std::wstring::npos);
+  REQUIRE(top.find(L"OpenCL 2.0") != std::wstring::npos);
+  REQUIRE(screen.find(L"Vulkan 1.2.99") > screen.find(L"GPU 1"));
+  REQUIRE(screen.find(L"Vulkan 1.2.99") != std::wstring::npos);
+  REQUIRE(ui.view.devices.back().tests[1].title == "OpenCL test");
+  const auto narrow = ui.screen(60);
+  const auto line = narrow.find(L"Vulkan");
+  REQUIRE(line != std::wstring::npos);
+  REQUIRE(narrow.find(L"1.4.354") > narrow.find(L'\n', line));
+  REQUIRE(narrow.find(L"1.4.354") < narrow.find(L"PCIe RX"));
+  ui.key(Command::Right);
+  ui.key(Command::Down);
+  REQUIRE(ui.view.selected.test == 4);
+  REQUIRE(ui.screen(40, 10).find(L"Vulkan 1.4.354 test") != std::wstring::npos);
 }
 
 TEST_CASE("Two reports with the same timestamp keep both sets of results") {

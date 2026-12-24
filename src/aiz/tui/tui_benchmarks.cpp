@@ -27,9 +27,12 @@ struct Row {
   }
 };
 
+// Reference one visible test per backend so versions stay local to this GPU.
+using Columns = std::vector<const BenchSpec*>;
+
 struct Table {
   std::vector<Row> rows;
-  std::vector<std::vector<std::string>> columns;
+  std::vector<Columns> columns;
   int available = 0;
   int hidden = 0;
   bool emulated = false;
@@ -45,8 +48,8 @@ struct Table {
           ++hidden;
           continue;
         }
-        const auto& api = test.spec.backend;
-        if (std::find(apis.begin(), apis.end(), api) == apis.end()) apis.push_back(api);
+        if (std::ranges::find(apis, test.spec.backend, &BenchSpec::backend) == apis.end())
+          apis.push_back(&test.spec);
       }
       if (apis.empty()) continue;
       rows.push_back({d, {}});
@@ -62,7 +65,7 @@ struct Table {
         rows.back().cells.push_back(i);
       }
       // A device's first available test can differ by API.
-      auto column = [&](int i) { return std::find(apis.begin(), apis.end(), tests[i].spec.backend); };
+      auto column = [&](int i) { return std::ranges::find(apis, tests[i].spec.backend, &BenchSpec::backend); };
       for (auto i = firstRow; i < rows.size(); ++i) {
         auto& cells = rows[i].cells;
         std::sort(cells.begin(), cells.end(), [&](int a, int b) { return column(a) < column(b); });
@@ -146,16 +149,21 @@ struct Grid {
   bool narrow;
   int unitX, start, count, end, width;
 
-  Grid(int columns, const std::vector<std::string>& apis)
+  Grid(int columns, const Columns& apis)
       : narrow(columns < 60), unitX(columns < 30 ? 10 : narrow ? 12 : 23), start(unitX + 7),
         count(static_cast<int>(apis.size())), end(std::min(columns - 1, start + 18 * count)),
         width((end - start) / count) {}
 
   bool compact() const { return width < 9; }
+  bool splitVersions(const Columns& apis) const {
+    return std::ranges::any_of(apis, [&](const auto* api) {
+      return !api->version.empty() && int(api->backend.size() + 1 + api->version.size()) >= width;
+    });
+  }
   int edge(int column) const { return end - width * (count - 1 - column); }
 };
 
-enum class LineKind { Main, Headings, Tx };
+enum class LineKind { Main, Headings, Versions, Tx };
 
 void drawRow(Frame& out, int y, const BenchmarkView& view, const Table& table, const Row& row,
              BenchCursor focus, LineKind kind) {
@@ -163,11 +171,20 @@ void drawRow(Frame& out, int y, const BenchmarkView& view, const Table& table, c
   const auto& apis = table.columns[row.device];
   const Grid grid(out.width, apis);
   const bool focused = row.contains(focus);
-  if (kind == LineKind::Headings) {
-    drawText(out, 3, y, label(MsgId::BenchMetric), Style::Muted);
-    drawText(out, grid.unitX, y, label(MsgId::BenchUnit), Style::Muted);
-    for (int i = 0; i < grid.count; ++i)
-      right(out, grid.edge(i), y, grid.width, wideText(apis[i]), Style::Section);
+  if (kind == LineKind::Headings || kind == LineKind::Versions) {
+    const bool versions = kind == LineKind::Versions;
+    const bool split = grid.splitVersions(apis);
+    if (!versions) {
+      drawText(out, 3, y, label(MsgId::BenchMetric), Style::Muted);
+      drawText(out, grid.unitX, y, label(MsgId::BenchUnit), Style::Muted);
+    }
+    for (int i = 0; i < grid.count; ++i) {
+      const auto& api = *apis[i];
+      auto text = wideText(versions ? api.version : api.backend);
+      if (!split && !api.version.empty()) text += L" " + wideText(api.version);
+      if (versions && textWidth(text) >= static_cast<std::size_t>(grid.width)) continue;
+      right(out, grid.edge(i), y, grid.width - 1, text, versions ? Style::Muted : Style::Section);
+    }
     return;
   }
   if (row.cells.empty()) return drawDevice(out, y, device, focused);
@@ -196,7 +213,8 @@ void drawRow(Frame& out, int y, const BenchmarkView& view, const Table& table, c
     // Keep one backend visible for the whole device. A missing cell
     // must not silently switch to another API's measurement.
     const auto& previous = device.selectedBackend;
-    const auto& fallback = std::find(apis.begin(), apis.end(), previous) != apis.end() ? previous : apis.front();
+    const auto& fallback = std::ranges::find(apis, previous, &BenchSpec::backend) != apis.end()
+                               ? previous : apis.front()->backend;
     const auto& api = focus.device == row.device && focus.test >= 0 ? tests[focus.test].spec.backend : fallback;
     const auto it = std::find_if(row.cells.begin(), row.cells.end(),
                                  [&](int i) { return tests[i].spec.backend == api; });
@@ -212,7 +230,7 @@ void drawRow(Frame& out, int y, const BenchmarkView& view, const Table& table, c
   }
   for (int c = 0; c < grid.count; ++c) {
     const auto it = std::find_if(row.cells.begin(), row.cells.end(),
-                                 [&](int i) { return tests[i].spec.backend == apis[c]; });
+                                 [&](int i) { return tests[i].spec.backend == apis[c]->backend; });
     if (it == row.cells.end()) right(out, grid.edge(c), y, grid.width, L"\u2014", Style::Muted);
     else cell(*it, grid.edge(c), grid.width - 1);
   }
@@ -374,8 +392,10 @@ void status(Frame& out, const BenchmarkView& view, const Table& table) {
     const auto& test = device.tests[cursor.test];
     info = wideText(test.title);
     std::wstring detail;
-    if (!test.available) detail = label(MsgId::BenchUnavailable);
-    else if (test.result) {
+    if (!test.available) {
+      detail = wideText(test.spec.benchmark->unavailableReason());
+      if (detail.empty()) detail = label(MsgId::BenchUnavailable);
+    } else if (test.result) {
       if (view.details || !test.result->ok) detail = wideText(test.result->summary);
       if (test.result->emulated) {
         if (!view.details) detail = L"* " + label(MsgId::BenchEmulated);
@@ -435,13 +455,17 @@ void renderBenchmarks(Frame& out, const BenchmarkView& view) {
     if (row.cells.empty() && !lines.empty() && out.height >= 14) lines.push_back({-1});
     if (row.contains(focus)) selected = static_cast<int>(lines.size());
     if (row.cells.empty()) {
-      const bool headings = !device.collapsed && !Grid(out.width, table.columns[row.device]).compact();
+      const auto& apis = table.columns[row.device];
+      const Grid grid(out.width, apis);
+      const bool headings = !device.collapsed && !grid.compact();
+      const bool versions = headings && grid.splitVersions(apis);
       if (row.device == focus.device) {
         header = static_cast<int>(lines.size());
-        headingHeight = headings ? 2 : 1;
+        headingHeight = 1 + headings + versions;
       }
       lines.push_back({i});
       if (headings) lines.push_back({i, LineKind::Headings});
+      if (versions) lines.push_back({i, LineKind::Versions});
     } else {
       lines.push_back({i});
       if (device.tests[row.cells.front()].spec.metric == BenchMetric::Pcie) lines.push_back({i, LineKind::Tx});

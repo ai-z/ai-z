@@ -77,8 +77,18 @@ public:
 
   std::string name() const override { return "OpenCL PCIe bandwidth"; }
 
-  bool isAvailable() const override {
-    return gpuIndex_ < bench::openClDevices().handles.size();
+  bool isAvailable() const override { return unavailableReason().empty(); }
+
+  std::string unavailableReason() const override {
+    const auto& devs = bench::openClDevices().handles;
+    if (gpuIndex_ >= devs.size()) return "No unique matching OpenCL GPU";
+#ifdef CL_DEVICE_HOST_UNIFIED_MEMORY
+    cl_bool unified = CL_FALSE;
+    const auto* cl = dyn::opencl::api();
+    if (cl->clGetDeviceInfo(devs[gpuIndex_], CL_DEVICE_HOST_UNIFIED_MEMORY, sizeof(unified), &unified, nullptr)
+        == CL_SUCCESS && unified) return "GPU shares host memory";
+#endif
+    return {};
   }
 
   BenchResult run() override {
@@ -87,7 +97,7 @@ public:
     if (!cl) return BenchResult{false, err};
 
     const auto& devs = bench::openClDevices().handles;
-    if (gpuIndex_ >= devs.size()) return BenchResult{false, "Invalid OpenCL GPU index."};
+    if (const auto reason = unavailableReason(); !reason.empty()) return {false, reason};
 
     cl_device_id dev = devs[gpuIndex_];
 
@@ -97,7 +107,6 @@ public:
 
     // Host pinned memory isn't guaranteed in OpenCL across ICDs; use ordinary host memory.
     std::vector<std::uint8_t> host(bytes);
-    bench::prepareTransfer(host.data(), bytes);
 
     cl_int e = CL_SUCCESS;
     cl_context ctx = cl->clCreateContext(nullptr, 1, &dev, nullptr, nullptr, &e);
@@ -139,6 +148,9 @@ public:
         }
       }
 
+      if (h2d) bench::prepareTransfer(host.data(), bytes);
+      else std::memset(host.data(), 0, bytes);
+
       // Timed: average over iters.
       double totalSec = 0.0;
       for (int i = 0; i < iters; ++i) {
@@ -177,7 +189,6 @@ public:
     double rx = 0.0;
     double tx = 0.0;
     const bool okRx = measure(true, rx);   // host->device
-    std::memset(host.data(), 0, bytes);
     const bool okTx = okRx ? measure(false, tx) : false;  // device->host
 
     cl->clReleaseMemObject(buf);

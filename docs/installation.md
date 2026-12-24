@@ -66,7 +66,7 @@ Use `.\ai-z.exe` in place of `ai-z` in the guides if the executable is outside y
 
 Run `ai-z --version` and `ai-z --hardware` to check the installation. Then start `ai-z` and leave it open for a few samples. The available readings depend on your drivers. Try `ai-z --debug` to see simulated processes, timelines and inference.
 
-For NVIDIA, the installed driver supplies NVML and the CUDA driver library. AI-Z can run its CUDA tests without the CUDA Toolkit. See [AMD on Linux](amd-linux.md) for optional AMD SMI and HIP support. On Windows, `ai-z --diag-igcl-full` helps diagnose missing Intel graphics readings.
+For NVIDIA, the installed driver supplies NVML and the CUDA driver library. AI-Z can run its CUDA tests without the CUDA Toolkit. See [AMD on Linux](amd-linux.md) for optional AMD SMI and ROCm (HIP) support. On Windows, `ai-z --diag-igcl-full` helps diagnose missing Intel graphics readings.
 
 ## Build from source
 

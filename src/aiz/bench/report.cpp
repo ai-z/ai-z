@@ -121,9 +121,8 @@ std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, const GpuIn
     rows.push_back(BenchRowInternal{title, true, nullptr, {}});
   };
 
-  auto addBench = [&](std::unique_ptr<IBenchmark> b) {
-    const std::string title = b ? b->name() : std::string("(null)");
-    rows.push_back(BenchRowInternal{title, false, std::move(b), {}});
+  auto addBench = [&](BenchSpec test) {
+    rows.push_back(BenchRowInternal{test.title(), false, std::move(test.benchmark), {}});
   };
 
   const std::vector<std::string> gpuNames = parseGpuNamesFromHw(hw, gpuCount);
@@ -133,7 +132,7 @@ std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, const GpuIn
     const auto* device = inventory.device(gi);
     if (device && !device->name.empty()) gpuName = device->name;
     addHeader("GPU" + std::to_string(gi) + " - " + gpuName);
-    for (auto& test : makeGpuBenchmarks(gi, inventory, gpuCount)) addBench(std::move(test.benchmark));
+    for (auto& test : makeGpuBenchmarks(gi, inventory, gpuCount)) addBench(std::move(test));
   }
 
   if (gpuCount == 0) {
@@ -141,8 +140,8 @@ std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, const GpuIn
   }
 
   addHeader("CPU0 - " + (hw.cpuName.empty() ? std::string("unknown") : hw.cpuName));
-  addBench(makeOrtCpuMatMulBenchmark());
-  addBench(makeOrtCpuMemoryBandwidthBenchmark());
+  addBench({BenchMetric::MatMul, "CPU", makeOrtCpuMatMulBenchmark()});
+  addBench({BenchMetric::Memory, "CPU", makeOrtCpuMemoryBandwidthBenchmark()});
 
   return rows;
 }

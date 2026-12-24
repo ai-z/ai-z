@@ -54,7 +54,15 @@ void main() {
 #endif
   }
 #ifdef FP64
-  x -= dvec4(vec4(x));
+  // Some drivers fold x - double(float(x)) to zero. Round the positive,
+  // normal values to 23 fraction bits explicitly, including ties to even.
+  for (int j = 0; j < 4; ++j) {
+    uvec2 bits = unpackDouble2x32(x[j]);
+    uint rounded = bits.x + 0x0fffffffu + ((bits.x >> 29) & 1u);
+    if (rounded < bits.x) ++bits.y;
+    bits.x = rounded & 0xe0000000u;
+    x[j] -= packDouble2x32(bits);
+  }
 #endif
   vec4 v = vec4(x);
   data[id] = floatBitsToUint(v.x + v.y + v.z + v.w);

@@ -257,14 +257,15 @@ struct Run {
       launch();  // Seed the source on the same stream before warmup.
       mode = plan.mode;
     }
-    for (int i = -bench::warmups; i < bench::repeats; ++i) {
-      if (i == 0) check(api.cuEventRecord(start, stream), "cuEventRecord");
-      launch();
-    }
-    check(api.cuEventRecord(stop, stream), "cuEventRecord");
-    check(api.cuEventSynchronize(stop), "cuEventSynchronize");
-    float ms = 0;
-    check(api.cuEventElapsedTime(&ms, start, stop), "cuEventElapsedTime");
+    const auto timing = bench::measureKernels([&](int dispatches) {
+      check(api.cuEventRecord(start, stream), "cuEventRecord");
+      for (int i = 0; i < dispatches; ++i) launch();
+      check(api.cuEventRecord(stop, stream), "cuEventRecord");
+      check(api.cuEventSynchronize(stop), "cuEventSynchronize");
+      float ms = 0;
+      check(api.cuEventElapsedTime(&ms, start, stop), "cuEventElapsedTime");
+      return ms * 1e-3;
+    });
     if (memory) {
       vram::Samples samples{};
       const auto buffer = mode == vram::write ? output : scratch;
@@ -272,11 +273,14 @@ struct Run {
         check(api.cuMemcpyDtoH_v2(samples[i].data(), buffer + plan.sampleOffset(i), sizeof(samples[i])),
               "cuMemcpyDtoH");
       }
-      return vram::result(plan, ms * 1e-3, samples);
+      return vram::result(plan, timing, samples);
     }
     bench::Sample sample{};
-    check(api.cuMemcpyDtoH_v2(sample.data(), output, sizeof(sample)), "cuMemcpyDtoH");
-    return bench::computeResult(metric, ms * 1e-3, sample, emulated);
+    for (std::size_t i = 0; i < sample.size(); ++i) {
+      check(api.cuMemcpyDtoH_v2(&sample[i], output + bench::sampleId(i) * sizeof(sample[i]), sizeof(sample[i])),
+            "cuMemcpyDtoH");
+    }
+    return bench::computeResult(metric, timing, sample, emulated);
   }
 };
 

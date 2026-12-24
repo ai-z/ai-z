@@ -22,14 +22,22 @@ public:
   virtual std::string name() const = 0;
   virtual bool isAvailable() const = 0;
   virtual BenchResult run() = 0;
+  virtual std::string unavailableReason() const { return {}; }
 };
 
 enum class BenchMetric { Pcie, VramRead, VramWrite, VramCopy, Fp16, Fp32, Fp64, Int8, Int4, MatMul, Memory };
 
 struct BenchSpec {
   BenchMetric metric;
-  std::string backend;
+  std::string backend;  // Stable key for navigation and backend selection.
   std::unique_ptr<IBenchmark> benchmark;
+  std::string version{};
+
+  std::string title() const {
+    auto name = benchmark ? benchmark->name() : "(null)";
+    if (!version.empty() && name.starts_with(backend + " ")) name.insert(backend.size(), " " + version);
+    return name;
+  }
 };
 
 }  // namespace aiz

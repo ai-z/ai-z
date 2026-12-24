@@ -1,25 +1,38 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 namespace aiz::bench {
 
-// Touch the entire transfer buffer before timing. Sample a marker per page
-// and the last byte on readback to detect skipped or truncated transfers.
+// Each page has a distinct marker, including pages more than 1 MiB apart.
+// Change the source after upload warmup, and poison the destination after
+// download warmup. A successful warmup alone cannot satisfy verification.
+inline constexpr std::size_t transferPage = 4096;
+
 inline void prepareTransfer(void* buffer, std::size_t bytes) {
   auto* data = static_cast<unsigned char*>(buffer);
   if (!bytes) return;
   std::memset(data, 0xa5, bytes);
-  for (std::size_t offset = 0; offset < bytes; offset += 4096)
-    data[offset] = static_cast<unsigned char>((offset / 4096) ^ 0x5a);
+  for (std::size_t offset = 0; offset < bytes; offset += transferPage) {
+    const auto marker = static_cast<std::uint32_t>(offset / transferPage) ^ 0x5a5a5a5au;
+    std::memcpy(data + offset, &marker, std::min(sizeof(marker), bytes - offset));
+  }
 }
 
 inline bool verifyTransfer(const void* buffer, std::size_t bytes) {
   const auto* data = static_cast<const unsigned char*>(buffer);
-  for (std::size_t offset = 0; offset < bytes; offset += 4096)
-    if (data[offset] != static_cast<unsigned char>((offset / 4096) ^ 0x5a)) return false;
-  return bytes && ((bytes - 1) % 4096 == 0 || data[bytes - 1] == 0xa5);
+  std::array<unsigned char, transferPage> expected;
+  expected.fill(0xa5);
+  for (std::size_t offset = 0; offset < bytes; offset += transferPage) {
+    const auto marker = static_cast<std::uint32_t>(offset / transferPage) ^ 0x5a5a5a5au;
+    std::memcpy(expected.data(), &marker, sizeof(marker));
+    if (std::memcmp(data + offset, expected.data(), std::min(transferPage, bytes - offset))) return false;
+  }
+  return bytes != 0;
 }
 
 }  // namespace aiz::bench

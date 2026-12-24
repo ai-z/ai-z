@@ -1,6 +1,8 @@
 # Run benchmarks
 
-Press **F3** or **B** on a dashboard to compare measurements by device and backend. Each row represents a workload. Each GPU column uses a compute API such as CUDA, HIP, Vulkan or OpenCL.
+Press **F3** or **B** on a dashboard to compare measurements by device and backend. Each row represents a workload. Each GPU column uses a compute API such as CUDA, [ROCm (HIP)](amd-linux.md#rocm-benchmarks), Vulkan or OpenCL.
+
+The column headings and HTML results show the ROCm release that supplied HIP and the Vulkan and OpenCL API versions advertised by each GPU. The **Hardware** page lists the system Vulkan loader and OpenCL platform versions, which can differ from the GPU values. On narrow screens, select a test to see its version in the status line. If AI-Z cannot verify a version, it shows just the backend name.
 
 ## Run a single test
 
@@ -11,6 +13,8 @@ Press **F3** or **B** on a dashboard to compare measurements by device and backe
 [![VRAM Copy on a GeForce RTX 4060 Ti with completed results for CUDA, Vulkan and OpenCL](../screenshots/benchmarks.png)](../screenshots/benchmarks.png)
 
 Here, the three VRAM Copy results are from one run on one RTX 4060 Ti. The dots in the other rows mean those tests have yet to run.
+
+For GPU arithmetic and VRAM tests, **D** also shows the batch size and timing spread. For example, `median of 5 x 12` means the result uses the middle time from five batches of twelve dispatches each. A large spread means the batches took different amounts of time. Check device load and clocks before comparing scores.
 
 Press **Space** to expand or collapse a device. **D** reveals unavailable tests. A backend can be missing because of build options, the installed runtime, missing hardware features or an ambiguous device match.
 

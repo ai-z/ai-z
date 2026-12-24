@@ -7,6 +7,20 @@
 
 namespace aiz::bench {
 
+// CL_DEVICE_VERSION includes a vendor suffix that can contain unrelated
+// driver version numbers. Extract only the advertised OpenCL API version.
+inline std::string openClApiVersion(std::string_view value) {
+  constexpr std::string_view prefix = "OpenCL ";
+  if (!value.starts_with(prefix)) return {};
+  value.remove_prefix(prefix.size());
+  value = value.substr(0, value.find(' '));
+  const auto dot = value.find('.');
+  if (dot == 0 || dot == value.npos || dot + 1 == value.size() ||
+      value.find_first_not_of("0123456789") != dot ||
+      value.find_first_not_of("0123456789", dot + 1) != value.npos) return {};
+  return std::string(value);
+}
+
 // Resolve inventory identities against the same handles used for probing,
 // arithmetic, memory and PCIe. Each runtime owns its own device order.
 #ifdef AI_Z_ENABLE_CUDA
@@ -17,6 +31,8 @@ const std::vector<GpuIdentity>& cudaDevices();
 struct OpenClDevices {
   std::vector<cl_device_id> handles;
   std::vector<GpuIdentity> identities;
+
+  std::string deviceVersion(unsigned index) const;
 };
 const OpenClDevices& openClDevices();
 #endif
@@ -28,6 +44,7 @@ struct VulkanDevices {
   std::vector<VkPhysicalDevice> handles;
   std::vector<GpuIdentity> identities;
 
+  std::string deviceVersion(unsigned index) const;
   VulkanDevices();
   ~VulkanDevices();
   VulkanDevices(const VulkanDevices&) = delete;

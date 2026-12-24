@@ -2,12 +2,10 @@
 
 #ifdef AI_Z_ENABLE_OPENCL
 
-#include <aiz/platform/dynlib.h>
+#include "opencl_library.h"
 
-#include <memory>
 #include <mutex>
 #include <string>
-#include <vector>
 
 namespace aiz::dyn::opencl {
 namespace {
@@ -32,16 +30,9 @@ static std::once_flag g_once;
 static Api g_api;
 static std::string g_err;
 static bool g_ok = false;
-static std::unique_ptr<platform::DynamicLibrary> g_lib;
 
 static void initOnce() {
-  std::vector<const char*> candidates;
-  candidates.push_back(platform::openclLibraryName());
-#if defined(AI_Z_PLATFORM_LINUX)
-  candidates.push_back("libOpenCL.so");
-#endif
-
-  g_lib = platform::loadLibrary(candidates, &g_err);
+  const auto& g_lib = openClLibrary();
   if (!g_lib || !g_lib->isValid()) {
     if (g_err.empty()) g_err = "OpenCL runtime not found";
     g_ok = false;

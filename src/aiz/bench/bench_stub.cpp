@@ -103,6 +103,7 @@ public:
       : name_(std::move(name)), why_(std::move(why)) {}
   std::string name() const override { return name_; }
   bool isAvailable() const override { return false; }
+  std::string unavailableReason() const override { return why_; }
   BenchResult run() override { return BenchResult{false, why_}; }
 
 private:
@@ -115,9 +116,7 @@ public:
   std::string name() const override { return "PCIe bandwidth test"; }
   bool isAvailable() const override { return false; }
   BenchResult run() override {
-    return BenchResult{false,
-                       "Not built with a PCIe transfer backend. Reconfigure with -DAI_Z_ENABLE_CUDA=ON (NVIDIA), "
-                       "or enable HIP/SYCL in a future pass."};
+    return BenchResult{false, "The legacy PCIe test requires CUDA. Use the per-device benchmarks for ROCm."};
   }
 };
 
