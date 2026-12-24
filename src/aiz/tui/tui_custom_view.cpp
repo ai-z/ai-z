@@ -559,7 +559,7 @@ static void drawDashboard(const DashboardLayout& fit, const ViewDefinition& view
   int top = 0;
   const int width = canvas.frame.width;
   for (int i = 0; i < fit.gpuCount; ++i) {
-    if (canvas.visible(top)) drawGpuSummary(canvas.frame, canvas.screenY(top), i, state, cfg, false);
+    if (canvas.visible(top)) drawGpuSummary(canvas.frame, canvas.screenY(top), i, state, cfg);
     ++top;
     if (fit.gpuHeight && i < static_cast<int>(state.customHistory.gpus.size())) {
       canvas.graph(0, top, width, fit.gpuHeight, state.customHistory.gpus[i].usage, 100, cfg,

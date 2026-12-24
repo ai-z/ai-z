@@ -405,8 +405,9 @@ TEST_CASE("PCIe views distinguish per-direction capacity, combined traffic and u
   state.latest.pcieRx = aiz::Sample{0.0, "MB/s", "pcie_bw"};
   aiz::applyCommand(state, cfg, aiz::Command::ViewBars);
   aiz::renderFrame(frame, {100, 40}, state, cfg, false);
-  REQUIRE(shows(frame, L"Total PCIe est. RX: 0.0 MB/s"));
-  REQUIRE(shows(frame, L"GPU1 PCIe RX+TX: 0.0 GB/s"));
+  REQUIRE(showsReading(frame, L"Total PCIe est. RX", L"0.0 MB/s"));
+  REQUIRE(shows(frame, L"▾ GPU 1"));
+  REQUIRE(showsReading(frame, L"PCIe RX+TX", L"0.0 GB/s"));
 }
 
 TEST_CASE("GPU Fleet renders board sensors independently for two adapters") {
@@ -541,7 +542,7 @@ TEST_CASE("Combined-only video replaces the split panels in bars and timelines")
   aiz::Frame frame;
   for (const auto cmd : {aiz::Command::ViewBars, aiz::Command::ViewTimelines}) {
     aiz::applyCommand(state, cfg, cmd);
-    if (cmd == aiz::Command::ViewTimelines) aiz::applyCommand(state, cfg, aiz::Command::CyclePreset);
+    if (cmd == aiz::Command::ViewBars) aiz::applyCommand(state, cfg, aiz::Command::CyclePreset);
     aiz::renderFrame(frame, {120, 90}, state, cfg, false);
     REQUIRE(showsReading(frame, L"Video (VCN)", L"31.0 %"));
     REQUIRE(!shows(frame, L" Enc"));

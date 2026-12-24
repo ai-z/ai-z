@@ -10,7 +10,7 @@ On a multi-GPU system, press `Tab` to move from **All GPUs** through each device
 | --- | --- |
 | `1` System Overview | A marker points to its row. Compare load, used and free VRAM, power and temperature across devices. |
 | `2` Timelines | GPU charts use that adapter's samples. Host metrics and model servers keep their own identities. |
-| `3` H. Bars | All adapters remain visible for comparison. The selected GPU gets details such as clocks, memory controller activity, video engines and PCIe. A single GPU expands automatically. |
+| `3` H. Bars | Compare live bars across adapters in **All GPUs**, or select one GPU to isolate its readings. A single GPU expands automatically. |
 | `F5` Processes | The list opens filtered to that GPU. Press `G` to clear the device selection and include CPU processes. |
 
 In **All GPUs**, **Total PCIe** sums the adapters reporting directional traffic. A combined RX+TX reading stays on its own row. A system-wide counter is labeled **System PCIe**.
@@ -25,18 +25,20 @@ The left column shows the current PCIe generation and lane count for each GPU. *
 
 Resizing shares space between visible devices. At 80 columns by 24 rows, four expanded GPUs fit with two rows per history. Additional devices move to the next page. Very short terminals can show one history at a time. On wider terminals, the charts use the extra columns.
 
-Use `↑` and `↓` to select a device. Press `Enter` to collapse or expand its box. In live mode, `←` collapses and `→` expands. Each device keeps its own setting for this session, including when you change presets or filter GPUs. If a device is taller than the screen, the arrows scroll its metrics before moving to the next device. Page Up and Page Down move by page.
+Switch to **H. Bars** with `3` to see current readings in the same device boxes. The bars share a percentage ruler. For rates, temperatures and clocks, **Scale** gives the value at the right edge of each bar. A dotted track with no fill means zero. A missing reading shows **N/A** without a bar. H. Bars stays live while Timelines is paused.
+
+In either view, use `↑` and `↓` to select a device. Press `Enter` to collapse or expand its box. In live mode, `←` collapses and `→` expands. Each device keeps its own setting for this session, including when you change presets or filter GPUs. If a device is taller than the screen, the arrows scroll its metrics before moving to the next device. Page Up and Page Down move by page.
 
 Press `Space` to freeze the display. Move `←` and `→` one poll at a time to compare the same instant across charts. The newest frozen sample is at `0s`. Press `Space` to return to live data. Sampling continues while you inspect the history.
 
 - `[` zooms out and `]` zooms in through 30, 60 and 300 seconds. `0` returns to the duration set by the history length and sampling interval in **F4**. Zoom leaves the polling rate alone. Use `+` to sample faster or `-` to sample more slowly.
-- In H. Bars, `↑` and `↓` scroll by metric. Page Up and Page Down move through logical CPUs first when the grid spans multiple pages.
+- In H. Bars, Page Up and Page Down move through logical CPUs first when the grid spans multiple pages. In terminals narrower than 42 columns, the grid uses the full width above the device boxes. Use the arrows to reach other devices.
 - `M` in H. Bars cycles between all logical CPUs, up to four of the busiest, and a compact summary. Core IDs stay in hardware order.
-- `T` in Timelines cycles through the presets below. The preset, zoom and CPU display mode last for this session. Saving a Timelines configuration with `V` then `S` returns to **Saved**.
+- `T` cycles through the presets below. Timelines and H. Bars share the active preset, device focus and collapsed boxes. **Saved** uses each view's own settings. Press `V` then `S` to save the current view's settings and show **Saved**.
 
 | Preset | What to compare |
 | --- | --- |
-| Activity (default) | GPU usage and SM activity, followed by CPU usage and live generation rates when enabled |
+| Activity (default) | GPU usage and SM activity, followed by CPU usage and live generation rates when enabled. H. Bars also shows VRAM, the hottest core and RAM. |
 | Saved | Your configured charts, including optional clock, VRAM, power and temperature histories |
 | Inference | Generation and prompt rates, queue depth when reported, GPU load, memory controller activity and power |
 | Training | GPU load and PCIe traffic alongside CPU average, busiest core, RAM and disk reads |

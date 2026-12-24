@@ -98,11 +98,11 @@ TEST_CASE("GPU focus follows the user across dashboards and the process filter")
 
   ui.key(Command::ViewBars);
   text = ui.screen();
-  REQUIRE(text.find(L"  GPU 0") != std::wstring::npos);
-  REQUIRE(text.find(L"> GPU 1") != std::wstring::npos);
-  REQUIRE(text.find(L"GPU1 Clock: 1234.0 MHz") != std::wstring::npos);
-  REQUIRE(text.find(L"GPU0 Clock") == std::wstring::npos);
-  REQUIRE(text.find(L"GPU1 MemCtrl: N/A") != std::wstring::npos);
+  REQUIRE(text.find(L"GPU 0") == std::wstring::npos);
+  REQUIRE(text.find(L"▾ GPU 1") != std::wstring::npos);
+  REQUIRE(sameRow(text, L"Clock", L"1234.0 MHz"));
+  REQUIRE(text.find(L"1700.0 MHz") == std::wstring::npos);
+  REQUIRE(sameRow(text, L"MemCtrl", L"N/A"));
 
   ui.key(Command::NavProcesses);
   updateProcesses(ui.state, {{1, "a", "", 1, 0, 1, 0, {}, 0}, {2, "b", "", 2, 0, 2, 0, {}, 1}});
@@ -200,6 +200,116 @@ TEST_CASE("Activity fits four GPUs at 80x24 and pages before shrinking either hi
   ui.key(Command::CyclePreset);
   REQUIRE(ui.state.preset == TimelinePreset::Saved);
   REQUIRE(sameRow(ui.screen(), L"Clock", L"1700.0 MHz"));
+}
+
+TEST_CASE("H. Bars aligns four GPU boxes with Timelines and shows current percentages on a shared scale") {
+  Monitor ui;
+  ui.devices(4);
+  ui.size = {80, 24};
+  for (int i = 0; i < 4; ++i) {
+    auto& gpu = ui.state.latest.gpus[i];
+    gpu.utilPct = i * 30;
+    gpu.smActivePct = 100 - 10 * i;
+    gpu.pcieLinkGen = 4;
+    gpu.pcieLinkWidth = 16;
+    gpu.pcieTxMBps = i + 1;
+  }
+  ui.sample(0);
+  ui.key(Command::ViewTimelines);
+  ui.screen();
+  const auto timelines = ui.frame;
+  ui.key(Command::ViewBars);
+  const auto text = ui.screen();
+  REQUIRE(text.find(L"100%") != text.npos);
+  REQUIRE(text.find(L"Now") == text.npos);
+  REQUIRE(text.find(L"PCIe Gen4 x16") != text.npos);
+  REQUIRE(sameRow(text, L"TX", L"4.0 MB/s"));
+  for (int i = 0; i < 4; ++i) {
+    const int top = 3 + i * 5;
+    REQUIRE(text.find(L"▾ GPU " + std::to_wstring(i)) != text.npos);
+    REQUIRE(ui.frame.at(0, top - 1).ch == L'╭');
+    REQUIRE(ui.frame.at(0, top + 3).ch == L'╰');
+    for (int y = top; y < top + 3; ++y) {
+      REQUIRE(ui.frame.at(28, y).ch == L'├');
+      REQUIRE(ui.frame.at(29, y).ch == L'╴');
+      for (int x = 0; x < 28; ++x) REQUIRE(ui.frame.at(x, y).ch == timelines.at(x, y).ch);
+    }
+    for (int x = 0; x < 50; ++x) {
+      REQUIRE(ui.frame.at(30 + x, top).ch == (x < 15 * i ? L'▆' : L'·'));
+      REQUIRE(ui.frame.at(30 + x, top + 2).ch == (x < 50 - 5 * i ? L'▆' : L'·'));
+    }
+  }
+  ui.key(Command::CpuBarsPageDown);
+  REQUIRE(ui.screen().find(L"▾ CPU") != text.npos);
+  ui.key(Command::CpuBarsPageUp);
+  ui.key(Command::Activate);
+  REQUIRE(ui.screen().find(L"▸ GPU 3") != text.npos);
+  ui.key(Command::ViewTimelines);
+  REQUIRE(ui.screen().find(L"▸ GPU 3") != text.npos);
+  ui.key(Command::Right);
+  ui.key(Command::ViewBars);
+  REQUIRE(ui.screen().find(L"▾ GPU 3") != text.npos);
+}
+
+TEST_CASE("H. Bars keeps VRAM and unavailable SM separate and stays live during timeline inspection") {
+  Monitor ui;
+  ui.devices(1);
+  ui.size = {80, 9};
+  ui.sample(0);
+  ui.key(Command::ViewTimelines);
+  ui.key(Command::Toggle);
+  ui.state.latest.gpus[0].utilPct = 70;
+  ui.sample(1);
+  ui.key(Command::ViewBars);
+  const auto text = ui.screen();
+  REQUIRE(sameRow(text, L"Usage", L"70%"));
+  REQUIRE(sameRow(text, L"VRAM", L"50%"));
+  REQUIRE(sameRow(text, L"SM", L"N/A"));
+  REQUIRE(text.find(L"SMAM") == text.npos);
+  REQUIRE(ui.frame.at(54, 4).ch == L'▆');
+  REQUIRE(ui.frame.at(55, 4).ch == L'·');
+  REQUIRE(ui.frame.at(30, 5).ch == L' ');
+  ui.key(Command::Left);
+  REQUIRE(ui.screen().find(L"▸ GPU 0") != text.npos);
+  ui.key(Command::Right);
+  ui.key(Command::ViewTimelines);
+  REQUIRE(sameRow(ui.screen(), L"Usage", L"10%"));
+  REQUIRE(ui.state.frozen);
+}
+
+TEST_CASE("Saved bars label their full scale and keep meter lengths aligned across units") {
+  Monitor ui;
+  ui.size = {88, 24};  // 36 columns for labels, 39 for bars and 13 for the scale.
+  ui.devices(1);
+  ui.cfg.showCpuBars = ui.cfg.showCpuHotBars = ui.cfg.showRamBars = false;
+  ui.cfg.showDiskReadBars = ui.cfg.showDiskWriteBars = ui.cfg.showNetRxBars = ui.cfg.showNetTxBars = false;
+  ui.cfg.showGpuMemBars = ui.cfg.showGpuMemClockBars = false;
+  ui.cfg.showGpuEncBars = ui.cfg.showGpuDecBars = false;
+  ui.cfg.showPcieRxBars = ui.cfg.showPcieTxBars = ui.cfg.showVramBars = false;
+  auto& gpu = ui.state.latest.gpus[0];
+  gpu.utilPct = 50;
+  gpu.gpuClockMHz = 1500;
+  ui.sample(0);
+  ui.key(Command::ViewBars);
+  ui.key(Command::CyclePreset);
+  auto text = ui.screen();
+  REQUIRE(ui.state.preset == TimelinePreset::Saved);
+  REQUIRE(text.find(L"Scale") != text.npos);
+  REQUIRE(sameRow(text, L"Clock", L"3000 MHz"));
+  REQUIRE(text.find(L"VRAM") == text.npos);
+  for (int x = 36; x < 75; ++x) {
+    REQUIRE(ui.frame.at(x, 3).ch == (x < 56 ? L'▆' : L'·'));
+    REQUIRE(ui.frame.at(x, 5).ch == ui.frame.at(x, 3).ch);
+  }
+  gpu.utilPct = 0;
+  gpu.gpuClockMHz.reset();
+  ui.sample(1);
+  text = ui.screen();
+  REQUIRE(sameRow(text, L"Clock", L"N/A"));
+  REQUIRE(ui.frame.at(36, 3).ch == L'·');
+  REQUIRE(ui.frame.at(36, 5).ch == L' ');
+  ui.key(Command::ViewTimelines);
+  REQUIRE(ui.screen().find(L"T Saved") != text.npos);
 }
 
 TEST_CASE("Activity follows the selected GPU and poll for PCIe generation, lanes and both directions") {
@@ -656,13 +766,16 @@ TEST_CASE("Large systems can reach every chart and switch core density in a shor
   }
   ui.key(Command::ViewBars);
   for (int i = 0; i < 10; ++i) ui.key(Command::CycleGpu);
-  REQUIRE(ui.screen().find(L"> GPU 9") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"▾ GPU 9") != std::wstring::npos);
+  ui.key(Command::CpuBarsPageUp);
+  REQUIRE(ui.screen().find(L"▾ Memory") != std::wstring::npos);
+  ui.key(Command::CpuBarsPageUp);
   REQUIRE(ui.screen().find(L"PgUp/PgDn") != std::wstring::npos);
   ui.key(Command::CycleCpuMeters);
   REQUIRE(ui.screen().find(L"63 [") != std::wstring::npos);
   ui.key(Command::CycleCpuMeters);
   REQUIRE(ui.screen().find(L"63 [") == std::wstring::npos);
-  REQUIRE(ui.screen().find(L"CPU:") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"▾ CPU") != std::wstring::npos);
   for (const auto size : {Viewport{1, 1}, Viewport{9, 5}, Viewport{24, 8}}) {
     ui.size = size;
     for (const auto cmd : {Command::ViewTimelines, Command::ViewBars, Command::ViewOverview}) {

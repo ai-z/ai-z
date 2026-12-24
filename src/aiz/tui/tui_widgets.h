@@ -13,7 +13,7 @@ Command processKey(char key);
 void updateProcesses(TuiState& state, std::vector<ProcessEntry> rows);
 void filterProcesses(ProcessView& view);
 void cycleGpu(ProcessView& view, std::size_t count);
-void drawGpuSummary(Frame& out, int y, std::size_t index, const TuiState& state, const Config& cfg, bool bars);
+void drawGpuSummary(Frame& out, int y, std::size_t index, const TuiState& state, const Config& cfg);
 int drawOverviewCores(Frame& out, int bottom, int budget, const TuiState& state, const Config& cfg);
 void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::time_point now = SampleClock::now());
 double dashboardRateScale(double peak);

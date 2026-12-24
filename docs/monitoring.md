@@ -10,18 +10,20 @@ Run `ai-z` alongside a workload. Start with **System Overview** to see what is b
 | --- | --- | --- |
 | **1** | System Overview | Compare GPU load and free VRAM alongside model servers, CPU history, memory, I/O and top processes. |
 | **2** | Timelines | Compare GPU usage and shader activity over time. Press **T** for saved charts. |
-| **3** | H. Bars | Compare logical CPU threads, GPU utilization and memory at a glance. Press **M** for the busiest cores or a compact summary. |
+| **3** | H. Bars | See live bars in the same device boxes as Timelines. Press **M** for the busiest cores or a compact summary. |
 | **4** | Custom | Open your selected [custom view](custom-views/index.md). Press **4** again to choose a preset or **5** to cycle. |
 
 **F2** opens [Hardware](hardware.md), **F3** opens [Benchmarks](benchmarks.md), **F4** opens Config and **F5** opens [Processes](processes.md). Use **Esc** to back out of a panel.
 
 On a multi-GPU machine, press **Tab** to choose a device. Go to **2** for its history, **3** for detailed meters or **F5** to see its processes. Press **Tab** until **All GPUs** appears to clear the selection. [See the controls for each view](custom-views/index.md#follow-one-gpu).
 
-## Read a timeline
+## Compare live bars and timelines
 
 Each device has a box of readings on the left. Follow a reading to the right to see its timeline. Use **↑** and **↓** to choose a device and **Enter** to collapse or expand it. While live, **←** collapses and **→** expands.
 
-Press **Space** to pause the display, then **←** or **→** to inspect one poll across all charts. Sampling continues. Press **Space** again to catch up. Use `[` and `]` to change the visible duration and **0** to reset.
+Switch between **2** for history and **3** for live bars. Both views keep your preset, GPU selection and collapsed boxes. In H. Bars, the **Scale** column gives the full range for readings such as clocks and transfer rates.
+
+In Timelines, press **Space** to pause the display, then **←** or **→** to inspect one poll across all charts. Sampling continues. Press **Space** again to catch up. Use `[` and `]` to change the visible duration and **0** to reset.
 
 The opening **Activity** preset compares GPU usage with **SM** activity on supported NVIDIA devices. **SM N/A** means the driver has no separate reading. Four GPUs fit at 80×24. Use **Page Down** to see more devices.
 

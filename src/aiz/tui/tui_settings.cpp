@@ -297,7 +297,7 @@ void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
       if (cfg.language != state.draft.language)
         i18n::setLanguageTag(state.draft.language.empty() ? i18n::systemLanguageTag() : state.draft.language);
       if (state.settingsFrom == Screen::Timelines && state.screen == Screen::ViewSettings) {
-        if (state.timelineView == TimelineView::Timelines) state.preset = TimelinePreset::Saved;
+        state.preset = TimelinePreset::Saved;
         state.metricOffset = 0;
       }
       cfg = std::move(state.draft);
