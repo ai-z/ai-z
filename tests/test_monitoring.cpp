@@ -182,6 +182,7 @@ TEST_CASE("Activity fits four GPUs at 80x24 and pages before shrinking either hi
   }
   ui.key(Command::CpuBarsPageDown);
   REQUIRE(ui.screen().find(L"▾ CPU") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"▾ I/O") != std::wstring::npos);
   REQUIRE(ui.screen().find(L"▾ GPU") == std::wstring::npos);
   ui.key(Command::CpuBarsPageUp);
   ui.key(Command::CpuBarsPageUp);
@@ -200,6 +201,132 @@ TEST_CASE("Activity fits four GPUs at 80x24 and pages before shrinking either hi
   ui.key(Command::CyclePreset);
   REQUIRE(ui.state.preset == TimelinePreset::Saved);
   REQUIRE(sameRow(ui.screen(), L"Clock", L"1700.0 MHz"));
+}
+
+TEST_CASE("Activity reserves half the timeline area for GPUs and a quarter each for CPU and I/O") {
+  Monitor ui;
+  ui.devices(2);
+  ui.state.latest.gpus[0].smActivePct = 25;
+  ui.state.latest.gpus[1].smActivePct = 50;
+  auto& server = ui.state.latest.inference.emplace_back();
+  server.engine = "llama.cpp";
+  server.id = "model";
+  server.generation = 20;
+  ui.sample(0);
+  ui.size = {80, 24};
+  ui.key(Command::ViewTimelines);
+  REQUIRE(ui.screen().find(L"▾ GPU 1") != std::wstring::npos);
+  REQUIRE(ui.frame.at(1, 7).ch == L'▾');
+  REQUIRE(ui.frame.at(3, 12).ch == L'C');
+  REQUIRE(ui.frame.at(3, 17).ch == L'I');
+  ui.key(Command::CycleGpu);
+  for (const auto size : {Viewport{80, 24}, Viewport{100, 32}, Viewport{120, 40}, Viewport{160, 56}}) {
+    ui.size = size;
+    const auto text = ui.screen();
+    const int quarter = (size.height - 4) / 4;
+    REQUIRE(text.find(L"▾ GPU 1") == text.npos);
+    REQUIRE(text.find(L"▾ CPU") != text.npos);
+    REQUIRE(text.find(L"▾ I/O") != text.npos);
+    REQUIRE(ui.frame.at(3, 2 + 2 * quarter).ch == L'C');
+    REQUIRE(ui.frame.at(3, 2 + 3 * quarter).ch == L'I');
+    REQUIRE(text.find(L"Disk Write") != text.npos);
+    REQUIRE(text.find(L"Net TX") == text.npos);
+    REQUIRE(text.find(L"Generation") == text.npos);
+    REQUIRE(text.find(L"PgDn") != text.npos);
+  }
+  ui.key(Command::CpuBarsPageDown);
+  REQUIRE(sameRow(ui.screen(), L"Generation", L"20.0 tok/s"));
+  REQUIRE(ui.screen().find(L"PgUp") != std::wstring::npos);
+  ui.key(Command::CpuBarsPageUp);
+  ui.key(Command::Activate);
+  REQUIRE(ui.screen().find(L"▸ I/O") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"Disk Read") == std::wstring::npos);
+  ui.key(Command::Activate);
+  REQUIRE(ui.screen().find(L"▾ I/O") != std::wstring::npos);
+}
+
+TEST_CASE("Compact I/O timelines share scales and follow the frozen CPU and GPU poll") {
+  Monitor ui;
+  ui.devices(1);
+  ui.size = {80, 24};
+  auto& live = ui.state.latest;
+  live.diskRead = Sample{50, "MB/s", ""};
+  live.diskWrite = Sample{25, "MB/s", ""};
+  live.netRx = Sample{2.5 / 1024, "MB/s", ""};
+  live.netTx = Sample{1.25 / 1024, "MB/s", ""};
+  live.cpu = Sample{10, "%", ""};
+  ui.sample(0);
+  ui.key(Command::ViewTimelines);
+  auto text = ui.screen();
+  REQUIRE(sameRow(text, L"Disk Read", L"50.0 MB/s"));
+  REQUIRE(sameRow(text, L"Disk Write", L"25.0 MB/s"));
+  REQUIRE(text.find(L"Net RX") == text.npos);
+  REQUIRE(text.find(L"Net TX") == text.npos);
+  REQUIRE(ui.frame.at(29, 18).ch == L'╴');
+  REQUIRE(ui.frame.at(29, 20).ch == L'╴');
+  REQUIRE(ui.dots(79, 18, 2) == 4);
+  REQUIRE(ui.dots(79, 20, 2) == 2);
+  REQUIRE(ui.frame.at(79, 19).underline);
+  live.diskRead = Sample{0, "MB/s", ""};
+  live.diskWrite.reset();
+  live.cpu = Sample{20, "%", ""};
+  ui.sample(2);
+  text = ui.screen();
+  REQUIRE(sameRow(text, L"Disk Write", L"N/A"));
+  REQUIRE(ui.frame.at(79, 19).ch == L'·');
+  REQUIRE(ui.frame.at(79, 21).ch == L' ');
+  ui.key(Command::Toggle);
+  ui.key(Command::Left);
+  ui.key(Command::ZoomIn);
+  text = ui.screen();
+  REQUIRE(sameRow(text, L"Usage", L"10.0 %"));
+  REQUIRE(sameRow(text, L"Disk Write", L"25.0 MB/s"));
+  REQUIRE(ui.dots(76, 20, 2) == 2);
+  REQUIRE(ui.frame.at(76, 21).style == static_cast<std::uint16_t>(Style::FooterActive));
+  ui.size = {120, 40};
+  ui.screen();
+  REQUIRE(ui.dots(114, 30, 4) == 8);
+  REQUIRE(ui.dots(114, 34, 4) == 4);
+}
+
+TEST_CASE("Network histories are opt-in and H. Bars keeps both live network rates") {
+  Monitor ui;
+  ui.cfg.showNetRx = ui.cfg.showNetTx = true;
+  ui.state.latest.netRx = Sample{15, "MB/s", ""};
+  ui.state.latest.netTx = Sample{10, "MB/s", ""};
+  ui.sample(0);
+  ui.key(Command::ViewTimelines);
+  const auto activity = ui.screen();
+  REQUIRE(activity.find(L"Net RX") == activity.npos);
+  REQUIRE(activity.find(L"Net TX") == activity.npos);
+  ui.key(Command::ViewBars);
+  REQUIRE(sameRow(ui.screen(), L"Net RX", L"15.0 MB/s"));
+  REQUIRE(sameRow(ui.screen(), L"Net TX", L"10.0 MB/s"));
+  ui.openSaved();
+  REQUIRE(sameRow(ui.screen(), L"Net RX", L"15.0 MB/s"));
+  REQUIRE(sameRow(ui.screen(), L"Net TX", L"10.0 MB/s"));
+}
+
+TEST_CASE("Short terminals fit both disk histories and expand them on resize") {
+  Monitor ui;
+  ui.size = {80, 8};
+  ui.state.latest.diskRead = Sample{50, "MB/s", ""};
+  ui.state.latest.diskWrite = Sample{25, "MB/s", ""};
+  ui.sample(0);
+  ui.key(Command::ViewTimelines);
+  ui.key(Command::Down);
+  auto text = ui.screen();
+  REQUIRE(text.find(L"▾ I/O") != text.npos);
+  REQUIRE(text.find(L"Disk Read") != text.npos);
+  REQUIRE(text.find(L"Disk Write") != text.npos);
+  REQUIRE(ui.frame.at(79, 3).ch == L'▄');
+  REQUIRE(ui.frame.at(79, 4).ch == L'┄');
+  REQUIRE(ui.frame.at(79, 5).ch == L'▂');
+  ui.size = {80, 24};
+  text = ui.screen();
+  REQUIRE(text.find(L"Disk Read") != text.npos);
+  REQUIRE(text.find(L"Disk Write") != text.npos);
+  REQUIRE(ui.frame.at(3, 12).ch == L'I');
 }
 
 TEST_CASE("H. Bars aligns four GPU boxes with Timelines and shows current percentages on a shared scale") {
@@ -241,6 +368,7 @@ TEST_CASE("H. Bars aligns four GPU boxes with Timelines and shows current percen
   }
   ui.key(Command::CpuBarsPageDown);
   REQUIRE(ui.screen().find(L"▾ CPU") != text.npos);
+  REQUIRE(ui.screen().find(L"▾ I/O") != text.npos);
   ui.key(Command::CpuBarsPageUp);
   ui.key(Command::Activate);
   REQUIRE(ui.screen().find(L"▸ GPU 3") != text.npos);
@@ -249,6 +377,197 @@ TEST_CASE("H. Bars aligns four GPU boxes with Timelines and shows current percen
   ui.key(Command::Right);
   ui.key(Command::ViewBars);
   REQUIRE(ui.screen().find(L"▾ GPU 3") != text.npos);
+}
+
+TEST_CASE("H. Bars fits GPU details, CPU with RAM, and I/O at 80x24") {
+  Monitor ui;
+  ui.devices(1);
+  ui.size = {80, 24};
+  auto& live = ui.state.latest;
+  live.gpus[0].memActivityPct = 40;
+  live.gpus[0].encoderUtilPct = 60;
+  live.gpus[0].decoderUtilPct = 0;
+  live.cpu = Sample{20, "%", ""};
+  live.cpuMax = Sample{80, "%", ""};
+  live.ramPct = Sample{65, "%", ""};
+  for (unsigned i = 0; i < 16; ++i) live.cpuCores.push_back({0, i, double(i)});
+  live.diskRead = Sample{80, "MB/s", ""};
+  live.diskWrite = Sample{40, "MB/s", ""};
+  live.netRx = Sample{4.0 / 1024, "MB/s", ""};
+  live.netTx = Sample{2.0 / 1024, "MB/s", ""};
+  ui.sample(0);
+  ui.key(Command::ViewBars);
+  const auto text = ui.screen();
+  REQUIRE(sameRow(text, L"MCtrl", L"40%"));
+  REQUIRE(sameRow(text, L"Enc", L"60%"));
+  REQUIRE(sameRow(text, L"Dec", L"0%"));
+  REQUIRE(text.find(L"▾ Memory") == text.npos);
+  REQUIRE(text.find(L"▾ CPU") < text.find(L"│ RAM"));
+  REQUIRE(text.find(L"│ RAM") < text.find(L"▾ I/O"));
+  REQUIRE(sameRow(text, L"RAM", L"65.0 %"));
+  REQUIRE(sameRow(text, L"Disk Read", L"80.0 MB/s"));
+  REQUIRE(sameRow(text, L"Disk Write", L"40.0 MB/s"));
+  REQUIRE(sameRow(text, L"Net RX", L"4.0 KB/s"));
+  REQUIRE(sameRow(text, L"Net TX", L"2.0 KB/s"));
+  REQUIRE(sameRow(text, L"Disk Write", L"100 MB/s"));
+  REQUIRE(sameRow(text, L"Net TX", L"5 KB/s"));
+  // Equal fractions of different scales fill the same number of cells.
+  for (int x = 30; x < 67; ++x) {
+    REQUIRE(ui.frame.at(x, 17).ch == (x < 60 ? L'▆' : L'·'));
+    REQUIRE(ui.frame.at(x, 18).ch == (x < 45 ? L'▆' : L'·'));
+    REQUIRE(ui.frame.at(x, 19).ch == ui.frame.at(x, 17).ch);
+    REQUIRE(ui.frame.at(x, 20).ch == ui.frame.at(x, 18).ch);
+  }
+  REQUIRE(text.find(L"All cores (16)") != text.npos);
+  REQUIRE(sameRow(text, L"PgUp/PgDn", L"1/3"));
+  ui.key(Command::CpuBarsPageDown);
+  REQUIRE(sameRow(ui.screen(), L"PgUp/PgDn", L"2/3"));
+  ui.key(Command::CpuBarsPageDown);
+  REQUIRE(ui.screen().find(L"15 [") != text.npos);
+  ui.key(Command::Down);
+  ui.key(Command::Activate);
+  const auto folded = ui.screen();
+  REQUIRE(folded.find(L"▸ CPU") != text.npos);
+  REQUIRE(folded.find(L"│ RAM") == text.npos);
+  REQUIRE(folded.find(L"Disk Read") != text.npos);
+  ui.key(Command::Down);
+  ui.key(Command::Activate);
+  REQUIRE(ui.screen().find(L"▸ I/O") != text.npos);
+  REQUIRE(ui.screen().find(L"Disk Read") == text.npos);
+  REQUIRE(ui.screen().find(L"Net TX") == text.npos);
+}
+
+TEST_CASE("CPU boxes show RAM used and total in GB without changing the live percentage bar") {
+  Monitor ui;
+  ui.size = {80, 24};
+  ui.devices(1);
+  auto& live = ui.state.latest;
+  constexpr double gibPerGB = 1e9 / 1073741824.0;
+  live.ram = RamUsage{86.1 * gibPerGB, 128 * gibPerGB, 100 * 86.1 / 128};
+  live.ramPct = Sample{live.ram->usedPct, "%", ""};
+  ui.sample(0);
+  ui.key(Command::ViewTimelines);
+  auto text = ui.screen();
+  REQUIRE(sameRow(text, L"│ RAM", L"86.1 GB/128 GB"));
+  REQUIRE(ui.frame.at(2, 14).ch == L'H');
+  REQUIRE(ui.frame.at(2, 15).ch == L'R');
+  REQUIRE(ui.frame.at(28, 15).ch == L'│');
+  REQUIRE(ui.frame.at(0, 16).ch == L'╰');
+  for (int x = 1; x < 28; ++x) REQUIRE(ui.frame.at(x, 16).ch == L'─');
+  REQUIRE(ui.frame.at(28, 16).ch == L'╯');
+  REQUIRE(ui.frame.at(3, 17).ch == L'I');
+  ui.key(Command::ViewBars);
+  text = ui.screen();
+  REQUIRE(sameRow(text, L"│ RAM", L"86.1 GB/128 GB"));
+  REQUIRE(sameRow(text, L"│ RAM", L"67.3%"));
+  const int ramRow = static_cast<int>(text.find(L"│ RAM") / (ui.frame.width + 1));
+  REQUIRE(ui.frame.at(54, ramRow).ch == L'▆');
+  REQUIRE(ui.frame.at(55, ramRow).ch == L'·');
+  ui.key(Command::ViewOverview);
+  REQUIRE(sameRow(ui.screen(), L"RAM used / total", L"86.1 GB/128 GB"));
+  ui.key(Command::ViewBars);
+  ui.size = {42, 24};
+  REQUIRE(sameRow(ui.screen(), L"│ RAM", L"86.1/128 GB  67%"));
+  ui.cfg.showRamBars = false;
+  REQUIRE(ui.screen().find(L"86.1 GB/128 GB") == text.npos);
+}
+
+TEST_CASE("Timelines fit RAM inside short CPU boxes and keep summary statistics when taller") {
+  Monitor ui;
+  ui.devices(1);
+  ui.size = {80, 20};
+  ui.state.latest.cpu = Sample{25, "%", ""};
+  ui.state.latest.cpuMax = Sample{80, "%", ""};
+  ui.state.latest.ram = RamUsage{8, 32, 25};
+  ui.sample(0);
+  ui.key(Command::ViewTimelines);
+  const auto compact = ui.screen();
+  REQUIRE(sameRow(compact, L"Usage 25%", L"Hot 80%"));
+  REQUIRE(sameRow(compact, L"│ RAM", L"8.6 GB/34.4 GB"));
+  REQUIRE(compact.find(L"╰ RAM") == compact.npos);
+  ui.size.height = 32;
+  const auto tall = ui.screen();
+  REQUIRE(tall.find(L"Hottest Core") < tall.find(L"│ RAM"));
+  REQUIRE(tall.find(L"│ RAM") < tall.find(L"Avg 25.0"));
+  REQUIRE(sameRow(tall, L"Avg 25.0", L"Peak 30s 25.0"));
+}
+
+TEST_CASE("RAM totals follow the timeline cursor through capacity changes and gaps") {
+  Monitor ui;
+  ui.size = {80, 24};
+  auto& live = ui.state.latest;
+  auto poll = [&](int sec, double used, double total) {
+    live.ram = RamUsage{used, total, 100 * used / total};
+    live.ramPct = Sample{live.ram->usedPct, "%", ""};
+    ui.sample(sec);
+  };
+  poll(0, 0, 16);
+  live.ram.reset();
+  live.ramPct.reset();
+  ui.sample(1);
+  poll(2, 8, 32);
+  ui.key(Command::ViewTimelines);
+  ui.key(Command::Toggle);
+  poll(3, 16, 64);
+  REQUIRE(sameRow(ui.screen(), L"│ RAM", L"8.6 GB/34.4 GB"));
+  ui.key(Command::Left);
+  REQUIRE(ui.screen().find(L"RAM ") == std::wstring::npos);
+  ui.key(Command::Left);
+  REQUIRE(sameRow(ui.screen(), L"│ RAM", L"0.0 GB/17.2 GB"));
+  ui.key(Command::ViewBars);
+  REQUIRE(sameRow(ui.screen(), L"│ RAM", L"17.2 GB/68.7 GB"));
+}
+
+TEST_CASE("H. Bars keeps GPU activity rows stable through missing polls and supports combined video") {
+  Monitor ui;
+  ui.devices(1);
+  ui.size = {80, 24};
+  auto& gpu = ui.state.latest.gpus[0];
+  gpu.memActivityPct = 0;
+  gpu.videoActivityPct = 20;
+  ui.sample(0);
+  ui.key(Command::ViewBars);
+  auto text = ui.screen();
+  REQUIRE(sameRow(text, L"MCtrl", L"0%"));
+  REQUIRE(sameRow(text, L"Video", L"20%"));
+  REQUIRE(text.find(L"Enc") == text.npos);
+  REQUIRE(text.find(L"Dec") == text.npos);
+  gpu.memActivityPct.reset();
+  gpu.videoActivityPct.reset();
+  ui.sample(1);
+  text = ui.screen();
+  REQUIRE(sameRow(text, L"MCtrl", L"N/A"));
+  REQUIRE(sameRow(text, L"Video", L"N/A"));
+  ui.cfg.showGpuMemBars = ui.cfg.showGpuEncBars = ui.cfg.showGpuDecBars = false;
+  text = ui.screen();
+  REQUIRE(text.find(L"MCtrl") == text.npos);
+  REQUIRE(text.find(L"Video") == text.npos);
+}
+
+TEST_CASE("I/O directions respect H. Bars settings without changing Timelines") {
+  Monitor ui;
+  ui.cfg.showDiskWriteBars = ui.cfg.showNetRxBars = false;
+  ui.cfg.showDiskRead = ui.cfg.showNetRx = ui.cfg.showRam = true;
+  ui.state.latest.diskRead = Sample{0, "MB/s", ""};
+  ui.sample(0);
+  ui.key(Command::ViewBars);
+  for (int i = 0; i < 2; ++i) {
+    if (i) ui.key(Command::CyclePreset);
+    const auto text = ui.screen();
+    REQUIRE(text.find(L"▾ I/O") != text.npos);
+    REQUIRE(sameRow(text, L"Disk Read", L"0.0 MB/s"));
+    REQUIRE(sameRow(text, L"Net TX", L"N/A"));
+    REQUIRE(text.find(L"Disk Write") == text.npos);
+    REQUIRE(text.find(L"Net RX") == text.npos);
+    REQUIRE(text.find(L"▾ Memory") == text.npos);
+  }
+  ui.cfg.showDiskReadBars = ui.cfg.showNetTxBars = false;
+  REQUIRE(ui.screen().find(L"▾ I/O") == std::wstring::npos);
+  ui.key(Command::ViewTimelines);
+  const auto timelines = ui.screen();
+  REQUIRE(timelines.find(L"▾ Memory") != timelines.npos);
+  REQUIRE(timelines.find(L"▾ Disk") != timelines.npos);
+  REQUIRE(timelines.find(L"▾ Network") != timelines.npos);
 }
 
 TEST_CASE("H. Bars keeps VRAM and unavailable SM separate and stays live during timeline inspection") {
@@ -428,6 +747,124 @@ TEST_CASE("Activity distinguishes unavailable SM counters, zero load and missing
   REQUIRE(sameRow(paused, L"SM", L"25%"));
   REQUIRE(sameRow(paused, L"Temp", L"40C"));
   REQUIRE(paused.find(L"80C") == std::wstring::npos);
+}
+
+TEST_CASE("Timelines extend the CPU bar to the hottest core on one percentage scale") {
+  for (const auto style : {TimelineGraphStyle::Braille, TimelineGraphStyle::Smooth, TimelineGraphStyle::Block}) {
+    Monitor ui;
+    ui.size = {93, 10};  // Four rows of history, one second per column.
+    ui.cfg.timelineGraphStyle = style;
+    ui.cfg.colorTheme = ColorTheme::Colorful;
+    ui.key(Command::ViewTimelines);
+    auto& live = ui.state.latest;
+    live.cpu = Sample{25, "%", ""};
+    live.cpuMax = Sample{75, "%", ""};
+    ui.sample(0);
+    const auto text = ui.screen();
+    REQUIRE(sameRow(text, L"Usage", L"25.0 %"));
+    REQUIRE(sameRow(text, L"Hottest Core", L"75.0 %"));
+    REQUIRE(sameRow(text, L"Avg 25.0", L"Peak 30s 25.0"));
+    REQUIRE(text.find(L"├╴") == text.rfind(L"├╴"));
+    REQUIRE(ui.frame.at(30, 3).ch == L'├');
+    REQUIRE(ui.frame.at(2, 4).style == static_cast<std::uint16_t>(Style::Warning));
+    REQUIRE(ui.frame.at(92, 3).ch == L' ');
+    for (int y = 4; y <= 6; ++y) {
+      REQUIRE(ui.frame.at(92, y).ch != L' ');
+      REQUIRE(ui.frame.at(92, y).style == static_cast<std::uint16_t>(y == 6 ? Style::Cpu : Style::Warning));
+    }
+    ui.key(Command::CyclePreset);
+    REQUIRE(sameRow(ui.screen(), L"Hottest Core", L"75.0 %"));
+    REQUIRE(ui.frame.at(92, 4).style == static_cast<std::uint16_t>(Style::Warning));
+    ui.cfg.showCpuHot = false;
+    REQUIRE(ui.screen().find(L"Hottest Core") == text.npos);
+    REQUIRE(ui.frame.at(92, 5).ch == L' ');
+    REQUIRE(ui.frame.at(92, 6).style == static_cast<std::uint16_t>(Style::Cpu));
+    ui.cfg.showCpuHot = true;
+    ui.cfg.showCpu = false;
+    REQUIRE(sameRow(ui.screen(), L"Hottest Core", L"75.0 %"));
+    REQUIRE(ui.frame.at(92, 3).ch == L' ');
+    REQUIRE(ui.frame.at(92, 4).ch != L' ');
+  }
+}
+
+TEST_CASE("A compact CPU timeline retains both readings on its single line") {
+  Monitor ui;
+  ui.size = {80, 7};
+  ui.cfg.compactGraphs = true;
+  ui.state.latest.cpu = Sample{25, "%", ""};
+  ui.state.latest.cpuMax = Sample{80, "%", ""};
+  ui.sample(0);
+  ui.openSaved();
+  REQUIRE(sameRow(ui.screen(), L"Usage 25%", L"Hot 80%"));
+}
+
+TEST_CASE("CPU and hottest core share time buckets, zoom and the exact frozen poll") {
+  Monitor ui;
+  ui.size = {93, 10};
+  ui.key(Command::ViewTimelines);
+  auto& live = ui.state.latest;
+  live.cpu = Sample{0, "%", ""};
+  live.cpuMax = Sample{100, "%", ""};
+  ui.sampleMs(0);
+  live.cpu = live.cpuMax = Sample{50, "%", ""};
+  ui.sampleMs(500);
+  ui.cfg.timelineAgg = TimelineAgg::Max;
+  ui.screen();
+  const auto red = static_cast<std::uint16_t>(Style::Warning);
+  REQUIRE(ui.dots(92) == 16);
+  REQUIRE(ui.frame.at(92, 4).style == red);
+  REQUIRE(ui.frame.at(92, 5).style != red);
+  ui.cfg.timelineAgg = TimelineAgg::Avg;
+  ui.screen();
+  REQUIRE(ui.dots(92) == 12);
+  REQUIRE(ui.frame.at(92, 5).style == red);
+  REQUIRE(ui.frame.at(92, 6).style != red);
+  ui.key(Command::Toggle);
+  live.cpuMax = Sample{80, "%", ""};
+  ui.sample(1);
+  REQUIRE(sameRow(ui.screen(), L"Hottest Core", L"50.0 %"));
+  REQUIRE(ui.dots(92) == 8);
+  REQUIRE(ui.frame.at(92, 5).style != red);
+  ui.key(Command::Left);
+  const auto earlier = ui.screen();
+  REQUIRE(sameRow(earlier, L"Usage", L"0.0 %"));
+  REQUIRE(sameRow(earlier, L"Hottest Core", L"100.0 %"));
+  REQUIRE(ui.dots(92) == 16);
+  REQUIRE(ui.frame.at(92, 6).style == red);
+  ui.key(Command::ZoomIn);
+  ui.screen();
+  REQUIRE(ui.dots(91) == 16);
+  REQUIRE(ui.dots(92) == 8);
+  REQUIRE(ui.frame.at(91, 6).style == red);
+  REQUIRE(ui.frame.at(92, 6).style != red);
+  ui.key(Command::Toggle);
+  REQUIRE(sameRow(ui.screen(), L"Hottest Core", L"80.0 %"));
+}
+
+TEST_CASE("Hottest core never fills a CPU gap or shortens the CPU bar") {
+  Monitor ui;
+  ui.size = {93, 10};
+  ui.key(Command::ViewTimelines);
+  auto& live = ui.state.latest;
+  live.cpuMax = Sample{100, "%", ""};
+  ui.sample(0);
+  live.cpu = Sample{75, "%", ""};
+  live.cpuMax = Sample{50, "%", ""};
+  ui.sample(1);
+  live.cpu = Sample{0, "%", ""};
+  live.cpuMax = Sample{0, "%", ""};
+  ui.sample(2);
+  live.cpu = Sample{25, "%", ""};
+  live.cpuMax.reset();
+  ui.sample(3);
+  REQUIRE(sameRow(ui.screen(), L"Hottest Core", L"N/A"));
+  REQUIRE(ui.frame.at(89, 6).ch == L' ');
+  REQUIRE(ui.dots(90) == 12);
+  REQUIRE(ui.frame.at(91, 6).ch == L'·');
+  REQUIRE(ui.dots(92) == 4);
+  for (int x = 89; x <= 92; ++x)
+    for (int y = 3; y <= 6; ++y)
+      REQUIRE(ui.frame.at(x, y).style != static_cast<std::uint16_t>(Style::Warning));
 }
 
 TEST_CASE("Timelines put each device in one box and align the ruler, charts and inspection cursor") {
@@ -768,8 +1205,8 @@ TEST_CASE("Large systems can reach every chart and switch core density in a shor
   for (int i = 0; i < 10; ++i) ui.key(Command::CycleGpu);
   REQUIRE(ui.screen().find(L"▾ GPU 9") != std::wstring::npos);
   ui.key(Command::CpuBarsPageUp);
-  REQUIRE(ui.screen().find(L"▾ Memory") != std::wstring::npos);
-  ui.key(Command::CpuBarsPageUp);
+  REQUIRE(ui.screen().find(L"▾ CPU") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"RAM") != std::wstring::npos);
   REQUIRE(ui.screen().find(L"PgUp/PgDn") != std::wstring::npos);
   ui.key(Command::CycleCpuMeters);
   REQUIRE(ui.screen().find(L"63 [") != std::wstring::npos);

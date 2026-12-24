@@ -23,9 +23,17 @@ The left column shows the current PCIe generation and lane count for each GPU. *
 
 **Usage** shows how busy the GPU is. On NVIDIA devices that expose [SM utilization](https://docs.nvidia.com/deploy/nvml-api/620/api/group__nvmlGpmEnums.html), **SM** shows the percentage of streaming multiprocessors that were busy. These are groups of shader cores. A workload can keep the GPU busy while using only a few of those groups. If the counter is unavailable, the box shows **SM N/A** and the usage chart gets the full height.
 
-Resizing shares space between visible devices. At 80 columns by 24 rows, four expanded GPUs fit with two rows per history. Additional devices move to the next page. Very short terminals can show one history at a time. On wider terminals, the charts use the extra columns.
+In the **CPU** box, **Usage** and **Hottest Core** share one timeline. The normal color shows overall usage. Red extends each bar to the busiest logical CPU's usage. At 25% overall and 80% on the busiest core, the red segment runs from 25% to 80%. The color change rounds to a terminal row. Pause and move the cursor to read both percentages at the same poll. The **RAM** row below the CPU readings shows used and total memory at the selected poll. When space allows, **Avg** and **Peak** show overall CPU usage statistics.
+
+In **Activity**, GPUs share the top half of the chart area. **CPU** and **I/O** split the lower half. At 80×24 with one GPU, that gives GPU 10 rows, CPU 5 and I/O 5. If several GPUs need more room, each keeps enough space for its plots. Four expanded GPUs fill the first page at 80×24. Press `Page Down` to reach CPU and I/O together or to see additional model servers.
+
+The **I/O** box shows **Disk Read** above **Disk Write**. Both histories use the same scale. A dot marks zero and a blank marks a missing sample. To add network histories, press `V`, enable **Net RX** and **Net TX**, then press `S`. Press `T` once from **Activity** to return to your **Saved** charts.
 
 Switch to **H. Bars** with `3` to see current readings in the same device boxes. The bars share a percentage ruler. For rates, temperatures and clocks, **Scale** gives the value at the right edge of each bar. A dotted track with no fill means zero. A missing reading shows **N/A** without a bar. H. Bars stays live while Timelines is paused.
+
+In the **Activity** preset, the GPU box adds memory controller activity (**MCtrl**), encoder (**Enc**) and decoder (**Dec**) bars when the driver reports them and space allows. A single **Video** bar appears on devices that report combined video activity.
+
+The **CPU** box groups overall usage, the hottest core, RAM and individual core meters. The RAM bar shows the percentage used. All three built-in dashboards show used and total RAM in decimal GB, based on the capacity reported by the operating system. The **I/O** box pairs disk reads with writes and network receive (**Net RX**) with transmit (**Net TX**). Each pair shares a scale based on the highest rate seen, so you can compare the two directions directly. Small rates appear in KB/s. With four GPUs at 80×24, press `Page Down` to reach CPU and I/O.
 
 In either view, use `↑` and `↓` to select a device. Press `Enter` to collapse or expand its box. In live mode, `←` collapses and `→` expands. Each device keeps its own setting for this session, including when you change presets or filter GPUs. If a device is taller than the screen, the arrows scroll its metrics before moving to the next device. Page Up and Page Down move by page.
 
@@ -38,7 +46,7 @@ Press `Space` to freeze the display. Move `←` and `→` one poll at a time to 
 
 | Preset | What to compare |
 | --- | --- |
-| Activity (default) | GPU usage and SM activity, followed by CPU usage and live generation rates when enabled. H. Bars also shows VRAM, the hottest core and RAM. |
+| Activity (default) | GPU usage and SM activity, CPU usage and the hottest core, disk reads and writes, and live generation rates when enabled. H. Bars also shows VRAM, RAM and network activity. |
 | Saved | Your configured charts, including optional clock, VRAM, power and temperature histories |
 | Inference | Generation and prompt rates, queue depth when reported, GPU load, memory controller activity and power |
 | Training | GPU load and PCIe traffic alongside CPU average, busiest core, RAM and disk reads |

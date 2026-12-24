@@ -166,6 +166,8 @@ struct CustomViewHistory {
   DashboardSeries cpu;
   DashboardSeries hottestCore;
   DashboardSeries ram;
+  DashboardSeries ramUsedGiB;
+  DashboardSeries ramTotalGiB;
   DashboardSeries diskRead;
   DashboardSeries diskWrite;
   DashboardSeries networkRx;

@@ -1235,6 +1235,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       state.latest.netTx = netTx;
       state.latest.pcieRx = pcieRx;
       state.latest.pcieTx = pcieTx;
+      state.latest.ram = ram;
       state.latest.ramPct = ramPct;
       state.latest.ramText = ncurses::formatRamText(ram);
       state.latest.cpuTempsC = debugMode ? std::vector<double>{dbgGpuTemp.next()} : ncurses::readCpuTemperatures();

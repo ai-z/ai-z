@@ -21,15 +21,15 @@ On a multi-GPU machine, press **Tab** to choose a device. Go to **2** for its hi
 
 Each device has a box of readings on the left. Follow a reading to the right to see its timeline. Use **↑** and **↓** to choose a device and **Enter** to collapse or expand it. While live, **←** collapses and **→** expands.
 
-Switch between **2** for history and **3** for live bars. Both views keep your preset, GPU selection and collapsed boxes. In H. Bars, the **Scale** column gives the full range for readings such as clocks and transfer rates.
+Switch between **2** for history and **3** for live bars. Both views keep your preset, GPU selection and collapsed boxes. In H. Bars, look under **CPU** for RAM and **I/O** for disk and network traffic. The **Scale** column shows the value that fills each bar. Disk reads and writes share one scale. Network receive and transmit rates share another.
 
 In Timelines, press **Space** to pause the display, then **←** or **→** to inspect one poll across all charts. Sampling continues. Press **Space** again to catch up. Use `[` and `]` to change the visible duration and **0** to reset.
 
-The opening **Activity** preset compares GPU usage with **SM** activity on supported NVIDIA devices. **SM N/A** means the driver has no separate reading. Four GPUs fit at 80×24. Use **Page Down** to see more devices.
+The opening **Activity** preset compares GPU usage with **SM** activity on supported NVIDIA devices. **SM N/A** means the driver has no separate reading. In Timelines, GPUs share the top half. **CPU** and **I/O** split the lower half so you can match a drop in GPU usage to a spike in disk reads or writes. To include network histories, press **V**, enable **Net RX** and **Net TX**, then press **S**. Four GPUs fill the first page at 80×24. Use **Page Down** for CPU, I/O and additional devices.
 
 Press **T** once for your saved charts. Further presses cycle through [Inference, Training and Thermal](custom-views/index.md#inspect-a-change) and back to **Activity**.
 
-Look at **Hottest Core** alongside the CPU average. One thread can be saturated on a machine that appears mostly idle. Switch to H. Bars to find the busy logical CPU.
+In Timelines, the red part of each CPU bar extends from overall usage to **Hottest Core**. A tall red segment can reveal one saturated thread on an otherwise idle machine. Switch to H. Bars to find the busy logical CPU.
 
 For GPUs, enable VRAM and memory activity in **V**. A model can keep most VRAM allocated while its memory controller sits idle. A gap means AI-Z has no sample for that interval. A zero means it measured no activity.
 

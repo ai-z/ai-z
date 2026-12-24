@@ -99,8 +99,10 @@ The selection lasts for the current session.
 .PP
 Timelines opens on Activity with GPU usage and, on supported NVIDIA
 devices, the percentage of busy streaming multiprocessors (SM).
-Readings appear to the left of their charts. The view fits four GPUs
-at 80 columns by 24 rows.
+Readings appear to the left of their charts. GPUs share the top half.
+CPU and I/O split the lower half. Disk Read appears above Disk Write.
+Enable Net RX and Net TX in Saved for network histories. At 80 columns by 24 rows,
+four GPUs fill the first page. Press Page Down for CPU and I/O.
 Use Up and Down to select a device and Enter to collapse or expand it.
 In live mode, Left collapses a device and Right expands it.
 Page Up and Page Down move by page.
@@ -116,6 +118,8 @@ H. Bars shows live readings in the same device boxes as Timelines.
 Switching between them keeps the active preset and collapsed devices.
 Each view has its own Saved metric list. The Scale column gives the
 full range for rates and clocks. H. Bars stays live when Timelines is paused.
+In Activity, the CPU box includes RAM. The I/O box shows disk reads
+and writes on one scale and network receive and transmit rates on another.
 Press M to cycle through all logical CPUs, the busiest CPUs and a compact
 summary. Page Up and Page Down move through CPU pages first when available.
 Use Up and Down to select another device.

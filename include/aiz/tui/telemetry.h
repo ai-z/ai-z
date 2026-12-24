@@ -2,6 +2,7 @@
 
 #include <aiz/metrics/cpu_usage.h>
 #include <aiz/metrics/gpu_sensors.h>
+#include <aiz/metrics/ram_usage.h>
 
 #include <optional>
 #include <string>
@@ -64,7 +65,7 @@ struct TelemetrySnapshot {
   // One representative package temperature per detected CPU device.
   std::vector<double> cpuTempsC;
 
-  // Percent (0..100).
+  std::optional<RamUsage> ram;
   std::optional<Sample> ramPct;
 
   // Pre-formatted memory strings are okay for now; we can refactor to typed later.

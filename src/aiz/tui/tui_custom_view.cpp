@@ -286,6 +286,10 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   }
 
   auto reading = readMetric(state, node.metric, binding);
+  if (canvas.overviewHistory && node.metric == ViewMetric::RamSummary && state.latest.ram) {
+    const auto& ram = *state.latest.ram;
+    reading.text = ramAmount(ram.usedGiB, ram.totalGiB, w - static_cast<int>(textWidth(label)) - 2);
+  }
   const bool convert = cfg.fahrenheit && reading.unit == "\xC2\xB0" "C";
   if (convert) {
     if (reading.number) reading.number = displayTemperature(*reading.number, cfg);

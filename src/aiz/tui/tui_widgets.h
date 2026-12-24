@@ -14,9 +14,11 @@ void updateProcesses(TuiState& state, std::vector<ProcessEntry> rows);
 void filterProcesses(ProcessView& view);
 void cycleGpu(ProcessView& view, std::size_t count);
 void drawGpuSummary(Frame& out, int y, std::size_t index, const TuiState& state, const Config& cfg);
+std::string ramAmount(double usedGiB, double totalGiB, int width, std::optional<double> pct = {});
 int drawOverviewCores(Frame& out, int bottom, int budget, const TuiState& state, const Config& cfg);
 void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::time_point now = SampleClock::now());
 double dashboardRateScale(double peak);
+std::wstring sparkline(const Timeline& history, int space, double scale);
 void drawOverviewHistory(Frame& chart, const CustomViewHistory& history, const Config& cfg,
                          const Timeline& series, double maximum, TimelineGraphStyle style, Style accent);
 void handleMonitoringCommand(TuiState& state, const Config& cfg, Command cmd, const Viewport& vp);

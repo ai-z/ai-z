@@ -56,9 +56,12 @@ TEST_CASE("CPU bars page through a narrow terminal without hiding the other metr
   aiz::renderFrame(frame, narrow, state, cfg, false);
   REQUIRE(hasText(frame, L"▾ CPU"));
   REQUIRE(hasText(frame, L"Hot"));
+  REQUIRE(hasText(frame, L"RAM"));
+  REQUIRE(!hasText(frame, L"▾ Memory"));
   aiz::applyCommand(state, cfg, aiz::Command::Down, narrow);
   aiz::renderFrame(frame, narrow, state, cfg, false);
-  REQUIRE(hasText(frame, L"RAM"));
+  REQUIRE(hasText(frame, L"▾ I/O"));
+  REQUIRE(hasText(frame, L"Net RX"));
   aiz::applyCommand(state, cfg, aiz::Command::Up, narrow);
   aiz::applyCommand(state, cfg, aiz::Command::Up, narrow);
   REQUIRE(rowText(frame, frame.height - 1).starts_with(L"ESC"));

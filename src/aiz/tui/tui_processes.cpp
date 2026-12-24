@@ -295,17 +295,6 @@ void put(Frame& out, int x, int y, int available, std::wstring_view value, Style
   drawText(out, right ? x + available - width(text) : x, y, text, style);
 }
 
-std::wstring sparkline(const Timeline& history, int space, double scale) {
-  const auto values = history.values();
-  std::wstring result;
-  for (int i = static_cast<int>(values.size()) - space; i < static_cast<int>(values.size()); ++i) {
-    if (i < 0 || !std::isfinite(values[i])) result += L' ';
-    else if (values[i] <= 0 || scale <= 0) result += L'·';
-    else result += L"▁▂▃▄▅▆▇█"[std::clamp(static_cast<int>(std::ceil(8 * values[i] / scale)), 1, 8) - 1];
-  }
-  return result;
-}
-
 Layout::Layout(const ProcessView& view, const Viewport& vp) {
   const bool details = view.details && !view.visible.empty() && vp.height >= 9;
   side = details && vp.width >= 114;
