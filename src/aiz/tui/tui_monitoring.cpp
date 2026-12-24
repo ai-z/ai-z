@@ -1,0 +1,1398 @@
+#include "tui_widgets.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <limits>
+
+namespace aiz {
+
+static void ensureTimelineCapacity(Timeline& tl, std::size_t desiredCapacity) {
+  if (tl.capacity() >= desiredCapacity) return;
+  Timeline resized(desiredCapacity);
+  for (double v : tl.values()) {
+    resized.push(v);
+  }
+  tl = std::move(resized);
+}
+
+void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::time_point now) {
+  auto& history = state.customHistory;
+  const auto& latest = state.latest;
+  // Keep enough history for every zoom level. Save the polling interval
+  // alongside each time so changing speed cannot rewrite earlier gaps.
+  const auto refresh = std::max(1u, cfg.refreshMs);
+  const auto samples = 1000ull * std::max(300u, cfg.peakWindowSec) / refresh + 2;
+  const auto requested = std::max<std::uint64_t>(cfg.timelineSamples, samples);
+  const auto capacity = std::max<std::size_t>(history.cpu.capacity(), std::min<std::uint64_t>(4096, requested));
+  history.times.push_back({now, std::chrono::milliseconds(refresh)});
+  while (history.times.size() > capacity) history.times.pop_front();
+  const auto push = [&](DashboardSeries& series, std::optional<double> value) {
+    ensureTimelineCapacity(series, capacity);
+    if (value && std::isfinite(*value)) series.maximumSeen = std::max(series.maximumSeen, *value);
+    series.push(value.value_or(std::numeric_limits<double>::quiet_NaN()));
+  };
+  const auto pushSample = [&](DashboardSeries& series, const std::optional<Sample>& value) {
+    push(series, value ? std::optional{value->value} : std::nullopt);
+  };
+  pushSample(history.pcieRx, latest.pcieRx);
+  pushSample(history.pcieTx, latest.pcieTx);
+  pushSample(history.cpu, latest.cpu);
+  pushSample(history.hottestCore, latest.cpuMax);
+  pushSample(history.ram, latest.ramPct);
+  pushSample(history.diskRead, latest.diskRead);
+  pushSample(history.diskWrite, latest.diskWrite);
+  pushSample(history.networkRx, latest.netRx);
+  pushSample(history.networkTx, latest.netTx);
+  std::erase_if(history.inference, [&](const auto& entry) {
+    return std::none_of(latest.inference.begin(), latest.inference.end(),
+                        [&](const auto& server) { return server.id == entry.first; });
+  });
+  for (const auto& server : latest.inference) {
+    auto& series = history.inference[server.id];
+    push(series.generation, server.generation);
+    push(series.prompt, server.prompt);
+    push(series.queued, server.queued);
+  }
+  const auto gpuCount = latest.gpus.size();
+  history.gpus.resize(gpuCount);
+  for (std::size_t i = 0; i < gpuCount; ++i) {
+    auto& series = history.gpus[i];
+    const auto& gpu = latest.gpus[i];
+    push(series.usage, gpu.utilPct);
+    push(series.smActivity, gpu.smActivePct);
+    push(series.power, gpu.watts);
+    push(series.temperature, gpu.tempC);
+    push(series.clock, gpu.gpuClockMHz);
+    push(series.vram, gpu.vramPercent());
+    push(series.memoryActivity, gpu.memActivityPct);
+    push(series.encoderUsage, gpu.encoderUtilPct);
+    push(series.decoderUsage, gpu.decoderUtilPct);
+    push(series.memoryClock, gpu.memClockMHz);
+    push(series.throttled, gpu.throttled);
+    push(series.hotspotC, gpu.hotspotC);
+    push(series.memoryTempC, gpu.memoryTempC);
+    push(series.voltageMv, gpu.voltageMv);
+    push(series.fanRpm, gpu.fanRpm);
+    push(series.fanPct, gpu.fanPct);
+    push(series.gttUsedGiB, gpu.gttUsedGiB);
+    push(series.videoActivityPct, gpu.videoActivityPct);
+    push(series.pcieRx, gpu.pcieRxMBps);
+    push(series.pcieTx, gpu.pcieTxMBps);
+    push(series.pcieTotal, gpu.pcieTotalGBps());
+    push(series.pcieGen, gpu.pcieLinkGen);
+    push(series.pcieWidth, gpu.pcieLinkWidth);
+    push(series.pcieEstimated, gpu.pcieEstimated);
+  }
+}
+
+namespace {
+
+static constexpr int kTimelineHeaderRows = 1;
+static constexpr int kTimelineFooterRows = 1;
+static constexpr int kCpuMeterGap = 2;
+
+struct CpuBarsLayout {
+  int columns = 0;
+  int labelWidth = 0;
+  bool showGroup = false;
+  bool busiest = false;
+  std::size_t perPage = 0;
+  std::size_t pageCount = 0;
+  std::size_t page = 0;
+  int rows = 0;
+};
+
+static std::string cpuMeterLabel(const CpuCoreUsage& cpu, bool showGroup) {
+  return (showGroup ? std::to_string(cpu.group) + "," : "") + std::to_string(cpu.index);
+}
+
+static CpuBarsLayout cpuBarsLayout(const TuiState& state, const Viewport& vp, CpuMeters mode) {
+  const auto& cores = state.latest.cpuCores;
+  if (cores.empty() || mode == CpuMeters::Compact) return {};
+
+  const int bodyRows = vp.height - kTimelineHeaderRows - kTimelineFooterRows;
+  const int budget = std::min(bodyRows - 3, std::max(2, bodyRows / 3));
+  if (budget <= 0) return {};
+
+  CpuBarsLayout layout;
+  layout.showGroup = std::any_of(cores.begin(), cores.end(), [](const auto& cpu) { return cpu.group != 0; });
+  for (const auto& cpu : cores) {
+    layout.labelWidth = std::max(layout.labelWidth, static_cast<int>(cpuMeterLabel(cpu, layout.showGroup).size()));
+  }
+  if (vp.width < layout.labelWidth + 8) return {};
+
+  const int minColumnWidth = std::max(18, layout.labelWidth + 13);
+  const int maxColumns = std::max(1, (vp.width + kCpuMeterGap) / (minColumnWidth + kCpuMeterGap));
+  layout.columns = static_cast<int>(std::min(cores.size(), static_cast<std::size_t>(maxColumns)));
+  const auto fullCapacity = static_cast<std::size_t>(layout.columns) * budget;
+  if (mode == CpuMeters::Busiest) {
+    layout.busiest = true;
+    layout.perPage = std::min({fullCapacity, cores.size(), std::size_t{4}});
+    layout.columns = std::min(layout.columns, static_cast<int>(layout.perPage));
+    layout.pageCount = 1;
+  } else if (cores.size() <= fullCapacity) {
+    layout.perPage = cores.size();
+    layout.pageCount = 1;
+  } else if (budget > 1) {
+    layout.perPage = static_cast<std::size_t>(layout.columns) * (budget - 1);  // Leave one row for paging.
+    layout.pageCount = (cores.size() - 1) / layout.perPage + 1;
+    layout.page = std::min(state.cpuBarsPage, layout.pageCount - 1);
+  } else {
+    return {};
+  }
+  layout.rows = static_cast<int>((layout.perPage + layout.columns - 1) / layout.columns)
+                + (layout.pageCount > 1 ? 1 : 0);
+  return layout;
+}
+
+static std::string rightAlign(std::string s, std::size_t w) {
+  if (s.size() > w) s.resize(w);
+  if (s.size() < w) s.insert(0, w - s.size(), ' ');
+  return s;
+}
+
+static std::string fmt1(double v);
+
+static std::string pcieLinkSummary(const GpuTelemetrySnapshot& gpu) {
+  auto text = pcieLinkText(gpu);
+  if (const auto cap = gpu.pcieCapacityGBps()) text += " " + fmt1(*cap) + " GB/s each way";
+  return text;
+}
+
+static std::string fmt0(double v) {
+  char buf[64]{};
+  std::snprintf(buf, sizeof(buf), "%.0f", v);
+  return std::string(buf);
+}
+
+static std::string fmt1(double v) {
+  char buf[64]{};
+  std::snprintf(buf, sizeof(buf), "%.1f", v);
+  return std::string(buf);
+}
+
+static void drawCpuMeters(Frame& out, int top, const TuiState& state, const Config& cfg,
+                          const CpuBarsLayout& layout) {
+  const auto& cores = state.latest.cpuCores;
+  if (!layout.pageCount) return;
+  std::vector<std::size_t> busiest;
+  if (layout.busiest) {
+    for (std::size_t i = 0; i < cores.size(); ++i) busiest.push_back(i);
+    std::partial_sort(busiest.begin(), busiest.begin() + layout.perPage, busiest.end(), [&](auto a, auto b) {
+      if (cores[a].busyPct == cores[b].busyPct) return a < b;
+      return cores[a].busyPct > cores[b].busyPct;
+    });
+    // Keep the chosen cores in hardware order so their IDs do not jump on every poll.
+    std::sort(busiest.begin(), busiest.begin() + layout.perPage);
+  }
+  const auto start = layout.page * layout.perPage;
+  const auto end = std::min(start + layout.perPage, cores.size());
+  const auto columns = static_cast<std::size_t>(layout.columns);
+  const int columnWidth = (out.width - (layout.columns - 1) * kCpuMeterGap) / layout.columns;
+  const int barWidth = columnWidth - layout.labelWidth - 7;
+
+  for (std::size_t i = start; i < end; ++i) {
+    const auto& cpu = cores[busiest.empty() ? i : busiest[i]];
+    const int x = static_cast<int>((i - start) % columns) * (columnWidth + kCpuMeterGap);
+    const int y = top + static_cast<int>((i - start) / columns);
+    const auto label = rightAlign(cpuMeterLabel(cpu, layout.showGroup), layout.labelWidth);
+    drawText(out, x, y, wideText(label + " ["), metricNameStyle(cfg));
+
+    int filled = 0;
+    std::string value = "--";
+    if (cpu.busyPct) {
+      filled = static_cast<int>(std::round(*cpu.busyPct * barWidth / 100.0));
+      filled = std::clamp(filled, 0, barWidth);
+      value = fmt0(*cpu.busyPct) + "%";
+    }
+    const int barX = x + layout.labelWidth + 2;
+    drawText(out, barX, y, std::wstring(filled, L'|'), cfg.colorTheme == ColorTheme::Colorful ? Style::Cpu : Style::Hot);
+    drawText(out, barX + barWidth, y, wideText(rightAlign(value, 4) + "]"), Style::Default);
+  }
+
+  if (layout.pageCount == 1) return;
+  const int pageRows = static_cast<int>(layout.perPage / columns);
+  const std::string range = "CPU " + std::to_string(start + 1) + "-" + std::to_string(end) +
+      "/" + std::to_string(cores.size());
+  const std::string hint = range + "  PgUp/PgDn";
+  drawText(out, 0, top + pageRows,
+           wideText(hint.size() <= static_cast<std::size_t>(out.width) ? hint : range), Style::Value);
+}
+
+static std::string temperatureText(double c, const Config& cfg) {
+  return fmt0(displayTemperature(c, cfg)) + (cfg.fahrenheit ? "F" : "C");
+}
+
+using i18n::MsgId;
+using i18n::tr;
+
+std::wstring label(MsgId id) { return std::wstring(tr(id)); }
+
+std::string reading(std::optional<double> value, const std::string& suffix) {
+  return value ? fmt0(*value) + suffix : "N/A";
+}
+
+Style accent(const Config& cfg, ViewMetric metric) {
+  const auto style = metricAccent(cfg, metric);
+  return style == Style::Default ? Style::Value : style;
+}
+
+void meter(Frame& out, int x, int y, int width, std::optional<double> value, Style style) {
+  if (width <= 0 || !value) return;
+  drawText(out, x, y, std::wstring(width, L'·'), Style::Muted);
+  drawHorizontalBarNoClear(out, y, x, width, *value, 100, style);
+}
+
+}  // namespace
+
+int drawOverviewCores(Frame& out, int bottom, int budget, const TuiState& state, const Config& cfg) {
+  // Only H. Bars has paging controls. Overview shows the complete grid or none.
+  if (budget <= 0) return 0;
+  const auto grid = cpuBarsLayout(state, {out.width, out.height}, CpuMeters::All);
+  if (grid.pageCount != 1 || grid.rows > budget) return 0;
+  drawCpuMeters(out, bottom + 1 - grid.rows, state, cfg, grid);
+  return grid.rows;
+}
+
+std::wstring busiestCpu(const TelemetrySnapshot& latest) {
+  const auto& cores = latest.cpuCores;
+  const auto it = std::max_element(cores.begin(), cores.end(),
+      [](const auto& a, const auto& b) { return a.busyPct < b.busyPct; });
+  if (it == cores.end() || !it->busyPct) return {};
+  const bool groups = std::any_of(cores.begin(), cores.end(), [](const auto& c) { return c.group != 0; });
+  return L"#" + wideText(cpuMeterLabel(*it, groups)) + L" " + wideText(reading(it->busyPct, "%"));
+}
+
+void drawGpuSummary(Frame& out, int y, std::size_t index, const TuiState& state, const Config& cfg, bool bars) {
+  const auto& gpu = state.latest.gpus[index];
+  const bool selected = state.selectedGpu() == index;
+  const auto name = std::string(selected ? "> " : "  ") + "GPU " + std::to_string(index);
+  const int width = out.width;
+  int x = 0;
+  auto field = [&](const std::string& text, Style style, int span = 0) {
+    const int len = static_cast<int>(text.size());
+    if (x + len <= width || !x) drawText(out, x, y, wideText(text), style);
+    x += std::max(span, len) + 1;
+  };
+  field(name, selected ? Style::FooterActive : metricNameStyle(cfg), 7);
+  const bool usage = !bars || cfg.showGpuBars;
+  const bool memory = !bars || cfg.showVramBars;
+  const int barWidth = bars ? std::clamp((width - 46) / (usage && memory ? 2 : 1), 0, 32) :
+                             std::clamp(width - 66, 0, 18);
+  const auto percent = [&](std::optional<double> value, ViewMetric metric) {
+    const auto style = accent(cfg, metric);
+    if (barWidth >= 3) {
+      meter(out, x, y, barWidth, value, style);
+      x += barWidth + 1;
+    }
+    field(rightAlign(reading(value, "%"), 4), style);
+  };
+  if (usage) percent(gpu.utilPct, ViewMetric::GpuUsage);
+  if (memory) {
+    const bool compact = !bars && width >= 42 && width < 66;
+    if (!compact && width >= 23) field("VRAM", metricNameStyle(cfg));
+    if (bars || width < 42) percent(gpu.vramPercent(), ViewMetric::GpuVramUsage);
+    else {
+      const bool have = gpu.vramUsedGiB && gpu.vramTotalGiB && *gpu.vramTotalGiB > 0;
+      const auto used = have ? fmt1(*gpu.vramUsedGiB) + "/" + fmt1(*gpu.vramTotalGiB) : "N/A";
+      field(used + (have ? (compact ? "G" : " GiB") : ""), accent(cfg, ViewMetric::GpuVramUsage), compact ? 10 : 16);
+      field(have ? fmt1(std::max(0.0, *gpu.vramTotalGiB - *gpu.vramUsedGiB)) + " free" : "N/A",
+            Style::Default, compact ? 9 : 10);
+    }
+  }
+  field(reading(gpu.watts, "W"), accent(cfg, ViewMetric::GpuPower), width < 50 ? 4 : 5);
+  field(gpu.tempC ? temperatureText(*gpu.tempC, cfg) : "N/A", accent(cfg, ViewMetric::GpuTemperature), 4);
+  if (index < state.gpuDeviceNames.size() && x + 8 < width) {
+    const auto device = wideText(state.gpuDeviceNames[index]);
+    const auto room = static_cast<std::size_t>(width - x);
+    const auto text = textWidth(device) <= room ? device : clipToWidth(device, room - 1) + L"…";
+    drawText(out, x, y, text, Style::Muted);
+  }
+}
+
+namespace {
+
+// A panel references a single device or server for both its live reading and
+// history. Only the explicitly named PCIe total spans multiple devices.
+struct DeviceLabel {
+  std::string id;
+  std::string title;
+  std::optional<std::size_t> gpu = std::nullopt;
+};
+
+struct Panel {
+  ViewMetric metric;
+  std::string title;
+  std::optional<double> value;
+  std::string unit;
+  const DashboardSeries* series = nullptr;
+  std::string context;
+  std::string missing = "N/A";
+  std::optional<std::size_t> gpuRow = std::nullopt;
+  double powerLimitWatts = 0;
+  DeviceLabel device{};
+  std::string note{};
+};
+
+const DashboardSample& sampleFor(const TuiState& state) {
+  if (state.timelineView == TimelineView::Timelines && state.frozen) return *state.frozen;
+  return state;
+}
+
+std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg, int width) {
+  const bool bars = state.timelineView == TimelineView::Bars;
+  const auto& sample = sampleFor(state);
+  const auto& live = sample.latest;
+  const auto& history = sample.customHistory;
+  const auto focus = state.selectedGpu();
+  const auto& gpus = live.gpus;
+  const bool fleet = !focus && gpus.size() > 1;
+  const auto preset = state.editingSettings() ? TimelinePreset::Saved : state.preset;
+  const bool activity = !bars && preset == TimelinePreset::Activity;
+  const bool inference = !bars && preset == TimelinePreset::Inference;
+  const bool training = !bars && preset == TimelinePreset::Training;
+  const bool thermal = !bars && preset == TimelinePreset::Thermal;
+  const bool saved = !bars && preset == TimelinePreset::Saved;
+  std::vector<Panel> panels;
+  DeviceLabel device;
+  auto add = [&](ViewMetric metric, std::string title, std::optional<double> value,
+                 std::string unit, const DashboardSeries* series, std::string context = {}) {
+    panels.push_back({metric, std::move(title), value, std::move(unit), series, std::move(context)});
+    if (!bars) panels.back().device = device;
+  };
+  auto host = [&](ViewMetric metric, const std::string& title, const std::optional<Sample>& value,
+                  const char* unit, const DashboardSeries& series, const std::string& context) {
+    if (!bars) {
+      switch (metric) {
+        case ViewMetric::CpuUsage:
+        case ViewMetric::CpuHottestCore: device = {"CPU", state.cpuDevice}; break;
+        case ViewMetric::RamUsage: device = {"Memory", state.ramDevice}; break;
+        case ViewMetric::DiskRead:
+        case ViewMetric::DiskWrite: device = {"Disk", state.diskDevice}; break;
+        case ViewMetric::NetworkRx:
+        case ViewMetric::NetworkTx: device = {"Network", state.netDevice}; break;
+        default: device = {"PCIe", context}; break;
+      }
+    }
+    add(metric, title, value ? std::optional{value->value} : std::nullopt, unit, &series, bars ? context : "");
+  };
+
+  auto adapters = [&](auto fn) {
+    for (std::size_t i = 0; i < gpus.size(); ++i) {
+      if (focus && i != *focus) continue;
+      const auto* series = i < history.gpus.size() ? &history.gpus[i] : nullptr;
+      const auto name = i < state.gpuDeviceNames.size() ? state.gpuDeviceNames[i] : "";
+      device = {"GPU " + std::to_string(i), name, i};
+      fn(i, gpus[i], series, bars ? "GPU" + std::to_string(i) + " " : std::string{});
+    }
+  };
+
+  // The opening view compares GPUs before showing host or server activity.
+  // An absent reading after a valid one is a gap, not a layout change.
+  if (activity) {
+    adapters([&](std::size_t, const auto& gpu, const CustomGpuHistory* h, const auto&) {
+      add(ViewMetric::GpuUsage, "Usage", gpu.utilPct, "%", h ? &h->usage : nullptr);
+      if (gpu.smActivePct || (h && h->smActivity.size() && std::isfinite(h->smActivity.max())))
+        add(ViewMetric::GpuUsage, "SM active", gpu.smActivePct, "%", h ? &h->smActivity : nullptr);
+    });
+    if (cfg.showCpu)
+      host(ViewMetric::CpuUsage, "Usage", live.cpu, "%", history.cpu, state.cpuDevice);
+  }
+
+  if (((activity || saved) && cfg.showInference) || inference) {
+    int serverIndex = 0;
+    for (const auto& server : live.inference) {
+      ++serverIndex;
+      if (activity && (server.engine == "Ollama" || server.source == "unavailable" ||
+                       server.source == "file" || server.source == "journal")) continue;
+      const auto it = history.inference.find(server.id);
+      const auto* rates = it == history.inference.end() ? nullptr : &it->second;
+      std::string name = server.engine;
+      if (server.pid) name += " #" + std::to_string(server.pid);
+      else if (!server.address.empty()) name += " " + server.address;
+      else name += " #" + std::to_string(serverIndex);
+      device = {"llm:" + server.id, name};
+      if (server.engine == "Ollama" || server.source == "unavailable") {
+        add(ViewMetric::LlmModel, "Model", {}, "", nullptr);
+        panels.back().missing = server.model.empty() ? "N/A" : server.model;
+        continue;
+      }
+      const bool log = server.source == "file" || server.source == "journal";
+      std::string context;
+      if (server.active) context += "Active " + fmt0(*server.active) + "  ";
+      if (server.queued && !inference) context += "Queued " + fmt0(*server.queued) + "  ";
+      if (server.kvPct) context += "KV " + fmt0(*server.kvPct) + "%  ";
+      if (!log && server.lastGeneration) context += "Last " + fmt1(*server.lastGeneration) + " tok/s";
+      const auto timing = server.engine == "vLLM" ? "Log avg" : "Last";
+      add(ViewMetric::LlmGeneration, log ? timing : "Generation",
+          log ? server.lastGeneration : server.generation, "tok/s",
+          !log && rates ? &rates->generation : nullptr, context);
+      if (inference && !log) {
+        add(ViewMetric::LlmPrompt, "Prompt", server.prompt, "tok/s", rates ? &rates->prompt : nullptr);
+        if (server.queued || (rates && rates->queued.size() && std::isfinite(rates->queued.max())))
+          add(ViewMetric::LlmQueued, "Queued", server.queued, "", rates ? &rates->queued : nullptr);
+      }
+    }
+  }
+
+  if (activity) return panels;
+  if (bars ? cfg.showCpuBars : training || (saved && cfg.showCpu))
+    host(ViewMetric::CpuUsage, bars ? "CPU" : "Usage", live.cpu, "%", history.cpu, state.cpuDevice);
+  if (bars ? cfg.showCpuHotBars : training || (saved && cfg.showCpuHot))
+    host(ViewMetric::CpuHottestCore, "Hottest Core", live.cpuMax, "%", history.hottestCore, {});
+  if (bars ? cfg.showRamBars : training || (saved && cfg.showRam))
+    host(ViewMetric::RamUsage, "RAM", live.ramPct, "%", history.ram, state.ramDevice);
+
+  // Compare all adapters even when H. Bars expands details for just one.
+  const bool gpuRows = bars && (gpus.size() > 1 || width >= 52) && (cfg.showGpuBars || cfg.showVramBars);
+  if (gpuRows) {
+    for (std::size_t i = 0; i < gpus.size(); ++i) {
+      add(ViewMetric::GpuUsage, {}, {}, {}, nullptr);
+      panels.back().gpuRow = i;
+    }
+  }
+
+  if (bars ? cfg.showGpuBars && !gpuRows : training || inference || (saved && cfg.showGpu)) {
+    adapters([&](std::size_t i, const auto& gpu, const CustomGpuHistory* h, const auto& prefix) {
+      const auto name = i < state.gpuDeviceNames.size() ? state.gpuDeviceNames[i] : "";
+      add(ViewMetric::GpuUsage, bars ? prefix + "USAGE" : "Usage", gpu.utilPct, "%", h ? &h->usage : nullptr, bars ? name : "");
+    });
+  }
+
+  const bool rx = bars ? cfg.showPcieRxBars : training || (saved && cfg.showPcieRx);
+  const bool tx = bars ? cfg.showPcieTxBars : training || (saved && cfg.showPcieTx);
+  // Windows can supply a system counter without per-adapter attribution.
+  const bool systemPcie = !focus && live.pcieRx && live.pcieRx->label == "pdh";
+  if (systemPcie) {
+    if (rx) host(ViewMetric::GpuPcieRx, "System PCIe RX", live.pcieRx, "MB/s", history.pcieRx, {});
+    if (tx) host(ViewMetric::GpuPcieTx, "System PCIe TX", live.pcieTx, "MB/s", history.pcieTx, {});
+  } else if (rx || tx) {
+    bool directional = false;
+    std::size_t reporting = 0;
+    bool estimated = false;
+    adapters([&](std::size_t, const auto& gpu, const CustomGpuHistory* h, const auto& prefix) {
+      const auto link = bars ? pcieLinkSummary(gpu) : std::string{};
+      if (gpu.pcieCombinedGBps || !gpu.pcieTrafficNote.empty()) {
+        add(ViewMetric::GpuPcieTotal, prefix + (gpu.pcieCombinedGBps ? "PCIe RX+TX" : "PCIe RX/TX"),
+            gpu.pcieCombinedGBps, "GB/s", h && gpu.pcieCombinedGBps ? &h->pcieTotal : nullptr, link);
+        if (!gpu.pcieTrafficNote.empty()) {
+          if (bars) panels.back().missing = "N/A (" + gpu.pcieTrafficNote + ")";
+          else panels.back().note = gpu.pcieTrafficNote;
+        }
+      } else if (fleet) {
+        directional = true;
+        if (gpu.pcieRxMBps || gpu.pcieTxMBps) ++reporting;
+        estimated |= gpu.pcieEstimated;
+      } else {
+        const auto title = prefix + (gpu.pcieEstimated ? "PCIe est. " : "PCIe ");
+        if (rx) add(ViewMetric::GpuPcieRx, title + "RX", gpu.pcieRxMBps, "MB/s", h ? &h->pcieRx : nullptr, link);
+        if (tx) add(ViewMetric::GpuPcieTx, title + "TX", gpu.pcieTxMBps, "MB/s", h ? &h->pcieTx : nullptr, link);
+      }
+    });
+    if (directional) {
+      const std::string title = estimated ? "Total PCIe est. " : "Total PCIe ";
+      const auto scope = std::to_string(reporting) + "/" + std::to_string(gpus.size()) + " GPUs";
+      if (rx) host(ViewMetric::GpuPcieRx, title + "RX", live.pcieRx, "MB/s", history.pcieRx, scope);
+      if (tx) host(ViewMetric::GpuPcieTx, title + "TX", live.pcieTx, "MB/s", history.pcieTx, scope);
+    }
+  }
+
+  adapters([&](std::size_t, const auto& gpu, const CustomGpuHistory* h, const auto& prefix) {
+    if (fleet && gpuRows) return;
+    if (bars ? cfg.showVramBars : saved && cfg.showVram) {
+      const auto capacity = gpu.vramPercent() ? fmt1(*gpu.vramUsedGiB) + "/" + fmt1(*gpu.vramTotalGiB) + " GiB" : "";
+      if (gpuRows) {
+        add(ViewMetric::GpuVramUsage, prefix + "VRAM", gpu.vramUsedGiB, "GiB", nullptr);
+        if (!capacity.empty()) {
+          panels.back().context = fmt1(std::max(0.0, *gpu.vramTotalGiB - *gpu.vramUsedGiB)) +
+                                 " GiB free / " + fmt1(*gpu.vramTotalGiB) + " GiB total";
+        }
+      } else {
+        add(ViewMetric::GpuVramUsage, prefix + "VRAM", gpu.vramPercent(), "%", h ? &h->vram : nullptr, capacity);
+      }
+    }
+    if (bars ? cfg.showGpuMemBars : inference || (saved && cfg.showGpuMem))
+      add(ViewMetric::GpuMemoryActivity, prefix + "MemCtrl", gpu.memActivityPct, "%", h ? &h->memoryActivity : nullptr);
+    if (thermal || inference || (saved && cfg.showGpuPower)) {
+      add(ViewMetric::GpuPower, prefix + "Power", gpu.watts, "W", h ? &h->power : nullptr);
+      panels.back().powerLimitWatts = gpu.powerLimitWatts.value_or(0);
+    }
+    if (thermal || (saved && cfg.showGpuTemp))
+      add(ViewMetric::GpuTemperature, prefix + "Temp", gpu.tempC, cfg.fahrenheit ? "F" : "C", h ? &h->temperature : nullptr);
+    if (thermal)
+      add(ViewMetric::GpuHotspot, prefix + "Hotspot", gpu.hotspotC, cfg.fahrenheit ? "F" : "C", h ? &h->hotspotC : nullptr);
+    if (bars ? cfg.showGpuClockBars : thermal || (saved && cfg.showGpuClock))
+      add(ViewMetric::GpuClock, prefix + "Clock", gpu.gpuClockMHz, "MHz", h ? &h->clock : nullptr);
+    if (thermal)
+      add(ViewMetric::GpuThrottled, prefix + "Throttled", gpu.throttled, "", h ? &h->throttled : nullptr);
+    if (bars ? cfg.showGpuMemClockBars : saved && cfg.showGpuMemClock)
+      add(ViewMetric::GpuMemoryClock, prefix + "Mem clock", gpu.memClockMHz, "MHz", h ? &h->memoryClock : nullptr);
+    const bool enc = bars ? cfg.showGpuEncBars : saved && cfg.showGpuEnc;
+    const bool dec = bars ? cfg.showGpuDecBars : saved && cfg.showGpuDec;
+    if ((enc || dec) && gpu.hasCombinedVideoOnly()) {
+      add(ViewMetric::GpuVideo, prefix + "Video (VCN)", gpu.videoActivityPct, "%", h ? &h->videoActivityPct : nullptr);
+    } else {
+      if (enc) add(ViewMetric::GpuEncoderUsage, prefix + "Enc", gpu.encoderUtilPct, "%", h ? &h->encoderUsage : nullptr);
+      if (dec) add(ViewMetric::GpuDecoderUsage, prefix + "Dec", gpu.decoderUtilPct, "%", h ? &h->decoderUsage : nullptr);
+    }
+  });
+
+  if (bars ? cfg.showDiskReadBars : training || (saved && cfg.showDiskRead))
+    host(ViewMetric::DiskRead, "Disk Read", live.diskRead, "MB/s", history.diskRead, state.diskDevice);
+  if (bars ? cfg.showDiskWriteBars : saved && cfg.showDiskWrite)
+    host(ViewMetric::DiskWrite, "Disk Write", live.diskWrite, "MB/s", history.diskWrite, state.diskDevice);
+  if (bars ? cfg.showNetRxBars : saved && cfg.showNetRx)
+    host(ViewMetric::NetworkRx, "Net RX", live.netRx, "MB/s", history.networkRx, state.netDevice);
+  if (bars ? cfg.showNetTxBars : saved && cfg.showNetTx)
+    host(ViewMetric::NetworkTx, "Net TX", live.netTx, "MB/s", history.networkTx, state.netDevice);
+  return panels;
+}
+
+double windowSeconds(const Config& cfg, unsigned zoomSeconds = 0) {
+  if (zoomSeconds) return zoomSeconds;
+  return std::clamp(cfg.timelineSamples, 1u, 4096u) * static_cast<double>(std::max(1u, cfg.refreshMs)) / 1000;
+}
+
+std::string secondsText(double seconds) {
+  return (seconds == std::floor(seconds) ? fmt0(seconds) : fmt1(seconds)) + "s";
+}
+
+struct Window {
+  struct Poll {
+    double age;
+    int first, last;  // Inclusive columns covered by the interval ending at this poll.
+  };
+  double seconds;
+  std::vector<Poll> polls;  // Newest first, shared by all charts.
+  std::size_t cursor = 0;
+
+  Window(const TuiState& state, const Config& cfg, int width)
+      : seconds(windowSeconds(cfg, state.zoomSeconds)) {
+    if (state.timelineView != TimelineView::Bars)
+      layout(sampleFor(state).customHistory, cfg, width, state.cursorAgo);
+  }
+
+  // System Overview always shows live history at the configured duration,
+  // even if the user paused or zoomed Timelines before switching views.
+  Window(const CustomViewHistory& history, const Config& cfg, int width)
+      : seconds(windowSeconds(cfg)) {
+    layout(history, cfg, width, 0);
+  }
+
+  void layout(const CustomViewHistory& history, const Config& cfg, int width, std::size_t cursorAgo) {
+    const auto& times = history.times;
+    if (times.empty()) return;
+
+    // Anchor column boundaries to the clock. Scrolling translates completed
+    // columns by whole cells, keeping the same samples together at any zoom.
+    const int right = std::max(0, width - 1);
+    const auto windowMs = std::llround(seconds * 1000);
+    const auto tick = [&](SampleClock::time_point time) {
+      const auto ms = std::chrono::duration<long double, std::milli>(time.time_since_epoch()).count();
+      return static_cast<std::int64_t>(std::floor(ms * right / windowMs));
+    };
+    const auto edge = tick(times.back().time);
+    const auto column = [&](SampleClock::time_point time) {
+      return static_cast<int>(std::clamp<std::int64_t>(right - (edge - tick(time)), -1, right));
+    };
+
+    polls.reserve(times.size());
+    for (std::size_t n = times.size(); n > 0; --n) {
+      const auto& poll = times[n - 1];
+      const auto age = std::chrono::duration<double>(times.back().time - poll.time).count();
+      // Clip whole columns. The oldest column can straddle the exact time
+      // cutoff and must retain its polls until it moves off the left edge.
+      const int last = right == 0 && age > seconds ? -1 : column(poll.time);
+      if (last < 0 && age > cfg.peakWindowSec) break;
+      int first = last;
+      if (last >= 0 && n > 1) {
+        // Share boundaries between consecutive polls. Allow scheduling jitter,
+        // but cover only one interval after a missed poll or a longer stall.
+        const auto previous = times[n - 2].time;
+        const auto start = poll.time - previous > poll.interval + poll.interval / 2
+                               ? poll.time - poll.interval : previous;
+        first = std::min(last, column(start) + 1);
+      }
+      if (last >= 0 && age <= seconds && polls.size() <= cursorAgo) cursor = polls.size();
+      polls.push_back({age, first, last});
+    }
+  }
+};
+
+struct Page {
+  CpuBarsLayout cpu;
+  int top, room, perPage, first, end, last;
+  bool hints, ruler;
+  Page(const TuiState& state, const Config& cfg, Viewport vp, int count) {
+    const bool bars = state.timelineView == TimelineView::Bars;
+    if (bars && cfg.showCpuBars) cpu = cpuBarsLayout(state, vp, state.cpuMeters);
+    hints = vp.height >= 7;
+    ruler = !bars && vp.height >= 6;
+    top = 1 + cpu.rows + ruler;
+    room = std::max(0, vp.height - top - 1 - hints);
+    perPage = std::max(1, room / (bars ? 1 : 2));
+    last = std::max(0, count - perPage);
+    first = std::clamp(state.metricOffset, 0, last);
+    end = std::min(first + perPage, count);
+  }
+};
+
+struct TimelineDevice {
+  DeviceLabel label;
+  std::vector<const Panel*> metrics;
+  bool folded;
+  int rows = 1;
+  int count() const { return static_cast<int>(metrics.size()); }
+};
+
+// Use the same grouping, visible range and focus for painting and key handling.
+// A device normally stays together. Only scroll inside it if it cannot fit
+// at the minimum chart height.
+struct DevicePage {
+  std::vector<TimelineDevice> devices;
+  int selected = 0, first = 0, end = 0;
+  int offset = 0, limit = 0, capacity;
+  bool activity;
+  int chartX;
+  int count() const { return static_cast<int>(devices.size()); }
+
+  DevicePage(const std::vector<Panel>& panels, const TuiState& state, const Config& cfg,
+             int width, int room) {
+    activity = !state.editingSettings() && state.preset == TimelinePreset::Activity;
+    const int perMetric = cfg.compactGraphs && !activity ? 1 : 2;
+    capacity = std::max(1, (room - (activity ? 1 : 2)) / perMetric);
+    chartX = width >= 88 ? 36 : width >= 70 ? 30 : width >= 52 ? 24 : std::min(20, width / 2);
+    if (activity && width >= 42)
+      chartX = width >= 88 ? 32 : width >= 70 ? 30 : width >= 52 ? 26 : 25;
+    for (const auto& panel : panels) {
+      const auto& id = panel.device.id;
+      auto it = std::find_if(devices.begin(), devices.end(), [&](const auto& d) { return d.label.id == id; });
+      if (it == devices.end()) {
+        devices.push_back({panel.device, {}, !state.editingSettings() && state.foldedTimelines.contains(id)});
+        it = std::prev(devices.end());
+      }
+      it->metrics.push_back(&panel);
+    }
+    if (devices.empty()) return;
+    const auto gpu = state.selectedGpu();
+    const auto focusId = gpu && (state.timelineDevice.empty() || state.timelineDevice.starts_with("GPU "))
+                             ? "GPU " + std::to_string(*gpu) : state.timelineDevice;
+    for (int i = 0; i < count(); ++i) {
+      auto& d = devices[i];
+      if (!state.editingSettings() && d.label.id == focusId) selected = i;
+      if (d.folded) continue;
+      // Activity plots use the space alongside the box's bottom border.
+      // Leave one blank row between devices and give each signal two rows.
+      const int base = activity ? std::max(4, 1 + d.count() * perMetric) : 2 + d.count() * perMetric;
+      d.rows = std::min(room, base);
+    }
+    const auto& focus = devices[selected];
+    if (!focus.folded) limit = std::max(0, focus.count() - capacity);
+    offset = std::clamp(state.metricOffset, 0, limit);
+    // Pack complete pages from the top so Page Down always brings up
+    // the next group, even when the last page has room to spare.
+    int extra = room;
+    for (; end < count(); ++end) {
+      if (devices[end].rows > extra) {
+        if (end > selected) break;
+        first = end;
+        extra = room;
+      }
+      extra -= devices[end].rows;
+    }
+
+    // Share spare rows across metrics, keeping every chart on the same time axis.
+    int metrics = 0;
+    for (int i = first; i < end; ++i)
+      if (!devices[i].folded) metrics += devices[i].count();
+    for (int i = first; i < end; ++i) {
+      auto& d = devices[i];
+      if (d.folded) continue;
+      const int more = extra * d.count() / metrics;
+      d.rows += cfg.compactGraphs && !activity ? std::min(d.count(), more) : more;
+      extra -= more;
+      metrics -= d.count();
+    }
+  }
+
+  void navigate(TuiState& state, Command cmd) const {
+    if (devices.empty()) return;
+    const auto& id = devices[selected].label.id;
+    if (cmd == Command::Activate || cmd == Command::Left || cmd == Command::Right) {
+      const bool fold = cmd == Command::Activate ? !devices[selected].folded : cmd == Command::Left;
+      if (fold) state.foldedTimelines.insert(id);
+      else state.foldedTimelines.erase(id);
+      state.timelineDevice = id;
+      state.metricOffset = 0;
+      return;
+    }
+    const bool up = cmd == Command::Up || cmd == Command::CpuBarsPageUp;
+    const bool page = cmd == Command::CpuBarsPageUp || cmd == Command::CpuBarsPageDown;
+    const int step = up ? -1 : 1;
+    const int next = std::clamp(offset + step * (page ? capacity : 1), 0, limit);
+    if (next != offset) {
+      state.metricOffset = next;
+      return;
+    }
+    const int target = page ? (up ? first - 1 : end) : selected + step;
+    const auto& device = devices[std::clamp(target, 0, count() - 1)];
+    if (device.label.id == id) return;
+    state.timelineDevice = device.label.id;
+    state.metricOffset = up && !device.folded ? std::max(0, device.count() - capacity) : 0;
+  }
+};
+
+std::wstring presetName(TimelinePreset preset) {
+  switch (preset) {
+    case TimelinePreset::Activity: return label(MsgId::MonActivity);
+    case TimelinePreset::Training: return label(MsgId::MonTraining);
+    case TimelinePreset::Thermal: return label(MsgId::MonThermal);
+    case TimelinePreset::Inference: return label(MsgId::MonInference);
+    default: return label(MsgId::MonSaved);
+  }
+}
+
+void header(Frame& out, int width, const TuiState& state, const Config& cfg, const Window& window) {
+  const bool bars = state.timelineView == TimelineView::Bars;
+  const auto& live = sampleFor(state).latest;
+  std::wstring title;
+  if (!bars && state.frozen) {
+    title = label(MsgId::ProcPaused);
+    if (!window.polls.empty()) {
+      const auto age = window.polls[window.cursor].age;
+      appendIfFits(title, (age > 0 ? L"-" : L"") + wideText(secondsText(age)), width);
+    }
+  } else if (!bars) {
+    title = L"T " + presetName(state.editingSettings() ? TimelinePreset::Saved : state.preset);
+    appendIfFits(title, wideText(secondsText(window.seconds)), width);
+  } else {
+    const auto hot = busiestCpu(live);
+    title = hot.empty() ? label(MsgId::FooterViewBars) : label(MsgId::MonBusiest) + L" " + hot;
+  }
+  if ((bars || !state.frozen) && !live.cpuTempsC.empty())
+    appendIfFits(title, L"CPU " + wideText(temperatureText(*std::max_element(live.cpuTempsC.begin(),
+                  live.cpuTempsC.end()), cfg)), width);
+  if (bars) {
+    if (state.selectedGpu() || live.gpus.size() == 1) {
+      const auto index = state.selectedGpu().value_or(0);
+      if (index < live.gpus.size()) {
+        const auto& gpu = live.gpus[index];
+        std::string device = "GPU" + std::to_string(index) + " " + reading(gpu.utilPct, "%");
+        if (gpu.tempC) device += " " + temperatureText(*gpu.tempC, cfg);
+        if (gpu.watts) device += " " + reading(gpu.watts, "W");
+        appendIfFits(title, wideText(device), width);
+      }
+    } else if (!live.gpus.empty()) {
+      appendIfFits(title, std::to_wstring(live.gpus.size()) + L" GPUs", width);
+    }
+  }
+  drawText(out, 0, 0, clipToWidth(title, width), Style::Header);
+}
+
+void timeRuler(Frame& out, const Window& window, bool paused, int left) {
+  const int width = out.width - left;
+  drawText(out, left, 1, std::wstring(width, L'─'), Style::Muted);
+  const int intervals = width >= 58 ? 4 : width >= 26 ? 2 : 1;
+  for (int i = 0; i <= intervals; ++i) {
+    const auto tick = i == intervals ? (paused ? L"0s" : L"Now")
+        : L"-" + wideText(secondsText(window.seconds * (intervals - i) / intervals));
+    const int pos = (width - 1) * i / intervals;
+    const int len = static_cast<int>(tick.size());
+    drawText(out, left + std::max(0, std::min(pos - len / 2, width - len)), 1, tick, Style::Section);
+  }
+  if (paused && !window.polls.empty()) {
+    auto& tick = out.at(left + window.polls[window.cursor].last, 1);
+    if (tick.ch == L'─') tick.ch = L'▼';
+    tick.style = static_cast<std::uint16_t>(Style::FooterActive);
+  }
+}
+
+void drawBar(Frame& out, int y, const Panel& panel, const TuiState& state, const Config& cfg) {
+  if (panel.gpuRow) {
+    drawGpuSummary(out, y, *panel.gpuRow, state, cfg, true);
+    return;
+  }
+  const auto value = panel.value ? fmt1(*panel.value) + " " + panel.unit : panel.missing;
+  const auto title = wideText(panel.title + ": ");
+  drawText(out, 0, y, title, metricNameStyle(cfg));
+  const auto style = accent(cfg, panel.metric);
+  drawText(out, static_cast<int>(textWidth(title)), y, wideText(value), panel.value ? style : Style::Muted);
+  const int start = std::max(24, static_cast<int>(textWidth(title) + value.size()) + 2);
+  const auto context = wideText(panel.context);
+  const int right = out.width - static_cast<int>(textWidth(context));
+  const bool show = right >= start + (panel.unit == "%" ? 10 : 0);
+  if (show) drawText(out, right, y, context, Style::Muted);
+  if (panel.unit == "%") meter(out, start, y, (show ? right - 1 : out.width) - start, panel.value, style);
+}
+
+std::string formatValue(const Panel& panel, double value) {
+  if (panel.metric == ViewMetric::GpuThrottled) return value > 0 ? "Yes" : "No";
+  if (panel.unit.empty()) return fmt0(value);
+  return fmt1(value) + " " + panel.unit;
+}
+
+// Chart ranges are expressed in the source units (including Celsius). For
+// rates and readings above the reference, grow in steps and keep the range
+// when the peak scrolls off screen or the user zooms in.
+double chartMaximum(const Panel& panel) {
+  if (panel.unit == "%") return 100;
+  double reference = 0;
+  switch (panel.metric) {
+    case ViewMetric::GpuThrottled: return 1;
+    case ViewMetric::GpuTemperature: reference = 100; break;
+    case ViewMetric::GpuHotspot: reference = 125; break;
+    case ViewMetric::GpuClock: reference = 3000; break;
+    case ViewMetric::GpuMemoryClock: reference = 14000; break;
+    case ViewMetric::GpuPower: reference = panel.powerLimitWatts > 0 ? panel.powerLimitWatts : 300; break;
+    default: break;
+  }
+  const double peak = panel.series ? panel.series->maximumSeen : 0;
+  if (reference > 0 && peak <= reference) return reference;
+  return dashboardRateScale(peak);
+}
+
+struct ChartStats {
+  double sum = 0;
+  int count = 0;
+  double peak = std::numeric_limits<double>::quiet_NaN();
+  std::optional<double> atCursor;
+};
+
+// Project the raw polls directly onto the final plot width. Resizing a
+// pre-rendered graph would change the width of a bar as it scrolls.
+ChartStats drawHistory(Frame& out, int top, int height, const Timeline& series, double maximum,
+                       const Window& window, const Config& cfg, TimelineGraphStyle style,
+                       Style accent, bool paused = false, int left = 0) {
+  const int width = out.width - left;
+  const auto values = series.values();
+  const double gap = std::numeric_limits<double>::quiet_NaN();
+  ChartStats stats;
+  std::vector<double> columns(width, gap);
+  std::vector<int> weights(width);
+  const auto samples = std::min(window.polls.size(), values.size());
+  for (std::size_t i = 0; i < samples; ++i) {
+    const auto& poll = window.polls[i];
+    const double value = values[values.size() - i - 1];
+    if (!std::isfinite(value)) continue;
+    if (poll.age <= cfg.peakWindowSec && (!std::isfinite(stats.peak) || stats.peak < value))
+      stats.peak = value;
+    if (poll.last < 0) continue;
+    // Numeric statistics keep their exact durations at every plot width.
+    if (poll.age <= window.seconds) {
+      stats.sum += value;
+      ++stats.count;
+    }
+    // Fill intervening cells once. Only actual readings contribute to
+    // statistics and to Max/Avg when several polls end in the same cell.
+    if (i + 1 < values.size())
+      for (int k = poll.first; k < poll.last; ++k) columns[k] = value;
+    const int x = poll.last;
+    auto& dest = columns[x];
+    if (weights[x]++ == 0) dest = value;
+    else if (cfg.timelineAgg == TimelineAgg::Max) dest = std::max(dest, value);
+    else dest += (value - dest) / weights[x];
+  }
+
+  // A column may summarize many polls. At the cursor show the exact poll
+  // (including gaps) so peaks from different instants never look simultaneous.
+  if (paused && !window.polls.empty()) {
+    if (window.cursor < values.size()) {
+      const auto value = values[values.size() - window.cursor - 1];
+      if (std::isfinite(value)) stats.atCursor = value;
+    }
+    columns[window.polls[window.cursor].last] = stats.atCursor.value_or(gap);
+  }
+  Timeline graph(width);
+  for (const auto column : columns) graph.push(column);
+  drawScrollingBars(out, top, left, height, width, graph, maximum, width,
+                    cfg.timelineAgg, style, accent, true);
+  if (paused && !window.polls.empty()) {
+    const int cursor = left + window.polls[window.cursor].last;
+    for (int r = 0; r < height; ++r) {
+      auto& cell = out.at(cursor, top + r);
+      if (cell.ch == L' ') cell.ch = L'│';
+      cell.style = static_cast<std::uint16_t>(Style::FooterActive);
+    }
+  }
+  return stats;
+}
+
+// Join each plotted reading to its chart, leaving auxiliary readings unmarked.
+void chartMarker(Frame& out, int left, int row, Style style) {
+  if (left >= 8) drawText(out, left - 2, row, L"├╴", style);
+}
+
+void drawChart(Frame& out, int left, int y, int height, const Panel& panel,
+               const Window& window, const Config& cfg, bool paused) {
+  const double maximum = chartMaximum(panel);
+  ChartStats stats;
+  if (panel.series)
+    stats = drawHistory(out, y, height, *panel.series, maximum, window, cfg,
+                        cfg.timelineGraphStyle, metricAccent(cfg, panel.metric), paused, left);
+  const auto convert = [&](double value) {
+    return panel.unit == "F" ? displayTemperature(value, cfg) : value;
+  };
+  auto current = panel.value;
+  if (paused && !window.polls.empty() && (panel.series || window.cursor > 0))
+    current = stats.atCursor;
+
+  const int room = std::max(0, left - 5);
+  auto value = wideText(current ? formatValue(panel, convert(*current)) : panel.missing);
+  auto name = wideText(panel.title);
+  if (textWidth(name) + textWidth(value) + 1 > static_cast<std::size_t>(room)) {
+    if (panel.metric == ViewMetric::LlmGeneration) name = L"Gen";
+    if (panel.metric == ViewMetric::GpuMemoryClock) name = L"Mem clk";
+    if (panel.metric == ViewMetric::CpuHottestCore) name = L"Hot core";
+  }
+  value = clipToWidth(value, std::max(0, room - 4));
+  const int valueWidth = static_cast<int>(textWidth(value));
+  const int line = y + std::max(0, (height - 3) / 2);
+  if (panel.series && height) chartMarker(out, left, line, accent(cfg, panel.metric));
+  drawText(out, 2, line, clipToWidth(name, std::max(0, room - valueWidth - 1)), metricNameStyle(cfg));
+  drawText(out, 2 + room - valueWidth, line, value, current ? accent(cfg, panel.metric) : Style::Muted);
+
+  std::wstring details;
+  if (stats.count && panel.metric != ViewMetric::GpuThrottled)
+    appendIfFits(details, L"Avg " + wideText(fmt1(convert(stats.sum / stats.count))), room);
+  if (cfg.showPeakValues && std::isfinite(stats.peak)) {
+    const auto peak = panel.metric == ViewMetric::GpuThrottled ? formatValue(panel, stats.peak)
+                                                              : fmt1(convert(stats.peak));
+    auto peakText = L"Peak " + std::to_wstring(cfg.peakWindowSec) + L"s " + wideText(peak);
+    const auto space = room - static_cast<int>(textWidth(details));
+    if (static_cast<int>(textWidth(peakText)) + 2 > space) peakText = L"Peak " + wideText(peak);
+    const int padding = space - static_cast<int>(textWidth(peakText));
+    if (details.empty()) appendIfFits(details, peakText, room);
+    else if (padding >= 2) details += std::wstring(padding, L' ') + peakText;
+  }
+  std::wstring extra;
+  if (stats.count && panel.unit != "%" && panel.metric != ViewMetric::GpuThrottled) {
+    auto range = fmt0(convert(0)) + "–" + fmt0(convert(maximum));
+    if (!panel.unit.empty()) range += " " + panel.unit;
+    appendIfFits(extra, label(MsgId::MonScale) + L" " + wideText(range), room);
+  }
+  if (!panel.note.empty()) details = clipToWidth(wideText(panel.note), room);
+  if (line + 1 < y + height) drawText(out, 2, line + 1, details, Style::Muted);
+  int row = line + 2;
+  if (row < y + height && !extra.empty()) drawText(out, 2, row++, extra, Style::Muted);
+  if (paused || row >= y + height || panel.context.empty()) return;
+  // Keep each server label and its value together as the device box narrows.
+  auto context = wideText(panel.context);
+  while (!context.empty() && row < y + height) {
+    auto end = context.size();
+    while (textWidth(context.substr(0, end)) > static_cast<std::size_t>(room)) {
+      if (end == 0) return;
+      end = context.rfind(L"  ", end - 1);
+      if (end == std::wstring::npos) return;
+    }
+    drawText(out, 2, row++, context.substr(0, end), Style::Muted);
+    context.erase(0, end + 2);
+  }
+}
+
+// In a dense view use the baseline itself for the rule. A separate
+// divider row would cut into the two rows reserved for each percentage.
+void historyDivider(Frame& out, int left, int y, bool separateRow) {
+  if (separateRow) {
+    drawText(out, left, y, std::wstring(out.width - left, L'┄'), Style::Muted);
+    return;
+  }
+  for (int x = left; x < out.width; ++x) {
+    auto& cell = out.at(x, y - 1);
+    cell.underline = true;
+    if (cell.ch == L' ') cell.style = static_cast<std::uint16_t>(Style::Muted);
+  }
+}
+
+// When paused, link speed and traffic must come from the same poll as usage.
+struct GpuReadings {
+  const GpuTelemetrySnapshot& live;
+  const CustomGpuHistory* history;
+  const Window& window;
+  bool paused;
+
+  std::optional<double> sensor(std::optional<double> current, const DashboardSeries CustomGpuHistory::*member) const {
+    if (!paused || window.polls.empty()) return current;
+    if (!history) return std::nullopt;
+    const auto values = (history->*member).values();
+    if (window.cursor >= values.size()) return std::nullopt;
+    const auto value = values[values.size() - 1 - window.cursor];
+    return std::isfinite(value) ? std::optional{value} : std::nullopt;
+  }
+
+  std::string linkText(int width) const {
+    GpuTelemetrySnapshot link;
+    link.pcieLinkGen = sensor(live.pcieLinkGen, &CustomGpuHistory::pcieGen);
+    link.pcieLinkWidth = sensor(live.pcieLinkWidth, &CustomGpuHistory::pcieWidth);
+    if (!link.pcieLinkGen && !link.pcieLinkWidth) return {};
+    if (!link.pcieLinkGen) return "x" + std::to_string(*link.pcieLinkWidth);
+    if (!link.pcieLinkWidth) return "Gen" + std::to_string(*link.pcieLinkGen);
+    const auto summary = pcieLinkSummary(link);
+    return static_cast<int>(summary.size()) <= width ? summary : pcieLinkText(link);
+  }
+};
+
+// Keep the chart's label next to its plot and the other sensors on the left.
+void drawGpuActivity(Frame& out, const DevicePage& page, const TimelineDevice& d, int first,
+                     int top, int bottom, const GpuReadings& gpu, const Config& cfg) {
+  const auto& live = gpu.live;
+  const auto& window = gpu.window;
+  const bool paused = gpu.paused;
+  const int room = std::max(0, page.chartX - 5);
+  const int sensors = room >= 25 ? 13 : room >= 20 ? 11 : 0;
+  const int primary = sensors ? room - sensors - (room >= 25 ? 2 : 1) : room;
+  const int end = d.rows > 2 ? bottom : bottom + 1;
+  const auto field = [&](int row, bool chart, std::wstring name, const std::string& text, Style style) {
+    const int width = chart ? primary : sensors;
+    if (row >= end || width <= 0) return;
+    const auto value = wideText(text);
+    const int length = static_cast<int>(textWidth(value));
+    if (length > width) return;
+    const int x = chart ? 2 + room - width : 2;
+    drawText(out, x, row, clipToWidth(name, std::max(0, width - length - 1)),
+             chart ? metricNameStyle(cfg) : Style::Muted);
+    drawText(out, x + width - length, row, value, text == "N/A" ? Style::Muted : style);
+  };
+  const int count = std::min(d.count() - first, page.capacity);
+  // Equal plot heights keep the two percentages visually comparable.
+  const int available = bottom + 1 - top;
+  const bool gap = count > 1 && available >= 5;
+  const int height = (available - gap) / count;
+  for (int i = first; i < first + count; ++i) {
+    const auto& panel = *d.metrics[i];
+    const int row = i == first ? top : top + height + gap;
+    if (i != first) historyDivider(out, page.chartX, top + height, gap);
+    const auto plotStyle = i == 0 ? metricAccent(cfg, ViewMetric::GpuUsage) : Style::Section;
+    ChartStats stats;
+    if (panel.series)
+      stats = drawHistory(out, row, height, *panel.series, 100, window, cfg, cfg.timelineGraphStyle,
+                          plotStyle, paused, page.chartX);
+    const auto current = paused && !window.polls.empty() ? stats.atCursor : panel.value;
+    const auto usage = primary >= 10 ? L"Usage" : L"GPU";
+    const auto color = plotStyle == Style::Default ? Style::Value : plotStyle;
+    field(row, true, i == 0 ? usage : L"SM", reading(current, "%"), color);
+    chartMarker(out, page.chartX, row, color);
+    // Reserve a line below the usage statistics for an unavailable SM
+    // reading. Never spend plot space on an unsupported counter.
+    const int stop = std::min(row + height, end) - (d.count() == 1);
+    int detail = row + 1;
+    if (height >= 3 && detail < stop && stats.count)
+      field(detail++, true, L"Avg", fmt0(stats.sum / stats.count) + "%", Style::Muted);
+    if (height >= 4 && detail < stop && cfg.showPeakValues && std::isfinite(stats.peak))
+      field(detail++, true, L"Peak", fmt0(stats.peak) + "%", Style::Muted);
+    if (d.count() == 1) field(detail, true, L"SM", "N/A", Style::Muted);
+  }
+
+  if (!sensors) return;
+  const int lines = end - top;
+  auto link = gpu.linkText(sensors);
+  if (link.empty()) link = "N/A";
+  const auto rx = gpu.sensor(live.pcieRxMBps, &CustomGpuHistory::pcieRx);
+  const auto tx = gpu.sensor(live.pcieTxMBps, &CustomGpuHistory::pcieTx);
+  const auto total = gpu.sensor(live.pcieTotalGBps(), &CustomGpuHistory::pcieTotal);
+  const bool estimated = gpu.sensor(live.pcieEstimated, &CustomGpuHistory::pcieEstimated).value_or(0) > 0;
+  const auto rate = [&](std::optional<double> mbps) -> std::string {
+    if (!mbps) return "N/A";
+    const bool gb = *mbps >= 1000;
+    const double value = gb ? *mbps * (1024.0 * 1024.0 / 1e9) : *mbps;
+    auto text = value > 0 && value < 0.1 ? "<0.1" : value < 100 ? fmt1(value) : fmt0(value);
+    if (estimated && sensors < 13 && text.size() > 3)
+      text = value < 0.1 ? "<.1" : fmt0(value);
+    if (estimated) text = "~" + text;
+    if (text.size() + 8 <= static_cast<std::size_t>(sensors)) text += " ";
+    return text + (gb ? "GB/s" : "MB/s");
+  };
+  // In the shortest boxes the link uses the bottom border so both
+  // directions still have a line of their own.
+  const auto footer = [&](const std::string& text) {
+    if (d.rows > 2 && static_cast<int>(text.size()) <= room)
+      drawText(out, 1, bottom, L" " + wideText(text) + L" ", Style::Muted);
+  };
+  int row = top;
+  if (lines >= 3) {
+    field(row++, false, sensors >= 13 || link == "N/A" ? L"PCIe" : L"", link, Style::Value);
+  } else {
+    footer("PCIe " + link);
+  }
+  if (!rx && !tx && total) {
+    const auto value = fmt1(*total) + " GB/s";
+    if (static_cast<int>(value.size()) + 6 > sensors && row + 1 < end) {
+      drawText(out, 2, row++, L"RX+TX", Style::Muted);
+      field(row++, false, L"", value, Style::Value);
+    } else {
+      field(row++, false, L"RX+TX", value, Style::Value);
+    }
+  } else {
+    field(row++, false, L"RX", rate(rx), accent(cfg, ViewMetric::GpuPcieRx));
+    field(row++, false, L"TX", rate(tx), accent(cfg, ViewMetric::GpuPcieTx));
+  }
+
+  const auto vram = reading(gpu.sensor(live.vramPercent(), &CustomGpuHistory::vram), "%");
+  if (row < end) field(row++, false, L"VRAM", vram, Style::Value);
+  else if (lines == 3 && count == 2)
+    field(top + 1, true, primary >= 9 ? L"VRAM" : L"Mem", vram, Style::Value);
+  const auto temp = gpu.sensor(live.tempC, &CustomGpuHistory::temperature);
+  const auto degrees = temp ? temperatureText(*temp, cfg) : "N/A";
+  const auto watts = reading(gpu.sensor(live.watts, &CustomGpuHistory::power), "W");
+  if (row + 1 < end) {
+    field(row++, false, L"Temp", degrees, Style::Value);
+    field(row++, false, L"Power", watts, Style::Value);
+  } else if (lines >= 3) {
+    footer(room >= 21 ? "Temp " + degrees + "   Power " + watts : degrees + "   " + watts);
+  }
+  if (row < end)
+    field(row++, false, L"Core", reading(gpu.sensor(live.gpuClockMHz, &CustomGpuHistory::clock), "MHz"), Style::Value);
+  if (row < end)
+    field(row, false, L"Mem", reading(gpu.sensor(live.memClockMHz, &CustomGpuHistory::memoryClock), "MHz"), Style::Value);
+}
+
+void drawDevices(Frame& out, int top, const DevicePage& page, const Window& window,
+                 const TuiState& state, const Config& cfg, bool paused) {
+  const int box = page.chartX - 1;
+  int y = top;
+  for (int i = page.first; i < page.end; ++i) {
+    const auto& d = page.devices[i];
+    const bool selected = i == page.selected;
+    const auto border = selected ? Style::Section : Style::Muted;
+    const int inside = std::max(0, box - 2);
+    const std::wstring rule(inside, L'─');
+    auto title = wideText(d.label.id);
+    auto name = wideText(d.label.title);
+    if (d.label.id.starts_with("llm:")) {
+      title = name;
+      if (textWidth(name) + 5 <= static_cast<std::size_t>(std::max(0, box - 5))) title = L"LLM  " + name;
+    } else if (!name.empty() && name != title) {
+      if (name.starts_with(L"NVIDIA GeForce ")) name.erase(0, std::wstring_view(L"NVIDIA GeForce ").size());
+      if (name.starts_with(L"AMD Radeon ")) name.erase(0, 4);
+      if (name.ends_with(L" Processor")) name.resize(name.size() - 10);
+      title += L"  " + name;
+    }
+    const int limit = std::max(0, box - 4);
+    if (textWidth(title) > static_cast<std::size_t>(limit))
+      title = clipToWidth(title, std::max(0, limit - 1)) + L"…";
+    if (box >= 2) {
+      drawText(out, 0, y, d.folded ? L"─" + rule + L"─" : L"╭" + rule + L"╮", border);
+      drawText(out, 1, y, d.folded ? L"▸" : L"▾", selected ? Style::FooterActive : Style::Value);
+      if (limit > 0) {
+        const auto padding = textWidth(title) < static_cast<std::size_t>(limit) ? L" " : L"";
+        drawText(out, 2, y, L" " + title + padding, selected ? Style::Section : Style::Value);
+      }
+    }
+    ++y;
+    if (d.folded || d.rows <= 1) continue;
+    if (i > page.first)
+      drawText(out, page.chartX, y - 1, std::wstring(out.width - page.chartX, L'─'), Style::Muted);
+    const int bottom = y + d.rows - 2;
+    const bool close = d.rows > 2;
+    const int end = bottom + !close;
+    if (box >= 2) {
+      for (int row = y; row < end; ++row) {
+        drawText(out, 0, row, L"│", border);
+        drawText(out, box - 1, row, L"│", border);
+      }
+      if (close) drawText(out, 0, bottom, L"╰" + rule + L"╯", border);
+    }
+    const int first = selected ? page.offset : 0;
+    if (d.label.gpu) {
+      const auto& sample = sampleFor(state);
+      const auto index = *d.label.gpu;
+      const auto& histories = sample.customHistory.gpus;
+      const GpuReadings gpu{sample.latest.gpus[index], index < histories.size() ? &histories[index] : nullptr,
+                            window, paused};
+      if (page.activity) {
+        drawGpuActivity(out, page, d, first, y, bottom, gpu, cfg);
+        y = bottom + 1;
+        continue;
+      }
+      // One link summary for the whole card, independent of which metrics fit.
+      if (close && box >= 16) {
+        auto link = gpu.linkText(box - 4);
+        if (!link.empty()) {
+          if (static_cast<int>(link.size()) + 5 <= box - 4) link = "PCIe " + link;
+          drawText(out, 1, bottom, L" " + wideText(link) + L" ", Style::Muted);
+        }
+      }
+    }
+    const int last = std::min(d.count(), first + page.capacity);
+    const bool gap = end - y >= 3 * (last - first) - 1;
+    for (int j = first; j < last; ++j) {
+      if (j > first) {
+        historyDivider(out, page.chartX, y, gap);
+        if (gap) ++y;
+      }
+      const int rows = (end - y - (gap ? last - j - 1 : 0)) / (last - j);
+      drawChart(out, page.chartX, y, rows, *d.metrics[j], window, cfg, paused);
+      y += rows;
+    }
+    y = bottom + 1;
+  }
+}
+
+}  // namespace
+
+double dashboardRateScale(double peak) {
+  const auto target = std::max(1.0, peak * 1.2);
+  const auto magnitude = std::pow(10.0, std::floor(std::log10(target)));
+  if (target <= magnitude) return magnitude;
+  if (target <= 2 * magnitude) return 2 * magnitude;
+  if (target <= 5 * magnitude) return 5 * magnitude;
+  return 10 * magnitude;
+}
+
+void drawOverviewHistory(Frame& chart, const CustomViewHistory& history, const Config& cfg,
+                         const Timeline& series, double maximum, TimelineGraphStyle style, Style accent) {
+  const Window window(history, cfg, chart.width);
+  drawHistory(chart, 0, chart.height, series, maximum, window, cfg, style, accent);
+}
+
+void handleMonitoringCommand(TuiState& state, const Config& cfg, Command cmd, const Viewport& vp) {
+  const bool bars = state.timelineView == TimelineView::Bars;
+  if (cmd == Command::CycleGpu || cmd == Command::ViewBars) {
+    state.metricOffset = 0;
+    if (!bars) {
+      const auto gpu = state.selectedGpu();
+      state.timelineDevice = gpu ? "GPU " + std::to_string(*gpu) : "";
+    }
+    if (bars && state.selectedGpu()) {
+      const auto panels = panelsFor(state, cfg, vp.width);
+      const Page page(state, cfg, vp, static_cast<int>(panels.size()));
+      for (int i = page.end; i < static_cast<int>(panels.size()); ++i) {
+        if (panels[i].gpuRow == state.selectedGpu()) {
+          state.metricOffset = std::min(page.last, i - page.perPage / 2);
+          break;
+        }
+      }
+    }
+    return;
+  }
+  const bool pageUp = cmd == Command::CpuBarsPageUp;
+  const bool pageDown = cmd == Command::CpuBarsPageDown;
+  if (!bars && (cmd == Command::Activate || cmd == Command::Up || cmd == Command::Down ||
+                pageUp || pageDown || (!state.frozen && (cmd == Command::Left || cmd == Command::Right)))) {
+    const auto panels = panelsFor(state, cfg, vp.width);
+    const Page page(state, cfg, vp, static_cast<int>(panels.size()));
+    const int room = vp.height > 0 ? page.room : 2 + 2 * static_cast<int>(panels.size());
+    DevicePage(panels, state, cfg, vp.width, room).navigate(state, cmd);
+    return;
+  }
+  if (bars && (pageUp || pageDown) && cfg.showCpuBars) {
+    const auto cpu = cpuBarsLayout(state, vp, state.cpuMeters);
+    if (cpu.pageCount > 1) {
+      state.cpuBarsPage = pageUp ? cpu.page - (cpu.page > 0) : std::min(cpu.page + 1, cpu.pageCount - 1);
+      return;
+    }
+  }
+  if (cmd == Command::Up || cmd == Command::Down || pageUp || pageDown) {
+    const Page page(state, cfg, vp, static_cast<int>(panelsFor(state, cfg, vp.width).size()));
+    const int step = pageUp || pageDown ? page.perPage : 1;
+    state.metricOffset = std::clamp(page.first + (pageUp || cmd == Command::Up ? -step : step), 0, page.last);
+    return;
+  }
+  if (bars) {
+    if (cmd == Command::CycleCpuMeters) {
+      state.cpuMeters = state.cpuMeters == CpuMeters::All ? CpuMeters::Busiest :
+                        state.cpuMeters == CpuMeters::Busiest ? CpuMeters::Compact : CpuMeters::All;
+      state.cpuBarsPage = 0;
+      state.metricOffset = 0;
+    }
+    return;
+  }
+
+  if (cmd == Command::Toggle) {
+    if (state.frozen) state.frozen.reset();
+    else state.frozen.emplace(static_cast<const DashboardSample&>(state));
+    state.cursorAgo = 0;
+  } else if (cmd == Command::CyclePreset) {
+    switch (state.preset) {
+      case TimelinePreset::Activity: state.preset = TimelinePreset::Saved; break;
+      case TimelinePreset::Saved: state.preset = TimelinePreset::Inference; break;
+      case TimelinePreset::Inference: state.preset = TimelinePreset::Training; break;
+      case TimelinePreset::Training: state.preset = TimelinePreset::Thermal; break;
+      case TimelinePreset::Thermal: state.preset = TimelinePreset::Activity; break;
+    }
+    state.metricOffset = 0;
+    state.timelineDevice.clear();
+  } else if (cmd == Command::ZoomIn || cmd == Command::ZoomOut || cmd == Command::ResetZoom) {
+    const auto current = windowSeconds(cfg, state.zoomSeconds);
+    if (cmd == Command::ResetZoom) state.zoomSeconds = 0;
+    else if (cmd == Command::ZoomIn && current > 30)
+      state.zoomSeconds = current > 300 ? 300 : current > 60 ? 60 : 30;
+    else if (cmd == Command::ZoomOut && current < 300)
+      state.zoomSeconds = current < 30 ? 30 : current < 60 ? 60 : 300;
+    state.cursorAgo = Window(state, cfg, vp.width).cursor;
+  } else if (state.frozen && (cmd == Command::Left || cmd == Command::Right)) {
+    if (cmd == Command::Left) ++state.cursorAgo;
+    else if (state.cursorAgo) --state.cursorAgo;
+    state.cursorAgo = Window(state, cfg, vp.width).cursor;
+  }
+}
+
+void renderMonitoring(Frame& out, int headerWidth, const TuiState& state, const Config& cfg) {
+  const bool bars = state.timelineView == TimelineView::Bars;
+  const bool paused = !bars && state.frozen.has_value();
+  const auto panels = panelsFor(state, cfg, out.width);
+  const Page page(state, cfg, {out.width, out.height}, static_cast<int>(panels.size()));
+  std::optional<DevicePage> devices;
+  if (!bars) devices.emplace(panels, state, cfg, out.width, page.room);
+  const int left = devices ? devices->chartX : 0;
+  const Window window(state, cfg, out.width - left);
+  header(out, headerWidth, state, cfg, window);
+  if (page.ruler) {
+    timeRuler(out, window, paused, left);
+    if (devices && devices->count()) {
+      std::wstring text = label(MsgId::MonDevices);
+      if (devices->limit) {
+        text = label(MsgId::MonScroll) + L" " + std::to_wstring(devices->offset + 1) + L"–" +
+               std::to_wstring(devices->offset + devices->capacity) + L"/" +
+               std::to_wstring(devices->limit + devices->capacity);
+      } else if (devices->count() > 1) {
+        text += L" " + std::to_wstring(devices->selected + 1) + L"/" + std::to_wstring(devices->count());
+      }
+      drawText(out, 1, 1, clipToWidth(text, std::max(0, left - 2)), Style::Muted);
+    }
+  }
+  if (page.cpu.rows) drawCpuMeters(out, 1, state, cfg, page.cpu);
+  if (page.room && panels.empty()) {
+    auto message = MsgId::TimelinesNoneEnabled;
+    if (!bars && !state.editingSettings()) {
+      if (state.preset == TimelinePreset::Thermal) message = MsgId::CustomNoGpus;
+      if (state.preset == TimelinePreset::Inference) message = MsgId::MonNoServer;
+    }
+    drawText(out, 0, page.top, label(message), Style::Value);
+  } else if (page.room && devices) {
+    drawDevices(out, page.top, *devices, window, state, cfg, paused);
+  } else if (page.room) {
+    for (int i = page.first; i < page.end; ++i)
+      drawBar(out, page.top + i - page.first, panels[i], state, cfg);
+  }
+  if (page.hints) {
+    std::wstring hint;
+    if (bars) {
+      if (page.last) {
+        hint = label(MsgId::MonScroll) + L" " + std::to_wstring(page.first + 1) + L"-" +
+               std::to_wstring(page.end) + L"/" + std::to_wstring(panels.size());
+      }
+      const auto mode = state.cpuMeters == CpuMeters::All ? MsgId::MonAllCpus :
+                        state.cpuMeters == CpuMeters::Compact ? MsgId::MonCompact : MsgId::MonBusiest;
+      if (cfg.showCpuBars) appendIfFits(hint, L"M " + label(mode), out.width);
+      if (page.cpu.pageCount > 1) appendIfFits(hint, label(MsgId::MonCpus), out.width);
+    } else {
+      if (devices->count()) {
+        const bool folded = devices->devices[devices->selected].folded;
+        appendIfFits(hint, L"Enter " + label(folded ? MsgId::BenchExpand : MsgId::BenchFold), out.width);
+      }
+      if (!appendIfFits(hint, label(paused ? MsgId::MonFrozenKeys : MsgId::MonKeys), out.width))
+        appendIfFits(hint, paused ? L"Space ←→" : L"Space [ ]", out.width);
+      appendIfFits(hint, paused ? L"T " + presetName(state.preset) : label(MsgId::MonPreset), out.width);
+      if (window.seconds * 1000 > static_cast<double>(out.width - left) * cfg.refreshMs)
+        appendIfFits(hint, label(cfg.timelineAgg == TimelineAgg::Max ? MsgId::MonMaxColumn : MsgId::MonAvgColumn),
+                     out.width);
+      if (!panels.empty() && state.preset == TimelinePreset::Inference && sampleFor(state).latest.inference.empty())
+        appendIfFits(hint, label(MsgId::MonNoServer), out.width);
+      if (!paused) appendIfFits(hint, std::to_wstring(cfg.refreshMs) + L" ms", out.width);
+    }
+    drawText(out, 0, out.height - 2, hint, Style::Section);
+  }
+}
+
+}  // namespace aiz

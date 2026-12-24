@@ -91,9 +91,34 @@ Cycle through custom dashboards. Key 4 returns to the last one visited in this s
 Configure the current dashboard. Wide terminals show a live preview.
 Use arrows and Space to edit, Tab to change sections, D to reset this view,
 S to save or Esc to cancel. Custom view preferences are stored separately from the JSON file.
+.SH MONITORING
+On systems with multiple GPUs, Tab cycles through all GPUs and individual
+devices. System Overview highlights the selection, Timelines shows its
+history, H. Bars expands its details and Processes filters the list.
+The selection lasts for the current session.
+.PP
+Timelines opens on Activity with GPU usage and, on supported NVIDIA
+devices, the percentage of busy streaming multiprocessors (SM).
+Readings appear to the left of their charts. The view fits four GPUs
+at 80 columns by 24 rows.
+Use Up and Down to select a device and Enter to collapse or expand it.
+In live mode, Left collapses a device and Right expands it.
+Page Up and Page Down move by page.
+.PP
+Press Space to freeze the display while sampling continues.
+Use Left and Right to inspect a single poll across every chart.
+Space returns to live readings. The left bracket zooms out and the right
+bracket zooms in through 30, 60 and 300 seconds. Press 0 to restore the
+configured duration. Press T to cycle through Saved, Inference, Training,
+Thermal and Activity. Saving settings with V then S returns to Saved.
+.PP
+In H. Bars, press M to cycle through all logical CPUs, the busiest CPUs
+and a compact summary. Use Up and Down to scroll metrics.
+Page Up and Page Down move through CPU pages when available, otherwise
+through metrics.
 .SH PROCESSES
 Press F5 or P from a dashboard. The list initially shows GPU processes
-sorted by VRAM. Press G to include CPU processes or Tab to cycle through GPUs.
+sorted by VRAM. Press G to clear the device selection and include CPU processes.
 Press 1 for name, 2 for CPU, 3 for GPU, 4 for RAM or 5 for VRAM.
 Press the same key again to reverse the order.
 .PP

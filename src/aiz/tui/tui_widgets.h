@@ -12,6 +12,16 @@ void renderHardware(Frame& frame, const TuiState& state);
 Command processKey(char key);
 void updateProcesses(TuiState& state, std::vector<ProcessEntry> rows);
 void filterProcesses(ProcessView& view);
+void cycleGpu(ProcessView& view, std::size_t count);
+void drawGpuSummary(Frame& out, int y, std::size_t index, const TuiState& state, const Config& cfg, bool bars);
+int drawOverviewCores(Frame& out, int bottom, int budget, const TuiState& state, const Config& cfg);
+void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::time_point now = SampleClock::now());
+double dashboardRateScale(double peak);
+void drawOverviewHistory(Frame& chart, const CustomViewHistory& history, const Config& cfg,
+                         const Timeline& series, double maximum, TimelineGraphStyle style, Style accent);
+void handleMonitoringCommand(TuiState& state, const Config& cfg, Command cmd, const Viewport& vp);
+void renderMonitoring(Frame& frame, int headerWidth, const TuiState& state, const Config& cfg);
+std::wstring busiestCpu(const TelemetrySnapshot& latest);
 bool handleProcessCommand(ProcessView& view, Command cmd, const Viewport& vp);
 void renderProcesses(Frame& frame, const ProcessView& view, const Config& cfg);
 
@@ -24,6 +34,7 @@ std::wstring wideText(std::string_view text);
 void drawText(Frame& frame, int x, int y, const std::wstring& text, Style style);
 std::size_t textWidth(std::wstring_view text);
 std::wstring clipToWidth(std::wstring_view text, std::size_t width);
+bool appendIfFits(std::wstring& line, const std::wstring& part, int width);
 std::wstring takeWrappedLine(std::wstring_view& text, int available);
 
 void drawScrollingBars(Frame& frame, int topY, int leftX, int height, int width, const Timeline& history,
@@ -46,7 +57,6 @@ inline double displayTemperature(double celsius, const Config& cfg) {
   return cfg.fahrenheit ? celsius * 1.8 + 32.0 : celsius;
 }
 int maxCustomScroll(const TuiState& state, const Config& cfg, const Viewport& vp);
-int renderInferenceSummary(Frame& frame, const TuiState& state, const Config& cfg, int top, int available);
 void renderInferenceEditor(Frame& frame, int top, const TuiState& state);
 std::string& inferenceSetting(InferenceConfig& cfg, int row);
 void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg, int headerWidth);

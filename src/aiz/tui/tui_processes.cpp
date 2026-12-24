@@ -166,9 +166,19 @@ void updateProcesses(TuiState& state, std::vector<ProcessEntry> rows) {
     history.memory.push(row.gpuIndex ? row.vramUsedGiB.value_or(gap) : row.ramBytes / 1073741824.0);
   }
   if (!pinned) view.pinnedPid.reset();
-  if (view.device && *view.device >= static_cast<int>(view.devices.size())) view.device.reset();
+  if (view.device && (view.devices.size() < 2 || *view.device >= static_cast<int>(view.devices.size())))
+    view.device.reset();
   view.rows = std::move(rows);
   refreshOrder(view, follow);
+}
+
+void cycleGpu(ProcessView& view, std::size_t count) {
+  if (count < 2) return;
+  const int next = view.device.value_or(-1) + 1;
+  if (static_cast<std::size_t>(next) < count) view.device = next;
+  else view.device.reset();
+  if (!view.explicitSort) view.sort = view.onlyGpuProcesses() ? Command::SortVram : Command::SortCpu;
+  filterProcesses(view);
 }
 
 bool handleProcessCommand(ProcessView& view, Command cmd, const Viewport& vp) {
@@ -182,16 +192,8 @@ bool handleProcessCommand(ProcessView& view, Command cmd, const Viewport& vp) {
   }
   switch (cmd) {
     case Command::ToggleGpuOnly:
-    case Command::CycleProcessGpu:
-      if (cmd == Command::ToggleGpuOnly) {
-        view.gpuOnly = !view.onlyGpuProcesses();
-        view.device.reset();
-      } else {
-        if (view.devices.empty()) break;
-        const int next = view.device.value_or(-1) + 1;
-        if (next < static_cast<int>(view.devices.size())) view.device = next;
-        else view.device.reset();
-      }
+      view.gpuOnly = !view.onlyGpuProcesses();
+      view.device.reset();
       if (!view.explicitSort) view.sort = view.onlyGpuProcesses() ? Command::SortVram : Command::SortCpu;
       filterProcesses(view);
       break;
@@ -411,7 +413,7 @@ void title(Frame& out, const ProcessView& view, const Layout& layout) {
     end = start - (compact ? 1 : 3);
   };
   if (layout.span >= 42) action(L"[/]", layout.span >= 52 ? label(MsgId::ProcSearch) : L"");
-  if (layout.span >= 34 && !view.devices.empty())
+  if (layout.span >= 34 && view.devices.size() > 1)
     action(L"[Tab]", !compact && !view.device ? device + L" GPUs" : device);
   action(L"[G]", filter);
   int x = layout.x;

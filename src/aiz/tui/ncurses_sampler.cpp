@@ -1,4 +1,5 @@
 #include "ncurses_sampler.h"
+#include "../metrics/nvidia_gpm.h"
 
 #include <aiz/metrics/nvidia_nvml.h>
 #if defined(AI_Z_PLATFORM_LINUX)
@@ -194,6 +195,9 @@ void GpuTelemetrySampler::run() {
   std::vector<AmdPcieSampler> amdPcie(linuxGpus_.size());
 #endif
 
+  std::vector<NvmlSmSampler> smCounters;
+  for (unsigned int i = 0; i < nvmlCount_; ++i) smCounters.push_back(makeNvmlSmSampler(i));
+
   while (!stop_.load()) {
     std::vector<std::optional<GpuTelemetry>> nextGpu(gpuCount_);
     std::optional<GpuPcieThroughput> nextPcie;
@@ -210,6 +214,10 @@ void GpuTelemetrySampler::run() {
       auto& gpu = nextGpu[i];
       if (i < nvmlCount_) {
         gpu = readGpuTelemetryPreferNvml(i);
+        if (smCounters[i]) {
+          const auto sm = smCounters[i]();
+          if (gpu && gpu->source == "nvml") gpu->smActivePct = sm;
+        }
         if (const auto pcie = readNvmlPcieThroughputForGpu(i)) {
           if (!gpu) {
             gpu.emplace();

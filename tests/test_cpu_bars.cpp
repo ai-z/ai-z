@@ -33,7 +33,8 @@ TEST_CASE("CPU bars page through a narrow terminal without hiding the other metr
   state.latest.ramPct = aiz::Sample{60.0, "%", ""};
   state.latest.gpus.resize(1);
   state.latest.gpus.front().utilPct = 10.0;
-  state.gpuTls.emplace_back(1);
+  state.customGpuCount = 1;
+  state.customHistory.gpus.resize(1);
   for (unsigned int i = 0; i < 23; ++i) {
     state.latest.cpuCores.push_back({0, i, 100.0});
   }

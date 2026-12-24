@@ -2,6 +2,7 @@
 
 #include <aiz/platform/dynlib.h>
 #include "../hw/nvidia_specs.h"
+#include "nvidia_gpm.h"
 
 #if defined(AI_Z_PLATFORM_LINUX)
 #include <errno.h>
@@ -17,11 +18,13 @@
 #include <charconv>
 #include <cstdint>
 #include <cstring>
+#include <cmath>
 #include <chrono>
 #include <limits>
 #include <memory>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace aiz {
@@ -785,7 +788,88 @@ static std::optional<NvmlPcieLink> readNvmlPcieLinkWithSession(nvmlDevice_t dev,
   return l;
 }
 
+// NVML GPM v1 ABI. SM utilization measures busy streaming multiprocessors,
+// independently of the time during which any GPU kernel was running.
+using GpmSample = struct nvmlGpmSample_st*;
+struct GpmSupport {
+  unsigned int version = 1;
+  unsigned int supported = 0;
+};
+struct GpmMetric {
+  unsigned int id;
+  nvmlReturn_t status;
+  double value;
+  char *shortName, *longName, *unit;
+};
+struct GpmRequest {
+  unsigned int version = 1;
+  unsigned int count = 1;
+  GpmSample previous, current;
+  GpmMetric metrics[477];  // NVML_GPM_METRIC_MAX in nvml.h (GPM v1).
+};
+
+struct SmCounter {
+  NvmlSession session;
+  nvmlDevice_t device = nullptr;
+  GpmSample previous = nullptr;
+  GpmSample current = nullptr;
+  bool primed = false;
+  nvmlReturn_t (*release)(GpmSample) = nullptr;
+  nvmlReturn_t (*sample)(nvmlDevice_t, GpmSample) = nullptr;
+  nvmlReturn_t (*metrics)(GpmRequest*) = nullptr;
+
+  ~SmCounter() {
+    if (previous) release(previous);
+    if (current) release(current);
+  }
+
+  std::optional<double> read() {
+    // Use consecutive 500 ms GPU polls. GPM requires more than 100 ms
+    // between samples. A failed read breaks the interval.
+    if (sample(device, current) != NVML_SUCCESS) {
+      primed = false;
+      return std::nullopt;
+    }
+    GpmRequest request{};
+    request.previous = previous;
+    request.current = current;
+    std::swap(previous, current);
+    if (!std::exchange(primed, true)) return std::nullopt;
+    constexpr unsigned int smUtil = 2;  // NVML_GPM_METRIC_SM_UTIL
+    auto& metric = request.metrics[0];
+    metric.id = smUtil;
+    if (metrics(&request) != NVML_SUCCESS || metric.status != NVML_SUCCESS ||
+        !std::isfinite(metric.value) || metric.value < 0 || metric.value > 100)
+      return std::nullopt;
+    return metric.value;
+  }
+};
+
 }  // namespace
+
+NvmlSmSampler makeNvmlSmSampler(unsigned int index) {
+  auto& a = api();
+  auto* lib = a.lib.get();
+  using Query = nvmlReturn_t (*)(nvmlDevice_t, GpmSupport*);
+  using Allocate = nvmlReturn_t (*)(GpmSample*);
+  const auto query = reinterpret_cast<Query>(loadSym(lib, "nvmlGpmQueryDeviceSupport"));
+  if (!query) return {};
+  auto counter = std::make_shared<SmCounter>();
+  GpmSupport support;
+  if (!counter->session.inited ||
+      a.nvmlDeviceGetHandleByIndex_v2(index, &counter->device) != NVML_SUCCESS ||
+      query(counter->device, &support) != NVML_SUCCESS || !support.supported)
+    return {};
+
+  const auto allocate = reinterpret_cast<Allocate>(loadSym(lib, "nvmlGpmSampleAlloc"));
+  counter->release = reinterpret_cast<decltype(counter->release)>(loadSym(lib, "nvmlGpmSampleFree"));
+  counter->sample = reinterpret_cast<decltype(counter->sample)>(loadSym(lib, "nvmlGpmSampleGet"));
+  counter->metrics = reinterpret_cast<decltype(counter->metrics)>(loadSym(lib, "nvmlGpmMetricsGet"));
+  if (!allocate || !counter->release || !counter->sample || !counter->metrics ||
+      allocate(&counter->previous) != NVML_SUCCESS || allocate(&counter->current) != NVML_SUCCESS)
+    return {};
+  return [counter] { return counter->read(); };
+}
 
 unsigned hw::maxTransferRateMTs(std::string_view modes) {
   // Drivers use both memTransferRatemax and lowercase spellings. Read only

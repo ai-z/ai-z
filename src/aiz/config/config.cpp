@@ -153,6 +153,8 @@ Config Config::load() {
     else if (key == "showPcieTx") cfg.showPcieTx = parseBool(val, cfg.showPcieTx);
     else if (key == "showRam") cfg.showRam = parseBool(val, cfg.showRam);
     else if (key == "showVram") cfg.showVram = parseBool(val, cfg.showVram);
+    else if (key == "showGpuPower") cfg.showGpuPower = parseBool(val, cfg.showGpuPower);
+    else if (key == "showGpuTemp") cfg.showGpuTemp = parseBool(val, cfg.showGpuTemp);
 
     // Bars view toggles (independent from Timelines)
     else if (key == "showCpuBars") {
@@ -245,6 +247,8 @@ void Config::write(std::ostream& out) const {
   out << "showPcieTx=" << (showPcieTx ? "true" : "false") << "\n";
   out << "showRam=" << (showRam ? "true" : "false") << "\n";
   out << "showVram=" << (showVram ? "true" : "false") << "\n";
+  out << "showGpuPower=" << (showGpuPower ? "true" : "false") << "\n";
+  out << "showGpuTemp=" << (showGpuTemp ? "true" : "false") << "\n";
 
   // Bars view toggles
   out << "showCpuBars=" << (showCpuBars ? "true" : "false") << "\n";

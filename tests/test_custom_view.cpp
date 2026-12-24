@@ -21,6 +21,14 @@ std::wstring rowText(const aiz::Frame& frame, int y) {
   return row;
 }
 
+bool showsReading(const aiz::Frame& frame, std::wstring_view name, std::wstring_view value) {
+  for (int y = 0; y < frame.height; ++y) {
+    const auto row = rowText(frame, y);
+    if (row.find(name) != std::wstring::npos && row.find(value) != std::wstring::npos) return true;
+  }
+  return false;
+}
+
 bool shows(const aiz::Frame& frame, std::wstring_view text) {
   for (int y = 0; y < frame.height; ++y) {
     if (rowText(frame, y).find(text) != std::wstring::npos) return true;
@@ -379,11 +387,15 @@ TEST_CASE("PCIe views distinguish per-direction capacity, combined traffic and u
   REQUIRE(!shows(frame, L"RX: 0.0"));
 
   aiz::applyCommand(state, cfg, aiz::Command::ViewTimelines);
-  aiz::renderFrame(frame, {80, 24}, state, cfg, false);
-  REQUIRE(shows(frame, L"GPU0 PCIe RX/TX: N/A (No traffic counters)"));
+  aiz::applyCommand(state, cfg, aiz::Command::CyclePreset);
+  aiz::renderFrame(frame, {120, 52}, state, cfg, false);
+  REQUIRE(shows(frame, L"▾ GPU 0"));
+  REQUIRE(showsReading(frame, L"PCIe RX/TX", L"N/A"));
+  REQUIRE(shows(frame, L"No traffic counters"));
   REQUIRE(shows(frame, L"Gen4 x16 31.5 GB/s each way"));
-  REQUIRE(shows(frame, L"GPU1 PCIe RX+TX: 0.0 GB/s"));
-  REQUIRE(!shows(frame, L"Total PCIe RX:"));
+  REQUIRE(shows(frame, L"▾ GPU 1"));
+  REQUIRE(showsReading(frame, L"PCIe RX+TX", L"0.0 GB/s"));
+  REQUIRE(!shows(frame, L"Total PCIe RX"));
 
   radeon.pcieTrafficNote.clear();
   radeon.pcieEstimated = true;
@@ -529,10 +541,11 @@ TEST_CASE("Combined-only video replaces the split panels in bars and timelines")
   aiz::Frame frame;
   for (const auto cmd : {aiz::Command::ViewBars, aiz::Command::ViewTimelines}) {
     aiz::applyCommand(state, cfg, cmd);
+    if (cmd == aiz::Command::ViewTimelines) aiz::applyCommand(state, cfg, aiz::Command::CyclePreset);
     aiz::renderFrame(frame, {120, 90}, state, cfg, false);
-    REQUIRE(shows(frame, L"GPU0 Video (VCN): 31.0 %"));
-    REQUIRE(!shows(frame, L"GPU0 Enc:"));
-    REQUIRE(!shows(frame, L"GPU0 Dec:"));
+    REQUIRE(showsReading(frame, L"Video (VCN)", L"31.0 %"));
+    REQUIRE(!shows(frame, L" Enc"));
+    REQUIRE(!shows(frame, L" Dec"));
   }
   cfg.showGpuEnc = false;
   aiz::renderFrame(frame, {120, 90}, state, cfg, false);
@@ -575,7 +588,7 @@ TEST_CASE("Inference auto-hides, preserves per-server rates and renders the same
   REQUIRE(shows(frame, L"TTFT  50.0 ms"));
   aiz::applyCommand(state, cfg, aiz::Command::ViewTimelines);
   draw();
-  REQUIRE(shows(frame, L"Generation  0.0 tok/s"));
+  REQUIRE(showsReading(frame, L"Generation", L"0.0 tok/s"));
   REQUIRE(shows(frame, L"LLM  vLLM"));
   std::string error;
   state.overrideView = aiz::parseCustomView(R"({"version":1,"title":"Servers","layout":{

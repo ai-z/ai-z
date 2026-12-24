@@ -6,11 +6,14 @@
 #include <aiz/metrics/process_list.h>
 #include <aiz/tui/custom_view.h>
 
+#include <chrono>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -72,7 +75,13 @@ enum class Command {
   SortRam,
   SortVram,
   ToggleGpuOnly,
-  CycleProcessGpu,
+  CycleGpu,
+  CycleProcessGpu = CycleGpu,
+  ZoomIn,
+  ZoomOut,
+  ResetZoom,
+  CyclePreset,
+  CycleCpuMeters,
   SearchProcesses,
   PinProcess,
   ProcessPageUp,
@@ -103,39 +112,66 @@ struct KeyEvent {
   Command cmd = Command::None;
 };
 
+// Keep an independent scale per device/server even when an old peak
+// leaves the visible window or the ring buffer wraps.
+struct DashboardSeries final : Timeline {
+  DashboardSeries() : Timeline(240) {}
+  double maximumSeen = 0;
+};
+
 struct CustomGpuHistory {
-  Timeline usage{240};
-  Timeline power{240};
-  Timeline memoryActivity{240};
-  Timeline encoderUsage{240};
-  Timeline decoderUsage{240};
-  Timeline memoryClock{240};
-  Timeline hotspotC{240};
-  Timeline memoryTempC{240};
-  Timeline voltageMv{240};
-  Timeline fanRpm{240};
-  Timeline fanPct{240};
-  Timeline gttUsedGiB{240};
-  Timeline videoActivityPct{240};
-  Timeline pcieRx{240};
-  Timeline pcieTx{240};
-  Timeline pcieTotal{240};
+  DashboardSeries usage;
+  DashboardSeries smActivity;
+  DashboardSeries power;
+  DashboardSeries temperature;
+  DashboardSeries vram;
+  DashboardSeries clock;
+  DashboardSeries memoryActivity;
+  DashboardSeries encoderUsage;
+  DashboardSeries decoderUsage;
+  DashboardSeries memoryClock;
+  DashboardSeries throttled;
+  DashboardSeries hotspotC;
+  DashboardSeries memoryTempC;
+  DashboardSeries voltageMv;
+  DashboardSeries fanRpm;
+  DashboardSeries fanPct;
+  DashboardSeries gttUsedGiB;
+  DashboardSeries videoActivityPct;
+  DashboardSeries pcieRx;
+  DashboardSeries pcieTx;
+  DashboardSeries pcieTotal;
+  DashboardSeries pcieGen;
+  DashboardSeries pcieWidth;
+  DashboardSeries pcieEstimated;
 };
 
 struct InferenceHistory {
-  Timeline generation{240};
-  Timeline prompt{240};
+  DashboardSeries generation;
+  DashboardSeries prompt;
+  DashboardSeries queued;
+};
+
+using SampleClock = std::chrono::steady_clock;
+
+struct PollTime {
+  SampleClock::time_point time;
+  std::chrono::milliseconds interval;
 };
 
 struct CustomViewHistory {
+  // One timestamp per poll. Shorter histories (e.g. new servers) align at the right.
+  std::deque<PollTime> times;
   std::map<std::string, InferenceHistory> inference;
-  Timeline cpu{240};
-  Timeline hottestCore{240};
-  Timeline ram{240};
-  Timeline diskRead{240};
-  Timeline diskWrite{240};
-  Timeline networkRx{240};
-  Timeline networkTx{240};
+  DashboardSeries cpu;
+  DashboardSeries hottestCore;
+  DashboardSeries ram;
+  DashboardSeries diskRead;
+  DashboardSeries diskWrite;
+  DashboardSeries networkRx;
+  DashboardSeries networkTx;
+  DashboardSeries pcieRx;
+  DashboardSeries pcieTx;
   std::vector<CustomGpuHistory> gpus;
 };
 
@@ -253,7 +289,15 @@ struct ProcessView {
   int cursor = 0;
 };
 
-struct TuiState {
+enum class TimelinePreset { Activity, Saved, Inference, Training, Thermal };
+enum class CpuMeters { All, Busiest, Compact };
+
+struct DashboardSample {
+  TelemetrySnapshot latest;
+  CustomViewHistory customHistory;
+};
+
+struct TuiState : DashboardSample {
   Screen screen = Screen::Overview;
   Screen settingsFrom = Screen::Overview;
   Config draft;
@@ -261,6 +305,14 @@ struct TuiState {
   bool editingSettings() const { return screen == Screen::Config || screen == Screen::ViewSettings; }
   TimelineView timelineView = TimelineView::Timelines;
   std::size_t cpuBarsPage = 0;
+  int metricOffset = 0;
+  std::string timelineDevice;
+  std::set<std::string> foldedTimelines;
+  CpuMeters cpuMeters = CpuMeters::All;
+  TimelinePreset preset = TimelinePreset::Activity;
+  unsigned zoomSeconds = 0;  // 0 follows the app's history and refresh settings.
+  std::optional<DashboardSample> frozen;
+  std::size_t cursorAgo = 0;  // Polls before the newest frozen sample.
 
   // Simple per-screen cursors.
   int configSel = 0;
@@ -281,7 +333,6 @@ struct TuiState {
   std::string cycledCustomView;
   std::string overrideViewId;
   std::optional<ViewDefinition> overrideView;
-  CustomViewHistory customHistory;
   std::size_t customGpuCount = 0;
   std::vector<CpuProcessInfo> customCpuProcesses;
   std::vector<CpuProcessInfo> customRamProcesses;
@@ -292,9 +343,13 @@ struct TuiState {
   std::optional<i18n::MsgId> promptNotice;
 
   ProcessView processes;
-
-  // Timelines screen: latest telemetry snapshot.
-  TelemetrySnapshot latest;
+  // The process filter is also the session's GPU focus on dashboards 1–3.
+  std::optional<std::size_t> selectedGpu() const {
+    const auto index = processes.device;
+    if (latest.gpus.size() < 2 || !index || *index < 0 ||
+        static_cast<std::size_t>(*index) >= latest.gpus.size()) return std::nullopt;
+    return static_cast<std::size_t>(*index);
+  }
 
   // Device names for section titles (best-effort; may be empty until probed).
   std::string cpuDevice;
@@ -302,25 +357,6 @@ struct TuiState {
   std::string ramDevice;
   std::string diskDevice;
   std::string netDevice;
-
-  // Timelines history (oldest -> newest) for scrolling bars.
-  Timeline cpuTl{240};
-  Timeline cpuMaxTl{240};
-  std::vector<Timeline> gpuTls;
-  Timeline gpuMemUtilTl{240};
-  Timeline gpuClockTl{240};
-  Timeline gpuMemClockTl{240};
-  Timeline gpuEncTl{240};
-  Timeline gpuDecTl{240};
-  Timeline ramTl{240};
-  Timeline vramTl{240};
-  Timeline diskTl{240};
-  Timeline diskReadTl{240};
-  Timeline diskWriteTl{240};
-  Timeline netRxTl{240};
-  Timeline netTxTl{240};
-  Timeline pcieRxTl{240};
-  Timeline pcieTxTl{240};
 
   // Debug: increments each rendered frame.
   std::uint64_t tick = 0;
@@ -333,6 +369,7 @@ struct TuiState {
 struct Cell {
   wchar_t ch = L' ';
   std::uint16_t style = 0;
+  bool underline = false;
 };
 
 struct Frame {

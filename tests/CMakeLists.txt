@@ -80,6 +80,7 @@ if (AI_Z_BUILD_CLI)
   target_sources(ai-z-tests PRIVATE
     ../src/aiz/agent.cpp
     test_cpu_bars.cpp
+    test_monitoring.cpp
     test_benchmarks.cpp
     test_hardware.cpp
     test_processes.cpp
@@ -87,6 +88,7 @@ if (AI_Z_BUILD_CLI)
     test_custom_view.cpp
     test_inference.cpp
     ../src/aiz/tui/tui_core.cpp
+    ../src/aiz/tui/tui_monitoring.cpp
     ../src/aiz/tui/tui_settings.cpp
     ../src/aiz/tui/tui_benchmarks.cpp
     ../src/aiz/tui/tui_hardware.cpp
