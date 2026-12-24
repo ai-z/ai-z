@@ -1,6 +1,10 @@
 name: Upload to Launchpad PPA
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/launchpad-ppa.yml
+      - packaging/launchpad/**
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
@@ -32,10 +36,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test-resolute:
+    name: Build and install the latest stable tag on Ubuntu 26.04
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the Resolute-only path without signing or uploading
+        env:
+          PPA_SERIES: resolute
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends devscripts
+          tag=$(git tag --sort=-version:refname | grep -m1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$')
+          out="$RUNNER_TEMP/sources"
+          packaging/launchpad/build-source.sh "$tag" "$out"
+          test "$(find "$out" -name '*_source.changes' | wc -l)" -eq 1
+          cd "$out/resolute/check"
+          sudo apt-get build-dep -y --no-install-recommends ./
+          dpkg-buildpackage -b -us -uc -j4
+          sudo apt-get install -y --no-install-recommends ../ai-z_*_amd64.deb
+          ai-z --version | grep -Fx "AI-Z ${tag#v}"
+          ai-z --snapshot | jq -e 'has("devices")'
+
   package:
     name: Build and check signed sources (${{ inputs.series || 'all' }})
     if: >-
-      github.repository == 'ai-z/ai-z' &&
+      github.event_name != 'pull_request' && github.repository == 'ai-z/ai-z' &&
       (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
        github.ref == format('refs/tags/{0}', inputs.tag || github.ref_name))
     environment: launchpad
