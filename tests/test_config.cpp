@@ -90,10 +90,17 @@ TEST_CASE("Config saves the selected custom view without changing built-in setti
   aiz::Config cfg;
   cfg.customView = "user:custom=dashboard.json";
   cfg.showCpu = false;
+  cfg.showGpuPower = false;
+  cfg.showGpuTemp = false;
+  cfg.showVram = false;
   cfg.save();
   const auto loaded = aiz::Config::load();
   REQUIRE(loaded.customView == cfg.customView);
   REQUIRE(!loaded.showCpu);
+  REQUIRE(!loaded.showGpuPower);
+  REQUIRE(!loaded.showGpuTemp);
+  REQUIRE(!loaded.showVram);
+  REQUIRE(loaded.showVramBars);
   fs::remove(temp / "ai-z" / "config.ini");
   fs::remove(temp / "ai-z");
   fs::remove(temp);

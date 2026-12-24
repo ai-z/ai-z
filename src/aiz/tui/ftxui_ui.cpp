@@ -80,65 +80,6 @@ namespace aiz {
 
 namespace {
 
-static void ensureTimelineCapacity(Timeline& tl, std::size_t desiredCapacity) {
-  if (tl.capacity() >= desiredCapacity) return;
-  Timeline resized(desiredCapacity);
-  for (double v : tl.values()) {
-    resized.push(v);
-  }
-  tl = std::move(resized);
-}
-
-static void updateCustomHistory(TuiState& state, std::size_t capacity) {
-  auto& history = state.customHistory;
-  const auto& latest = state.latest;
-  const auto push = [&](Timeline& series, std::optional<double> value) {
-    ensureTimelineCapacity(series, capacity);
-    series.push(value.value_or(std::numeric_limits<double>::quiet_NaN()));
-  };
-  const auto pushSample = [&](Timeline& series, const std::optional<Sample>& value) {
-    push(series, value ? std::optional{value->value} : std::nullopt);
-  };
-  pushSample(history.cpu, latest.cpu);
-  pushSample(history.hottestCore, latest.cpuMax);
-  pushSample(history.ram, latest.ramPct);
-  pushSample(history.diskRead, latest.diskRead);
-  pushSample(history.diskWrite, latest.diskWrite);
-  pushSample(history.networkRx, latest.netRx);
-  pushSample(history.networkTx, latest.netTx);
-  std::erase_if(history.inference, [&](const auto& entry) {
-    return std::none_of(latest.inference.begin(), latest.inference.end(),
-                        [&](const auto& server) { return server.id == entry.first; });
-  });
-  for (const auto& server : latest.inference) {
-    auto& series = history.inference[server.id];
-    push(series.generation, server.generation);
-    push(series.prompt, server.prompt);
-  }
-  const auto gpuCount = std::min(state.customGpuCount, latest.gpus.size());
-  if (history.gpus.size() < gpuCount) history.gpus.resize(gpuCount);
-  for (std::size_t i = 0; i < gpuCount; ++i) {
-    auto& series = history.gpus[i];
-    const auto& gpu = latest.gpus[i];
-    push(series.usage, gpu.utilPct);
-    push(series.power, gpu.watts);
-    push(series.memoryActivity, gpu.memActivityPct);
-    push(series.encoderUsage, gpu.encoderUtilPct);
-    push(series.decoderUsage, gpu.decoderUtilPct);
-    push(series.memoryClock, gpu.memClockMHz);
-    push(series.hotspotC, gpu.hotspotC);
-    push(series.memoryTempC, gpu.memoryTempC);
-    push(series.voltageMv, gpu.voltageMv);
-    push(series.fanRpm, gpu.fanRpm);
-    push(series.fanPct, gpu.fanPct);
-    push(series.gttUsedGiB, gpu.gttUsedGiB);
-    push(series.videoActivityPct, gpu.videoActivityPct);
-    push(series.pcieRx, gpu.pcieRxMBps);
-    push(series.pcieTx, gpu.pcieTxMBps);
-    push(series.pcieTotal, gpu.pcieTotalGBps());
-  }
-}
-
 static std::vector<CpuProcessInfo> demoProcesses() {
   std::vector<CpuProcessInfo> processes;
   const char* names[] = {"inference", "renderer", "terminal", "editor", "worker", "indexer",
@@ -400,7 +341,7 @@ static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme, ftxui
           ++x;
           continue;
         }
-        if (static_cast<Style>(next.style) != currentStyle) {
+        if (static_cast<Style>(next.style) != currentStyle || next.underline != cell.underline) {
           break;
         }
         run.push_back(next.ch);
@@ -432,6 +373,7 @@ static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme, ftxui
       if (style.fg) elem = elem | color(*style.fg);
       if (style.bg) elem = elem | bgcolor(*style.bg);
       if (style.bold) elem = elem | bold;
+      if (cell.underline) elem = elem | underlined;
       if (currentStyle == Style::PromptButton) elem = elem | reflect(promptButton);
       lineElements.push_back(elem);
     }
@@ -481,8 +423,9 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
     return Command::Toggle;
   }
   
+  if (event == Event::Tab && (currentScreen == Screen::Overview || currentScreen == Screen::Timelines ||
+                              currentScreen == Screen::Processes)) return Command::CycleGpu;
   if (currentScreen == Screen::Processes) {
-    if (event == Event::Tab) return Command::CycleProcessGpu;
     if (event == Event::PageUp) return Command::ProcessPageUp;
     if (event == Event::PageDown) return Command::ProcessPageDown;
     if (event.is_character() && event.character().size() == 1) {
@@ -538,6 +481,11 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
     if (event == Event::PageDown) return Command::CustomPageDown;
   }
   if (currentScreen == Screen::Timelines) {
+    if (event == Event::Character('[')) return Command::ZoomOut;
+    if (event == Event::Character(']')) return Command::ZoomIn;
+    if (event == Event::Character('0')) return Command::ResetZoom;
+    if (event == Event::Character('t') || event == Event::Character('T')) return Command::CyclePreset;
+    if (event == Event::Character('m') || event == Event::Character('M')) return Command::CycleCpuMeters;
     if (event == Event::PageUp) return Command::CpuBarsPageUp;
     if (event == Event::PageDown) return Command::CpuBarsPageDown;
   }
@@ -688,24 +636,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   }
 #endif
 
-  // Ensure timeline capacity
-  ensureTimelineCapacity(state.cpuTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.cpuMaxTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.gpuMemUtilTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.gpuClockTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.gpuMemClockTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.gpuEncTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.gpuDecTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.ramTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.vramTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.diskTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.diskReadTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.diskWriteTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.netRxTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.netTxTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.pcieRxTl, cfg.timelineSamples);
-  ensureTimelineCapacity(state.pcieTxTl, cfg.timelineSamples);
-
   // Hardware probe cache
   HardwareInfo hwCache;
 
@@ -778,7 +708,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   std::uint64_t uiTick = 0;
   std::atomic<bool> running{true};
   std::mutex stateMutex;
-  std::size_t customHistorySamples = 240;
 
   std::optional<std::uint32_t> smokeMs;
   if (const char* v = std::getenv("AI_Z_TUI_SMOKE_MS")) {
@@ -863,37 +792,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     int rows = ftxui::Terminal::Size().dimy;
     std::lock_guard lock(stateMutex);
     finishImport();
-    
-    // Ensure timeline capacity for current width
-    const std::size_t desiredSamples =
-        std::max<std::size_t>(cfg.timelineSamples, static_cast<std::size_t>(std::max(0, cols)));
-    customHistorySamples = std::clamp<std::size_t>(desiredSamples, 1, 4096);
-    ensureTimelineCapacity(state.cpuTl, desiredSamples);
-    ensureTimelineCapacity(state.cpuMaxTl, desiredSamples);
-    ensureTimelineCapacity(state.gpuMemUtilTl, desiredSamples);
-    ensureTimelineCapacity(state.gpuClockTl, desiredSamples);
-    ensureTimelineCapacity(state.gpuMemClockTl, desiredSamples);
-    ensureTimelineCapacity(state.gpuEncTl, desiredSamples);
-    ensureTimelineCapacity(state.gpuDecTl, desiredSamples);
-    ensureTimelineCapacity(state.ramTl, desiredSamples);
-    ensureTimelineCapacity(state.vramTl, desiredSamples);
-    ensureTimelineCapacity(state.diskTl, desiredSamples);
-    ensureTimelineCapacity(state.diskReadTl, desiredSamples);
-    ensureTimelineCapacity(state.diskWriteTl, desiredSamples);
-    ensureTimelineCapacity(state.netRxTl, desiredSamples);
-    ensureTimelineCapacity(state.netTxTl, desiredSamples);
-    ensureTimelineCapacity(state.pcieRxTl, desiredSamples);
-    ensureTimelineCapacity(state.pcieTxTl, desiredSamples);
-
-    // Per-GPU timelines
-    if (state.gpuTls.size() != gpuCount) {
-      state.gpuTls.clear();
-      state.gpuTls.reserve(gpuCount);
-      for (unsigned int i = 0; i < gpuCount; ++i) state.gpuTls.emplace_back(desiredSamples);
-    }
-    for (unsigned int i = 0; i < gpuCount; ++i) {
-      ensureTimelineCapacity(state.gpuTls[i], desiredSamples);
-    }
     
     // Render to Frame
     Frame frame;
@@ -1151,9 +1049,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       std::optional<Sample> cpu, disk, diskRead, diskWrite, netRx, netTx;
       std::vector<CpuCoreUsage> cpuCores;
       std::optional<RamUsage> ram;
-      std::optional<Sample> ramPct, vramPct, gpuMemUtil, pcieRx, pcieTx;
-      std::optional<Sample> gpuClock, gpuMemClock, gpuEnc, gpuDec;
-      std::vector<std::optional<Sample>> gpuSamples(gpuCount);
+      std::optional<Sample> ramPct, pcieRx, pcieTx;
       std::vector<std::optional<ncurses::GpuTelemetry>> gpuTel(gpuCount);
       
       if (debugMode) {
@@ -1177,25 +1073,18 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         ramPct = Sample{ramPctV, "%", "debug"};
 
         const double util = dbgGpu.next();
-        gpuSamples[0] = Sample{util, "%", "debug"};
-        vramPct = Sample{dbgVramPct.next(), "%", "debug"};
-        gpuMemUtil = Sample{util * 0.8, "%", "debug"};
-        gpuClock = Sample{1500.0 + util * 5.0, "MHz", "debug"};
-        gpuMemClock = Sample{8000.0 + util * 10.0, "MHz", "debug"};
-        gpuEnc = Sample{util * 0.3, "%", "debug"};
-        gpuDec = Sample{util * 0.2, "%", "debug"};
-
         ncurses::GpuTelemetry gt;
         gt.utilPct = util;
+        gt.smActivePct = util * (0.6 + 0.3 * std::sin(uiTick * 0.14));
         gt.memUtilPct = util * 0.8;
         gt.vramUsedGiB = 4.0 + (dbgVramPct.next() / 100.0) * 20.0;
         gt.vramTotalGiB = 24.0;
         gt.watts = dbgGpuW.next();
         gt.tempC = dbgGpuTemp.next();
         gt.gpuClockMHz = static_cast<unsigned int>(1500 + util * 5);
-        gt.memClockMHz = static_cast<unsigned int>(gpuMemClock->value);
-        gt.encoderUtilPct = gpuEnc->value;
-        gt.decoderUtilPct = gpuDec->value;
+        gt.memClockMHz = static_cast<unsigned int>(8000 + util * 10);
+        gt.encoderUtilPct = util * 0.3;
+        gt.decoderUtilPct = util * 0.2;
         gt.hotspotC = *gt.tempC + 12;
         gt.memoryTempC = *gt.tempC + 6;
         gt.powerLimitWatts = 300;
@@ -1217,6 +1106,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         for (unsigned int i = 1; i < gpuCount; ++i) {
           auto device = gt;
           device.utilPct = std::clamp(util + (i % 2 == 0 ? 11.0 : -14.0) * i, 0.0, 100.0);
+          device.smActivePct = *device.utilPct * (0.6 + 0.3 * std::sin(uiTick * 0.14 + i));
           device.memUtilPct = *device.utilPct * 0.8;
           device.encoderUtilPct = *device.utilPct * 0.3;
           device.decoderUtilPct = *device.utilPct * 0.2;
@@ -1225,6 +1115,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           device.watts = *gt.watts * (1.0 - 0.15 * i);
           device.tempC = *gt.tempC + i * 2.0;
           device.hotspotC = *device.tempC + 8;
+          device.throttled = *device.tempC > 88;
           device.memoryTempC = *device.tempC + 4;
           // Exercise both video layouts in the simulated GPU Fleet.
           if (i == 1) {
@@ -1234,7 +1125,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           device.videoActivityPct = *device.utilPct * 0.4;
           device.vramUsedGiB = *gt.vramUsedGiB * (1.0 - 0.12 * i);
           device.gpuClockMHz = *gt.gpuClockMHz - i * 100;
-          gpuSamples[i] = Sample{*device.utilPct, "%", "debug"};
+          pcieRx->value += *device.pcieRxMBps;
+          pcieTx->value += *device.pcieTxMBps;
           gpuTel[i] = device;
         }
       } else {
@@ -1249,24 +1141,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
 
         std::optional<ncurses::GpuPcieThroughput> pcie;
         gpuSampler.snapshot(gpuTel, pcie);
-
-        for (unsigned int i = 0; i < gpuCount; ++i) {
-          if (i < gpuTel.size() && gpuTel[i] && gpuTel[i]->utilPct) {
-            gpuSamples[i] = Sample{*gpuTel[i]->utilPct, "%", gpuTel[i]->source};
-          }
-        }
-
-        if (!gpuTel.empty() && gpuTel[0]) {
-          const auto& g = *gpuTel[0];
-          if (g.memUtilPct) gpuMemUtil = Sample{*g.memUtilPct, "%", g.source};
-          if (g.vramUsedGiB && g.vramTotalGiB && *g.vramTotalGiB > 0.0) {
-            vramPct = Sample{100.0 * (*g.vramUsedGiB / *g.vramTotalGiB), "%", g.source};
-          }
-          if (g.gpuClockMHz) gpuClock = Sample{static_cast<double>(*g.gpuClockMHz), "MHz", g.source};
-          if (g.memClockMHz) gpuMemClock = Sample{static_cast<double>(*g.memClockMHz), "MHz", g.source};
-          if (g.encoderUtilPct) gpuEnc = Sample{*g.encoderUtilPct, "%", g.source};
-          if (g.decoderUtilPct) gpuDec = Sample{*g.decoderUtilPct, "%", g.source};
-        }
 
         if (pcie) {
           pcieRx = Sample{pcie->rxMBps, "MB/s", pcie->source};
@@ -1359,16 +1233,10 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       state.latest.diskWrite = diskWrite;
       state.latest.netRx = netRx;
       state.latest.netTx = netTx;
-      if (!gpuSamples.empty()) state.latest.gpu = gpuSamples[0];
-      state.latest.gpuMemUtil = gpuMemUtil;
-      state.latest.gpuClock = gpuClock;
-      state.latest.gpuMemClock = gpuMemClock;
-      state.latest.gpuEnc = gpuEnc;
-      state.latest.gpuDec = gpuDec;
       state.latest.pcieRx = pcieRx;
       state.latest.pcieTx = pcieTx;
+      state.latest.ram = ram;
       state.latest.ramPct = ramPct;
-      state.latest.vramPct = vramPct;
       state.latest.ramText = ncurses::formatRamText(ram);
       state.latest.cpuTempsC = debugMode ? std::vector<double>{dbgGpuTemp.next()} : ncurses::readCpuTemperatures();
       
@@ -1381,6 +1249,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           const auto& gt = *gpuTel[i];
           static_cast<GpuSensors&>(gs) = gt;
           gs.watts = gt.watts;
+          gs.smActivePct = gt.smActivePct;
           gs.memUtilPct = gt.memUtilPct;
           if (debugMode || gt.source == "nvml") gs.memActivityPct = gt.memUtilPct;
           if (!gt.name.empty()) {
@@ -1388,9 +1257,9 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
             state.gpuDeviceNames[i] = gt.name;
           }
         }
-        if (!gs.utilPct && i < gpuSamples.size() && gpuSamples[i]) gs.utilPct = gpuSamples[i]->value;
         state.latest.gpus.push_back(std::move(gs));
       }
+      if (!state.customGpuCount) state.latest.gpus.clear();  // No device behind the fallback probe slot.
       if (!cfg.inference.enabled) state.latest.inference.clear();
       else if (debugMode) {
         InferenceTelemetry demo;
@@ -1401,47 +1270,23 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         demo.address = ":8080";
         demo.source = "simulated";
         demo.generation = 45.0 + 6 * std::sin(uiTick * 0.25);
+        demo.prompt = uiTick % 40 < 4 ? 924.8 : 0.0;
         demo.lastGeneration = 46.3;
         demo.lastPrompt = 924.8;
         demo.active = 1;
-        demo.queued = 0;
+        demo.queued = uiTick % 40 < 4 ? 2 : 0;
         demo.contextUsed = 9200 + uiTick % 1000;
         demo.contextSize = 32768;
         state.latest.inference = {std::move(demo)};
       }
-      updateCustomHistory(state, customHistorySamples);
+      updateDashboardHistory(state, cfg);
       state.customCpuProcesses = std::move(cpuProcesses);
       state.customRamProcesses = std::move(ramProcesses);
-      
-      // Update timelines
-      state.cpuTl.push(cpu ? cpu->value : 0.0);
-      state.cpuMaxTl.push(state.latest.cpuMax ? state.latest.cpuMax->value : 0.0);
-      state.gpuMemUtilTl.push(gpuMemUtil ? gpuMemUtil->value : 0.0);
-      state.gpuClockTl.push(gpuClock ? gpuClock->value : 0.0);
-      state.gpuMemClockTl.push(gpuMemClock ? gpuMemClock->value : 0.0);
-      state.gpuEncTl.push(gpuEnc ? gpuEnc->value : 0.0);
-      state.gpuDecTl.push(gpuDec ? gpuDec->value : 0.0);
-      state.ramTl.push(ramPct ? ramPct->value : 0.0);
-      state.vramTl.push(vramPct ? vramPct->value : 0.0);
-      state.diskReadTl.push(diskRead ? diskRead->value : 0.0);
-      state.diskWriteTl.push(diskWrite ? diskWrite->value : 0.0);
-      state.netRxTl.push(netRx ? netRx->value : 0.0);
-      state.netTxTl.push(netTx ? netTx->value : 0.0);
-      state.pcieRxTl.push(pcieRx ? pcieRx->value : std::numeric_limits<double>::quiet_NaN());
-      state.pcieTxTl.push(pcieTx ? pcieTx->value : std::numeric_limits<double>::quiet_NaN());
       
       if (showProcesses && state.screen == Screen::Processes)
         updateProcesses(state, std::move(procRows));
 
       consumeProbe();
-      
-      // Per-GPU timelines
-      for (unsigned int i = 0; i < gpuCount; ++i) {
-        const auto& s = (i < gpuSamples.size()) ? gpuSamples[i] : std::optional<Sample>{};
-        if (i < state.gpuTls.size()) {
-          state.gpuTls[i].push(s ? s->value : 0.0);
-        }
-      }
       
       const long targetMs = static_cast<long>(cfg.refreshMs);
       stateLock.unlock();

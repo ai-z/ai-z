@@ -28,6 +28,7 @@ struct GpuTelemetry : GpuSensors {
   std::optional<double> watts;
   std::string name;
   std::string source;
+  std::optional<double> smActivePct;  // Busy streaming multiprocessors, 0–100%.
 };
 
 std::optional<GpuTelemetry> readGpuTelemetryPreferNvml(unsigned int index);

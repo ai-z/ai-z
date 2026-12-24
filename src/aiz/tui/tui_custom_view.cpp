@@ -103,9 +103,7 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
     case ViewMetric::RamSummary: return latest.ramPct ? text(latest.ramText) : Reading{};
     case ViewMetric::GpuUsage: return gpu ? number(gpu->utilPct, "%") : Reading{};
     case ViewMetric::GpuPower: return gpu ? number(gpu->watts, "W") : Reading{};
-    case ViewMetric::GpuVramUsage:
-      return gpu && gpu->vramUsedGiB && gpu->vramTotalGiB && *gpu->vramTotalGiB > 0
-          ? number(100.0 * *gpu->vramUsedGiB / *gpu->vramTotalGiB, "%") : Reading{};
+    case ViewMetric::GpuVramUsage: return gpu ? number(gpu->vramPercent(), "%") : Reading{};
     case ViewMetric::GpuVramUsed: return gpu ? number(gpu->vramUsedGiB, "GiB") : Reading{};
     case ViewMetric::GpuVramTotal: return gpu ? number(gpu->vramTotalGiB, "GiB") : Reading{};
     case ViewMetric::GpuIndex:
@@ -150,7 +148,7 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
   return {};
 }
 
-const Timeline* timelineFor(const TuiState& state, ViewMetric metric, Binding binding) {
+const DashboardSeries* timelineFor(const TuiState& state, ViewMetric metric, Binding binding) {
   const auto& history = state.customHistory;
   const auto* gpu = binding.gpu < state.customGpuCount && binding.gpu < history.gpus.size()
       ? &history.gpus[binding.gpu] : nullptr;
@@ -194,6 +192,7 @@ struct CustomCanvas {
   int first;
   int last;
   Style labelStyle;
+  const CustomViewHistory* overviewHistory;
 
   bool visible(int y, int height = 1) const { return y < last && y + height > first; }
   int screenY(int y) const { return y - first + 1; }
@@ -202,15 +201,40 @@ struct CustomCanvas {
     if (visible(y)) line(frame, x, screenY(y), w, content, style);
   }
 
+  bool showScale(int w, int height) const { return overviewHistory && w >= 36 && height >= 4; }
+
   void graph(int x, int y, int w, int height, const Timeline& history, double maxValue,
-             int window, TimelineAgg aggregation, TimelineGraphStyle style, Style accent) const {
+             const Config& cfg, TimelineGraphStyle style, Style accent, bool percent = false) const {
     if (!visible(y, height) || w <= 0) return;
+    if (showScale(w, height)) {
+      const auto upper = percent ? L"100%" : numberText(maxValue);
+      const int axis = std::max(7, static_cast<int>(upper.size()) + 1);
+      for (int row = 0; row < height; ++row) {
+        std::wstring tick;
+        if (row == 0) tick = upper;
+        else if (row == height - 1) tick = percent ? L"0%" : L"0";
+        else if (height >= 7 && row == height / 2 && height % 2 == 1)
+          tick = percent ? L"50%" : numberText(maxValue / 2);
+        const int length = static_cast<int>(tick.size());
+        text(x + axis - length - 1, y + row, length, tick, Style::Muted);
+        text(x + axis, y + row, 1, tick.empty() ? L"│" : L"┤", Style::Muted);
+      }
+      x += axis + 1;
+      w -= axis + 1;
+    }
+    if (w <= 0) return;
     Frame chart;
     chart.resize(w, height);
-    drawScrollingBars(chart, 0, 0, height, w, history, maxValue, window, aggregation, style, accent, true);
+    if (overviewHistory) {
+      drawOverviewHistory(chart, *overviewHistory, cfg, history, maxValue, style, accent);
+    } else {
+      const int window = std::clamp(cfg.timelineSamples, 1u, 4096u);
+      drawScrollingBars(chart, 0, 0, height, w, history, maxValue, window, cfg.timelineAgg, style, accent, true);
+    }
     for (int row = 0; row < height; ++row) {
       if (!visible(y + row)) continue;
-      for (int col = 0; col < w; ++col) frame.at(x + col, screenY(y + row)) = chart.at(col, row);
+      for (int col = 0; col < w; ++col)
+        frame.at(x + col, screenY(y + row)) = chart.at(col, row);
     }
   }
 
@@ -262,6 +286,10 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   }
 
   auto reading = readMetric(state, node.metric, binding);
+  if (canvas.overviewHistory && node.metric == ViewMetric::RamSummary && state.latest.ram) {
+    const auto& ram = *state.latest.ram;
+    reading.text = ramAmount(ram.usedGiB, ram.totalGiB, w - static_cast<int>(textWidth(label)) - 2);
+  }
   const bool convert = cfg.fahrenheit && reading.unit == "\xC2\xB0" "C";
   if (convert) {
     if (reading.number) reading.number = displayTemperature(*reading.number, cfg);
@@ -293,19 +321,31 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
     return;
   }
 
-  const auto* history = timelineFor(state, node.metric, binding);
+  const auto* series = timelineFor(state, node.metric, binding);
+  const Timeline* history = series;
   std::optional<Timeline> converted;
   if (history && convert) {
     converted.emplace(history->capacity());
     for (const auto sample : history->values()) converted->push(displayTemperature(sample, cfg));
     history = &*converted;
   }
-  const int sampleWindow = static_cast<int>(std::clamp<std::size_t>(cfg.timelineSamples, 1, 4096));
   const bool percent = isPercentViewMetric(node.metric);
-  const double peak = history ? history->maxLast(static_cast<std::size_t>(sampleWindow)) : 0;
-  const double maxValue = percent ? 100.0 : std::max(1.0, peak);
+  const auto sampleWindow = std::clamp(cfg.timelineSamples, 1u, 4096u);
+  const double peak = history && !percent ? history->maxLast(sampleWindow) : 0;
+  double maxValue = percent ? 100.0 : std::max(1.0, peak);
+  if (canvas.overviewHistory && series && !percent)
+    maxValue = dashboardRateScale(series->maximumSeen);
   auto heading = title;
-  if (!percent && std::isfinite(peak) && peak >= 0 && history && history->size() != 0) {
+  if (state.dashboard() == Screen::Overview && node.metric == ViewMetric::CpuUsage) {
+    const auto hottest = busiestCpu(state.latest);
+    if (!hottest.empty()) {
+      auto suffix = L"   " + std::wstring(msg::tr(MsgId::MonBusiest)) + L" " + hottest;
+      if (textWidth(heading + suffix) > static_cast<std::size_t>(w)) suffix = L"  " + hottest;
+      if (textWidth(heading + suffix) <= static_cast<std::size_t>(w)) heading += suffix;
+    }
+  }
+  if (!percent && !canvas.showScale(w, node.height) && std::isfinite(peak) &&
+      peak >= 0 && history && history->size() != 0) {
     const auto suffix = L" / " + numberText(maxValue, reading.unit);
     if (textWidth(heading) + textWidth(suffix) <= static_cast<std::size_t>(w)) heading += suffix;
   }
@@ -315,34 +355,46 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
     canvas.text(x + offset, y, w - offset, std::wstring_view(heading).substr(label.size()),
                 hasNumber ? accent : Style::Muted);
   }
-  if (history) canvas.graph(x, y + 1, w, node.height, *history, maxValue, sampleWindow,
-                            cfg.timelineAgg, node.graphStyle.value_or(TimelineGraphStyle::Braille), accent);
+  int height = node.height;
+  if (canvas.overviewHistory && node.metric == ViewMetric::CpuUsage && canvas.visible(y + height))
+    height -= drawOverviewCores(canvas.frame, canvas.screenY(y + height), height - 3, state, cfg);
+  if (history) canvas.graph(x, y + 1, w, height, *history, maxValue, cfg,
+                            node.graphStyle.value_or(TimelineGraphStyle::Braille), accent, percent);
 }
 
-// Use the same rows in Timelines and in scrollable custom dashboards.
+bool hasGenerationChart(const InferenceTelemetry& server) {
+  return server.engine != "Ollama" && server.source != "unavailable" &&
+         server.source != "file" && server.source != "journal";
+}
+
 int inferencePanel(const CustomCanvas* canvas, const TuiState& state, const Config& cfg,
-                   int x, int top, int width, int budget) {
+                   int x, int top, int width, int graphHeight) {
   if (!cfg.inference.enabled) return 0;
   int y = top;
-  for (std::size_t i = 0; i < state.latest.inference.size() && y < top + budget; ++i) {
+  for (std::size_t i = 0; i < state.latest.inference.size(); ++i) {
     const auto& server = state.latest.inference[i];
     std::wstring title = L"LLM  " + wideText(server.engine);
     if (server.pid) title += L"  PID " + std::to_wstring(server.pid);
-    if (!server.address.empty()) title += L"  " + wideText(server.address);
-    title += L"  [" + wideText(server.source) + L"]";
     if (!server.model.empty()) title += L"  " + wideText(server.model);
+    const auto detail = L"  " + wideText(server.address) + L"  [" + wideText(server.source) + L"]";
+    if (textWidth(title + detail) <= static_cast<std::size_t>(width)) title += detail;
     if (canvas) canvas->heading(x, y, width, title);
     ++y;
-    if (server.engine == "Ollama" || server.source == "unavailable" || y == top + budget) continue;
+    if (server.engine == "Ollama" || server.source == "unavailable") continue;
 
     std::wstring rates = L"Generation  ";
     rates += server.generation ? numberText(*server.generation, "tok/s") : L"N/A";
+    // Keep units and numbers together. A partial token count or rate can be
+    // mistaken for a much smaller reading on short lines.
+    const auto append = [width](std::wstring& line, const std::wstring& part) {
+      return appendIfFits(line, part, width);
+    };
     if (server.prompt && (!server.lastPrompt || *server.prompt > 0))
-      rates += L"   Prompt  " + numberText(*server.prompt, "tok/s");
+      append(rates, L"Prompt  " + numberText(*server.prompt, "tok/s"));
     if (server.lastGeneration)
-      rates += (server.engine == "vLLM" ? L"   Log avg  " : L"   Last  ") + numberText(*server.lastGeneration, "tok/s");
+      append(rates, (server.engine == "vLLM" ? L"Log avg  " : L"Last  ") + numberText(*server.lastGeneration, "tok/s"));
     if (server.lastPrompt)
-      rates += (server.engine == "vLLM" ? L"   Log prompt  " : L"   Last prompt  ") + numberText(*server.lastPrompt, "tok/s");
+      append(rates, (server.engine == "vLLM" ? L"Log prompt  " : L"Last prompt  ") + numberText(*server.lastPrompt, "tok/s"));
     if (canvas) canvas->text(x, y, width, rates);
     ++y;
     std::wstring extra;
@@ -351,24 +403,29 @@ int inferencePanel(const CustomCanvas* canvas, const TuiState& state, const Conf
       std::snprintf(buffer, sizeof(buffer), "%.0f", n);
       return wideText(buffer);
     };
-    if (server.active) extra += L"Active  " + whole(*server.active) + L"   ";
-    if (server.queued) extra += L"Queued  " + whole(*server.queued) + L"   ";
-    if (server.kvPct) extra += L"KV cache  " + numberText(*server.kvPct, "%") + L"   ";
-    if (server.ttftMs) extra += L"TTFT  " + numberText(*server.ttftMs, "ms") + L"   ";
-    if (server.contextUsed && server.contextSize)
-      extra += L"Context  " + whole(*server.contextUsed) + L" / " + whole(*server.contextSize);
-    if (!extra.empty() && y < top + budget) {
+    if (server.active) append(extra, L"Active  " + whole(*server.active));
+    if (server.queued) append(extra, L"Queued  " + whole(*server.queued));
+    if (server.kvPct) append(extra, L"KV cache  " + numberText(*server.kvPct, "%"));
+    if (server.ttftMs) append(extra, L"TTFT  " + numberText(*server.ttftMs, "ms"));
+    if (server.contextUsed && server.contextSize) {
+      const auto used = whole(*server.contextUsed);
+      const auto size = whole(*server.contextSize);
+      if (!append(extra, L"Context  " + used + L" / " + size))
+        append(extra, L"Ctx " + used + L"/" + size);
+    }
+    if (!extra.empty()) {
       if (canvas) canvas->text(x, y, width, extra);
       ++y;
     }
-    const int height = std::min(2, top + budget - y);
-    if (height <= 0 || server.source == "file" || server.source == "journal") continue;
+    const int height = state.dashboard() == Screen::Overview ? graphHeight : std::min(2, graphHeight);
+    if (height <= 0 || !hasGenerationChart(server)) continue;
     if (canvas && canvas->visible(y, height) && width > 0) {
       const auto* history = timelineFor(state, ViewMetric::LlmGeneration, Binding{.llm = i});
       if (history) {
-        const int window = std::clamp<int>(cfg.timelineSamples, 1, 4096);
-        const auto peak = std::max(1.0, history->maxLast(window));
-        canvas->graph(x, y, width, height, *history, peak, window, cfg.timelineAgg, TimelineGraphStyle::Braille,
+        const auto window = std::clamp(cfg.timelineSamples, 1u, 4096u);
+        const auto maximum = canvas->overviewHistory ? dashboardRateScale(history->maximumSeen)
+                                                     : std::max(1.0, history->maxLast(window));
+        canvas->graph(x, y, width, height, *history, maximum, cfg, TimelineGraphStyle::Braille,
                       metricAccent(cfg, ViewMetric::LlmGeneration));
       }
     }
@@ -382,7 +439,7 @@ int layout(const ViewNode& node, const TuiState& state, const Config& cfg, const
            Binding binding, int x, int y, int w) {
   constexpr int gap = 2;
   if (node.type == ViewWidget::InferencePanel)
-    return inferencePanel(canvas, state, cfg, x, y, w, static_cast<int>(state.latest.inference.size()) * 5);
+    return inferencePanel(canvas, state, cfg, x, y, w, node.height);
   if (node.type == ViewWidget::GpuVideoBars) {
     // Keep explicitly requested encoder/decoder metrics independent. Only
     // this widget changes which bars it draws for the current adapter.
@@ -495,15 +552,140 @@ const ViewEntry* currentCustomEntry(const TuiState& state, const Config& cfg) {
   return selected ? &state.customViews[*selected] : nullptr;
 }
 
+struct DashboardLayout {
+  int rows = 0;
+  int gpuCount = 0;
+  int gpuHeight = 0;
+};
+
+static void drawDashboard(const DashboardLayout& fit, const ViewDefinition& view, const TuiState& state,
+                          const Config& cfg, const CustomCanvas& canvas) {
+  int top = 0;
+  const int width = canvas.frame.width;
+  for (int i = 0; i < fit.gpuCount; ++i) {
+    if (canvas.visible(top)) drawGpuSummary(canvas.frame, canvas.screenY(top), i, state, cfg);
+    ++top;
+    if (fit.gpuHeight && i < static_cast<int>(state.customHistory.gpus.size())) {
+      canvas.graph(0, top, width, fit.gpuHeight, state.customHistory.gpus[i].usage, 100, cfg,
+                   TimelineGraphStyle::Braille, metricAccent(cfg, ViewMetric::GpuUsage), true);
+    }
+    top += fit.gpuHeight;
+  }
+  layout(view.layout, state, cfg, &canvas, {}, 0, top, width);
+}
+
+// Adapt a copy after applying the saved settings so resizing never changes
+// the preset, saved row counts or the option keys used by the view editor.
+static void compactOverview(ViewNode& node, bool shortScreen) {
+  if (node.type == ViewWidget::Timeline) {
+    if (node.metric == ViewMetric::NetworkRx || node.metric == ViewMetric::NetworkTx)
+      node.type = ViewWidget::Value;
+    else if (node.metric == ViewMetric::CpuUsage && shortScreen)
+      node.height = 1;
+  }
+  if (node.type == ViewWidget::InferencePanel && shortScreen) node.height = 0;
+  for (auto& child : node.children) compactOverview(child, shortScreen);
+}
+
+// Disk rates become charts only once all four I/O graphs can have two
+// rows each. In smaller spaces give the available rows to RX and TX first.
+static void fitIoCharts(ViewNode& io, int rows) {
+  int available = rows - 1 - static_cast<int>(io.children.size());  // Section and reading labels.
+  int charts = available >= 8 ? 4 : available >= 2 ? 2 : 0;
+  const bool includeDisk = charts == 4;
+  for (auto& child : io.children) {
+    const bool network = child.metric == ViewMetric::NetworkRx || child.metric == ViewMetric::NetworkTx;
+    const bool disk = child.metric == ViewMetric::DiskRead || child.metric == ViewMetric::DiskWrite;
+    if (!charts || !(network || (includeDisk && disk))) continue;
+    child.type = ViewWidget::Timeline;
+    child.height = available / charts;
+    available -= child.height;
+    --charts;
+  }
+}
+
+static DashboardLayout fitDashboard(ViewDefinition& view, const TuiState& state, const Config& cfg,
+                                    int width, int room) {
+  DashboardLayout fit;
+  const auto measure = [&](const ViewNode& node) {
+    return layout(node, state, cfg, nullptr, {}, 0, 0, width);
+  };
+  if (state.dashboard() != Screen::Overview) {
+    fit.rows = measure(view.layout);
+    return fit;
+  }
+
+  const auto options = cfg.viewOptions.find(kSystemOverview);
+  if (options == cfg.viewOptions.end() || !options->second.contains("hideGpus") || options->second.at("hideGpus") != 1)
+    fit.gpuCount = static_cast<int>(state.latest.gpus.size());
+
+  // Locate the enabled sections of the built-in preset after applying V.
+  // User-authored views keep their original widget heights and row counts.
+  ViewNode *cpu = nullptr, *inference = nullptr, *io = nullptr, *table = nullptr;
+  bool stacked = false;
+  for (auto& section : view.layout.children) {
+    if (section.type == ViewWidget::Timeline && section.metric == ViewMetric::CpuUsage) cpu = &section;
+    if (section.type == ViewWidget::InferencePanel) {
+      inference = &section;
+      inference->height = 2;
+    }
+    if (section.type != ViewWidget::Row) continue;
+    stacked = width < section.stackBelow;
+    for (auto& child : section.children) {
+      if (child.type == ViewWidget::Column) io = &child;
+      if (child.type == ViewWidget::ProcessTable) table = &child;
+    }
+  }
+  const bool automatic = table && !table->processRows;
+  if (automatic) table->processRows = 6;
+
+  fit.rows = fit.gpuCount + measure(view.layout);
+  if (fit.rows > room) {
+    compactOverview(view.layout, room < 20 || stacked);
+    fit.rows = fit.gpuCount + measure(view.layout);
+  }
+  if (fit.rows > room) return fit;
+
+  // Grow the upper charts together. Reserve three shares for the lower
+  // section, which contains several charts beside one process table.
+  const int servers = inference && cfg.inference.enabled
+      ? static_cast<int>(std::count_if(state.latest.inference.begin(), state.latest.inference.end(),
+                                      hasGenerationChart)) : 0;
+  const int upper = fit.gpuCount + servers + (cpu ? 1 : 0);
+  int extra = room - fit.rows;
+  const int share = extra / std::max(1, upper + (io || automatic ? 3 : 0));
+  fit.gpuHeight = share;
+  if (cpu) cpu->height += share;
+  if (inference) inference->height += share;
+  extra -= upper * share;
+
+  if (automatic && (stacked || !io)) {
+    const int more = std::min(32 - table->processRows, io ? extra / 3 : extra);
+    table->processRows += more;
+    extra -= more;
+  }
+  if (io) {
+    int rows = measure(*io);
+    if (table && !stacked) rows = std::max(rows, measure(*table));
+    rows += extra;
+    if (automatic && !stacked) table->processRows = std::clamp(rows - 2, 1, 32);
+    fitIoCharts(*io, rows);
+  } else if (cpu) {
+    cpu->height += extra;
+  }
+  fit.rows = fit.gpuCount * (1 + fit.gpuHeight) + measure(view.layout);
+  return fit;
+}
+
 int maxCustomScroll(const TuiState& state, const Config& cfg, const Viewport& vp) {
-  const auto view = activeCustomView(state, cfg);
+  auto view = activeCustomView(state, cfg);
   if (!view || vp.width <= 0) return 0;
-  const auto rows = layout(view->layout, state, cfg, nullptr, {}, 0, 0, vp.width);
+  const auto rows = fitDashboard(*view, state, cfg, vp.width, vp.height - 3).rows;
   return std::max(0, rows - std::max(0, vp.height - 3));
 }
 
 void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg, int headerWidth) {
-  const auto view = activeCustomView(state, cfg);
+  auto view = activeCustomView(state, cfg);
   if (!view) {
     if (frame.height >= 3) line(frame, 0, 1, frame.width, msg::tr(MsgId::CustomNoViews), Style::Warning);
     return;
@@ -523,6 +705,7 @@ void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg, in
               std::to_wstring(position) + L"/" + std::to_wstring(total);
   } else if (overview) {
     heading = L"AI-Z  " + std::wstring(msg::tr(MsgId::Overview));
+    if (textWidth(heading) > static_cast<std::size_t>(headerWidth)) heading = msg::tr(MsgId::OverviewShort);
   } else {
     heading = msg::tr(MsgId::FooterViewCustom);
   }
@@ -536,12 +719,14 @@ void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg, in
   line(frame, 0, 0, headerWidth, heading, Style::Header);
   if (frame.height < 3) return;
   const int bodyRows = frame.height - (state.editingSettings() ? 1 : 3);
-  const int total = layout(view->layout, state, cfg, nullptr, {}, 0, 0, frame.width);
+  const auto fit = fitDashboard(*view, state, cfg, frame.width, bodyRows);
+  const int total = fit.rows;
   const int maxScroll = std::max(0, total - bodyRows);
   const int scroll = std::clamp(state.customScroll, 0, maxScroll);
   if (bodyRows > 0) {
-    const CustomCanvas canvas{frame, scroll, scroll + bodyRows, metricNameStyle(cfg)};
-    layout(view->layout, state, cfg, &canvas, {}, 0, 0, frame.width);
+    const CustomCanvas canvas{frame, scroll, scroll + bodyRows, metricNameStyle(cfg),
+                              overview ? &state.customHistory : nullptr};
+    drawDashboard(fit, *view, state, cfg, canvas);
     if (!total) line(frame, 0, 1, frame.width, msg::tr(MsgId::SettingsEmpty), Style::Muted);
   }
   if (state.editingSettings()) return;
@@ -562,11 +747,6 @@ void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg, in
     }
     line(frame, 0, frame.height - 2, frame.width, hint, Style::Section);
   }
-}
-
-int renderInferenceSummary(Frame& frame, const TuiState& state, const Config& cfg, int top, int available) {
-  const CustomCanvas canvas{frame, 1 - top, 1 - top + available, metricNameStyle(cfg)};
-  return inferencePanel(&canvas, state, cfg, 0, 0, frame.width, available);
 }
 
 static void editLine(Frame& frame, int bodyTop, std::string_view input, int position) {

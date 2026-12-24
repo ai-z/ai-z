@@ -2,6 +2,7 @@
 
 #include <aiz/metrics/cpu_usage.h>
 #include <aiz/metrics/gpu_sensors.h>
+#include <aiz/metrics/ram_usage.h>
 
 #include <optional>
 #include <string>
@@ -12,6 +13,12 @@ namespace aiz {
 struct GpuTelemetrySnapshot : GpuSensors {
   std::optional<double> memUtilPct;
   std::optional<double> watts;
+  std::optional<double> smActivePct;  // Busy streaming multiprocessors, 0–100%.
+
+  std::optional<double> vramPercent() const {
+    if (!vramUsedGiB || !vramTotalGiB || *vramTotalGiB <= 0.0) return std::nullopt;
+    return 100.0 * *vramUsedGiB / *vramTotalGiB;
+  }
 
   bool hasCombinedVideoOnly() const {
     return videoActivityPct.has_value() && !encoderUtilPct && !decoderUtilPct;
@@ -48,12 +55,7 @@ struct TelemetrySnapshot {
   std::optional<Sample> diskWrite;
   std::optional<Sample> netRx;
   std::optional<Sample> netTx;
-  std::optional<Sample> gpu;
-  std::optional<Sample> gpuMemUtil;
-  std::optional<Sample> gpuClock;
-  std::optional<Sample> gpuMemClock;
-  std::optional<Sample> gpuEnc;
-  std::optional<Sample> gpuDec;
+  // Directional totals for adapters that report separate counters.
   std::optional<Sample> pcieRx;
   std::optional<Sample> pcieTx;
 
@@ -63,9 +65,8 @@ struct TelemetrySnapshot {
   // One representative package temperature per detected CPU device.
   std::vector<double> cpuTempsC;
 
-  // Percent (0..100).
+  std::optional<RamUsage> ram;
   std::optional<Sample> ramPct;
-  std::optional<Sample> vramPct;
 
   // Pre-formatted memory strings are okay for now; we can refactor to typed later.
   std::string ramText;

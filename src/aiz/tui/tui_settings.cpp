@@ -107,6 +107,8 @@ void metricRows(Rows& rows, const Config& cfg, bool bars) {
   for (const auto& m : metrics) add(MsgId::SettingsMetrics, m.label, bars ? m.bar : m.timeline);
   if (bars) return;
 
+  add(MsgId::SettingsMetrics, MsgId::ConfigGpuPower, &Config::showGpuPower);
+  add(MsgId::SettingsMetrics, MsgId::ConfigGpuTemp, &Config::showGpuTemp);
   add(MsgId::SettingsMetrics, MsgId::SettingsInference, &Config::showInference);
   add(MsgId::SettingsCharts, MsgId::SettingsCompact, &Config::compactGraphs);
   const wchar_t* styles[] = {L"Block", L"Braille", L"Smooth"};
@@ -168,12 +170,16 @@ struct DashboardOptions {
       const std::string sortKey = "sort" + path;
       const std::string rowsKey = "rows" + path;
       const int sort = get(sortKey, node.sortByRam, 0, 1);
-      const int count = get(rowsKey, node.processRows, 1, 32);
+      // Only the built-in Overview can size its table to the adjacent I/O charts.
+      const int minimum = id == kSystemOverview ? 0 : 1;
+      const int initial = id == kSystemOverview ? 0 : node.processRows;
+      const int count = get(rowsKey, initial, minimum, 32);
       if (rows) {
         details.push_back({wideText(node.label), label(MsgId::SettingsSort), sort ? L"RAM" : L"CPU",
                            change(sortKey, node.sortByRam, sort, 0, 1)});
-        details.push_back({wideText(node.label), label(MsgId::SettingsRows), std::to_wstring(count),
-                           change(rowsKey, node.processRows, count, 1, 32)});
+        details.push_back({wideText(node.label), label(MsgId::SettingsRows),
+                           count ? std::to_wstring(count) : label(MsgId::SettingsAuto),
+                           change(rowsKey, initial, count, minimum, 32)});
       }
       node.sortByRam = sort != 0;
       node.processRows = count;
@@ -207,7 +213,8 @@ struct DashboardOptions {
 void countProcessRows(const ViewNode& node, ViewDefinition& view) {
   if (node.type == ViewWidget::ProcessTable) {
     auto& count = node.sortByRam ? view.ramProcessRows : view.cpuProcessRows;
-    count = std::max(count, node.processRows);
+    // Keep enough entries available for a resize between polls.
+    count = std::max(count, node.processRows ? node.processRows : 32);
   }
   for (const auto& child : node.children) countProcessRows(child, view);
 }
@@ -218,10 +225,15 @@ std::optional<ViewDefinition> configuredDashboard(const TuiState& state, const C
   if (!result) return {};
   const auto& id = entry ? entry->id : state.overrideViewId;
   const auto saved = cfg.viewOptions.find(id);
-  if (!rows && saved == cfg.viewOptions.end()) return result;
+  if (!rows && saved == cfg.viewOptions.end() && id != kSystemOverview) return result;
   static const Config::ViewOptions empty;
   DashboardOptions options{id, saved == cfg.viewOptions.end() ? empty : saved->second, rows, {}};
   if (!options.apply(result->layout, "")) result->layout = ViewNode{.type = ViewWidget::Column};
+  if (rows && state.dashboard() == Screen::Overview && !state.latest.gpus.empty()) {
+    const int hidden = options.get("hideGpus", 0, 0, 1);
+    rows->push_back({label(MsgId::SettingsPanels), L"GPU", toggle(!hidden),
+                     options.change("hideGpus", 0, hidden, 0, 1)});
+  }
   if (rows) rows->insert(rows->end(), options.details.begin(), options.details.end());
   result->cpuProcessRows = result->ramProcessRows = 0;
   countProcessRows(result->layout, *result);
@@ -255,6 +267,8 @@ void resetSettings(TuiState& state) {
       draft.*field = defaults.*field;
     }
     if (!bars) {
+      draft.showGpuPower = defaults.showGpuPower;
+      draft.showGpuTemp = defaults.showGpuTemp;
       draft.showInference = defaults.showInference;
       draft.showPeakValues = defaults.showPeakValues;
       draft.peakWindowSec = defaults.peakWindowSec;
@@ -282,6 +296,10 @@ void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
       }
       if (cfg.language != state.draft.language)
         i18n::setLanguageTag(state.draft.language.empty() ? i18n::systemLanguageTag() : state.draft.language);
+      if (state.settingsFrom == Screen::Timelines && state.screen == Screen::ViewSettings) {
+        state.preset = TimelinePreset::Saved;
+        state.metricOffset = 0;
+      }
       cfg = std::move(state.draft);
     }
     state.settingsSaveFailed = false;

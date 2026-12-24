@@ -2,11 +2,71 @@
 
 AI-Z starts on **System Overview**. Press `1` to return home, `2` for Timelines, `3` for H. Bars or `4` for Custom. A file passed with `--view` opens directly.
 
+## Follow one GPU
+
+On a multi-GPU system, press `Tab` to move from **All GPUs** through each device and back to **All GPUs**. The choice follows you across the three built-in dashboards and **Processes** for this session. The selector appears only when there are at least two GPUs. Custom JSON dashboards keep their own device bindings.
+
+| View | What changes when you select a GPU |
+| --- | --- |
+| `1` System Overview | A marker points to its row. Compare load, used and free VRAM, power and temperature across devices. |
+| `2` Timelines | GPU charts use that adapter's samples. Host metrics and model servers keep their own identities. |
+| `3` H. Bars | Compare live bars across adapters in **All GPUs**, or select one GPU to isolate its readings. A single GPU expands automatically. |
+| `F5` Processes | The list opens filtered to that GPU. Press `G` to clear the device selection and include CPU processes. |
+
+In **All GPUs**, **Total PCIe** sums the adapters reporting directional traffic. A combined RX+TX reading stays on its own row. A system-wide counter is labeled **System PCIe**.
+
+## Inspect a change
+
+**Timelines** opens on **Activity**. Each GPU has a box of readings on the left. Follow **Usage** and **SM** across to their histories on the right. Both charts use a 0–100% scale and the newest samples appear at the right edge. Each plotted value has a short line connecting it to the chart. Solid lines separate devices. Dashed lines separate charts within a device. In tight layouts, an underline separates adjacent plots so each keeps its full height.
+
+The left column shows the current PCIe generation and lane count for each GPU. **RX** is traffic received by that GPU and **TX** is traffic it sends. A tilde (~) marks estimated rates. **RX+TX** appears when the driver reports only a combined rate. Pause and move the cursor to see the link and traffic at the selected poll. VRAM, temperature, power and clocks appear as space permits.
+
+**Usage** shows how busy the GPU is. On NVIDIA devices that expose [SM utilization](https://docs.nvidia.com/deploy/nvml-api/620/api/group__nvmlGpmEnums.html), **SM** shows the percentage of streaming multiprocessors that were busy. These are groups of shader cores. A workload can keep the GPU busy while using only a few of those groups. If the counter is unavailable, the box shows **SM N/A** and the usage chart gets the full height.
+
+In the **CPU** box, **Usage** and **Hottest Core** share one timeline. The normal color shows overall usage. Red extends each bar to the busiest logical CPU's usage. At 25% overall and 80% on the busiest core, the red segment runs from 25% to 80%. The color change rounds to a terminal row. Pause and move the cursor to read both percentages at the same poll. The **RAM** row below the CPU readings shows used and total memory at the selected poll. When space allows, **Avg** and **Peak** show overall CPU usage statistics.
+
+In **Activity**, GPUs share the top half of the chart area. **CPU** and **I/O** split the lower half. At 80×24 with one GPU, that gives GPU 10 rows, CPU 5 and I/O 5. If several GPUs need more room, each keeps enough space for its plots. Four expanded GPUs fill the first page at 80×24. Press `Page Down` to reach CPU and I/O together or to see additional model servers.
+
+The **I/O** box shows **Disk Read** above **Disk Write**. Both histories use the same scale. A dot marks zero and a blank marks a missing sample. To add network histories, press `V`, enable **Net RX** and **Net TX**, then press `S`. Press `T` once from **Activity** to return to your **Saved** charts.
+
+Switch to **H. Bars** with `3` to see current readings in the same device boxes. The bars share a percentage ruler. For rates, temperatures and clocks, **Scale** gives the value at the right edge of each bar. A dotted track with no fill means zero. A missing reading shows **N/A** without a bar. H. Bars stays live while Timelines is paused.
+
+In the **Activity** preset, the GPU box adds memory controller activity (**MCtrl**), encoder (**Enc**) and decoder (**Dec**) bars when the driver reports them and space allows. A single **Video** bar appears on devices that report combined video activity.
+
+The **CPU** box groups overall usage, the hottest core, RAM and individual core meters. The RAM bar shows the percentage used. All three built-in dashboards show used and total RAM in decimal GB, based on the capacity reported by the operating system. The **I/O** box pairs disk reads with writes and network receive (**Net RX**) with transmit (**Net TX**). Each pair shares a scale based on the highest rate seen, so you can compare the two directions directly. Small rates appear in KB/s. With four GPUs at 80×24, press `Page Down` to reach CPU and I/O.
+
+In either view, use `↑` and `↓` to select a device. Press `Enter` to collapse or expand its box. In live mode, `←` collapses and `→` expands. Each device keeps its own setting for this session, including when you change presets or filter GPUs. If a device is taller than the screen, the arrows scroll its metrics before moving to the next device. Page Up and Page Down move by page.
+
+Press `Space` to freeze the display. Move `←` and `→` one poll at a time to compare the same instant across charts. The newest frozen sample is at `0s`. Press `Space` to return to live data. Sampling continues while you inspect the history.
+
+- `[` zooms out and `]` zooms in through 30, 60 and 300 seconds. `0` returns to the duration set by the history length and sampling interval in **F4**. Zoom leaves the polling rate alone. Use `+` to sample faster or `-` to sample more slowly.
+- In H. Bars, Page Up and Page Down move through logical CPUs first when the grid spans multiple pages. In terminals narrower than 42 columns, the grid uses the full width above the device boxes. Use the arrows to reach other devices.
+- `M` in H. Bars cycles between all logical CPUs, up to four of the busiest, and a compact summary. Core IDs stay in hardware order.
+- `T` cycles through the presets below. Timelines and H. Bars share the active preset, device focus and collapsed boxes. **Saved** uses each view's own settings. Press `V` then `S` to save the current view's settings and show **Saved**.
+
+| Preset | What to compare |
+| --- | --- |
+| Activity (default) | GPU usage and SM activity, CPU usage and the hottest core, disk reads and writes, and live generation rates when enabled. H. Bars also shows VRAM, RAM and network activity. |
+| Saved | Your configured charts, including optional clock, VRAM, power and temperature histories |
+| Inference | Generation and prompt rates, queue depth when reported, GPU load, memory controller activity and power |
+| Training | GPU load and PCIe traffic alongside CPU average, busiest core, RAM and disk reads |
+| Thermal | GPU temperature, hotspot, power, clock speed and throttling when available |
+
+The value beside each metric is the latest reading or the reading at the cursor. Taller boxes also show statistics and scale details when space permits. **Avg** covers the visible time range. **Peak** uses the peak interval set under **V → Charts**, ending at the right edge. Both ignore missing readings.
+
+Each column covers a fixed time interval at the current zoom and terminal width. A reading can span several columns on a wide chart. When multiple polls share a column, the graph shows their maximum or average according to your settings. The newest column can change as readings arrive. A completed column keeps all its readings until it scrolls off the left edge. **Avg** and **Peak** use exact times even if the cutoff falls inside a column. The cursor always shows an individual poll. A baseline dot means zero, a gap means no reading and **N/A** marks unavailable data.
+
+**Scale** shows the chart range when space permits. Percentages use 0–100%. Power uses the reported GPU power limit when available and otherwise starts at 0–300 W. The initial ranges for temperature, hotspot, core clock and memory clock are 0–100 °C, 0–125 °C, 0–3,000 MHz and 0–14,000 MHz. These ranges are display defaults. Switching to Fahrenheit changes the labels and keeps the same heights.
+
+Rates and queue sizes use a range based on the highest reading seen for that series. Ranges grow in steps when needed and stay in place as peaks scroll away or you zoom.
+
 ## Configure this view
 
 Press `V` at the top of a dashboard. Use the arrow keys to move and change values, Space to toggle a setting, and Tab to jump between sections. Wide terminals show a live preview beside the settings. Press `S` to save or `Esc` to discard your changes. Press `D` to restore the current view's defaults, then `S` to keep them.
 
-On System Overview, you can hide panels, sort the process list by CPU or RAM and change its row count. Timelines and H. Bars have independent metric lists. Timelines also has graph and peak settings.
+System Overview adapts to the terminal size. Extra rows show GPU load history, larger CPU and I/O charts, and individual CPU meters when the full grid fits. On short screens, network charts shrink to live rates. Overview groups readings by time using the same Max or Avg setting and rate scales as Timelines. Narrower plots can group more readings into each column. Overview stays live at the duration configured in **F4** when you pause or zoom Timelines.
+
+In **System Overview** settings, you can hide panels and sort processes by CPU or RAM. Leave **Top processes → Rows** on **Automatic** to fit up to 32 processes, or choose a fixed count. Resizing keeps your saved settings. Timelines and H. Bars have independent metric lists. Timelines also has graph and peak settings.
 
 Custom views get controls from their JSON layout. Give a row or column a title to let people hide its widgets together. A repeated layout shares its settings across all devices. Its column count is a maximum, so the layout can still stack on narrow terminals. AI-Z saves preferences in `config.ini` and leaves the JSON file unchanged. Each imported copy has its own preferences, even if two copies have the same title.
 
@@ -67,7 +127,7 @@ GPU Fleet shows memory controller activity (`gpu.memory.activity`) separately fr
 
 ## LLM inference
 
-**System Overview** (`1`) and **Timelines** (`2`) show an inference panel when a server is present. Use `V` to hide the panel on either view. System Overview scrolls so you can see all servers even on a small terminal. Run `./build/ai-z --debug` to try a simulated server without contacting any real ones.
+**System Overview** (`1`) shows detected servers and **Timelines** (`2`) shows their generation rates. Use `V` to hide inference in either saved layout. System Overview scrolls so you can see all servers even on a small terminal. Run `./build/ai-z --debug` to try a simulated server without contacting any real ones.
 
 The generation chart shows **server throughput** in tokens per second, summed across concurrent requests. The collector polls about once per second. A first sample, changed task set, missing counter or reset leaves a gap until a rate can be calculated. Idle llama.cpp slots show 0. A short request can finish between polls. Check **Last** for the completed request's reported speed.
 

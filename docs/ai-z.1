@@ -91,9 +91,41 @@ Cycle through custom dashboards. Key 4 returns to the last one visited in this s
 Configure the current dashboard. Wide terminals show a live preview.
 Use arrows and Space to edit, Tab to change sections, D to reset this view,
 S to save or Esc to cancel. Custom view preferences are stored separately from the JSON file.
+.SH MONITORING
+On systems with multiple GPUs, Tab cycles through all GPUs and individual
+devices. System Overview highlights the selection, Timelines shows its
+history, H. Bars shows its live meters and Processes filters the list.
+The selection lasts for the current session.
+.PP
+Timelines opens on Activity with GPU usage and, on supported NVIDIA
+devices, the percentage of busy streaming multiprocessors (SM).
+Readings appear to the left of their charts. GPUs share the top half.
+CPU and I/O split the lower half. Disk Read appears above Disk Write.
+Enable Net RX and Net TX in Saved for network histories. At 80 columns by 24 rows,
+four GPUs fill the first page. Press Page Down for CPU and I/O.
+Use Up and Down to select a device and Enter to collapse or expand it.
+In live mode, Left collapses a device and Right expands it.
+Page Up and Page Down move by page.
+.PP
+Press Space to freeze the display while sampling continues.
+Use Left and Right to inspect a single poll across every chart.
+Space returns to live readings. The left bracket zooms out and the right
+bracket zooms in through 30, 60 and 300 seconds. Press 0 to restore the
+configured duration. Press T to cycle through Saved, Inference, Training,
+Thermal and Activity. Saving settings with V then S returns to Saved.
+.PP
+H. Bars shows live readings in the same device boxes as Timelines.
+Switching between them keeps the active preset and collapsed devices.
+Each view has its own Saved metric list. The Scale column gives the
+full range for rates and clocks. H. Bars stays live when Timelines is paused.
+In Activity, the CPU box includes RAM. The I/O box shows disk reads
+and writes on one scale and network receive and transmit rates on another.
+Press M to cycle through all logical CPUs, the busiest CPUs and a compact
+summary. Page Up and Page Down move through CPU pages first when available.
+Use Up and Down to select another device.
 .SH PROCESSES
 Press F5 or P from a dashboard. The list initially shows GPU processes
-sorted by VRAM. Press G to include CPU processes or Tab to cycle through GPUs.
+sorted by VRAM. Press G to clear the device selection and include CPU processes.
 Press 1 for name, 2 for CPU, 3 for GPU, 4 for RAM or 5 for VRAM.
 Press the same key again to reverse the order.
 .PP

@@ -62,7 +62,9 @@ struct Config {
   bool showPcieRx = true;
   bool showPcieTx = false;
   bool showRam = false;
-  bool showVram = false;
+  bool showVram = true;
+  bool showGpuPower = true;
+  bool showGpuTemp = true;
 
   // H. Bars view display toggles (independent from Timelines view).
   // Defaults are "all on" so H. Bars is maximally informative out of the box.
