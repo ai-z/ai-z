@@ -66,6 +66,16 @@ jobs:
           cd build-ci
           cpack -G DEB
 
+      - name: Package and test portable Linux binary
+        run: ./packaging/linux/portable.sh build-ci dist
+
+      - name: Upload portable Linux archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-z-linux-amd64-${{ github.sha }}
+          path: dist/ai-z-linux-amd64.tar.gz
+          if-no-files-found: error
+
       - name: Upload .deb artifact
         uses: actions/upload-artifact@v4
         with:

@@ -31,6 +31,27 @@ sudo apt install ./ai-z-linux-amd64.deb
 
 To update a standalone installation, repeat these commands when a new release is available.
 
+## Portable Linux
+
+On **x86-64 Linux**, you can run AI-Z from a folder without a package manager or administrator access. This works across distributions that provide glibc 2.34 or newer and the GCC 12 runtime libraries or newer.
+
+Download `ai-z-linux-amd64.tar.gz` under **Assets** on the [latest release](https://github.com/ai-z/ai-z/releases/latest). In the download directory, run
+
+```sh
+tar -xzf ai-z-linux-amd64.tar.gz
+./ai-z-linux-amd64/ai-z
+```
+
+If you see a missing library error, check for `libstdc++.so.6` with `GLIBCXX_3.4.30` and `libgcc_s.so.1`. GPU metrics and benchmarks use the drivers installed on your system. For older releases without a portable archive or distributions that use musl, see [Build from source](#build-from-source).
+
+To run `ai-z` from any directory, copy the executable into a directory on your `PATH`. For example, if `~/.local/bin` is on your `PATH`, run
+
+```sh
+install -Dm755 ai-z-linux-amd64/ai-z "$HOME/.local/bin/ai-z"
+```
+
+To update, download the new archive and repeat the steps above.
+
 ## Windows
 
 On Windows 10 or 11 x64, choose the [installer](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe) or [portable ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip). Extract the ZIP before running the portable version. In PowerShell, from the folder containing the executable, run
@@ -49,10 +70,15 @@ For NVIDIA, the installed driver supplies NVML and the CUDA driver library. AI-Z
 
 ## Build from source
 
-For a Linux build with the bundled terminal UI, install the compiler and development headers, then build the default branch. The OpenCL and Vulkan headers enable the corresponding benchmarks when the runtime is available.
+For a Linux build with the bundled terminal UI, install a C++20 compiler, Git, CMake, pkg-config and the development packages for libcurl and nlohmann-json. The optional OpenCL and Vulkan headers enable the corresponding benchmarks when the runtime is available. On Ubuntu and Debian, install the dependencies with
 
 ```sh
 sudo apt install build-essential git cmake pkg-config libcurl4-openssl-dev nlohmann-json3-dev opencl-headers ocl-icd-opencl-dev libvulkan-dev
+```
+
+Then build the default branch on Linux.
+
+```sh
 git clone https://github.com/ai-z/ai-z.git
 cd ai-z
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF

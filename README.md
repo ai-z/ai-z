@@ -38,6 +38,17 @@ Download the [latest .deb package](https://github.com/ai-z/ai-z/releases/latest/
 sudo apt install ./ai-z-linux-amd64.deb
 ```
 
+### Portable Linux (x86-64)
+
+To run AI-Z without a package manager or `sudo`, download `ai-z-linux-amd64.tar.gz` from the [latest release](https://github.com/ai-z/ai-z/releases/latest) and open a terminal in the download directory.
+
+```sh
+tar -xzf ai-z-linux-amd64.tar.gz
+./ai-z-linux-amd64/ai-z
+```
+
+Requires glibc 2.34 or newer and the GCC 12 runtime libraries or newer. See [Linux compatibility and setup](https://www.ai-z.org/docs/installation/#portable-linux).
+
 ### Windows 10/11
 
 Download either the portable ZIP or the installer from the latest GitHub Release:
