@@ -6,7 +6,22 @@ Install the standalone AI-Z app for the terminal dashboard and benchmarks. For n
 
 ## Ubuntu and Debian
 
-On x86-64, download the [latest Debian package](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-linux-amd64.deb) and install it with APT. The packages are built on Ubuntu 22.04.
+### Ubuntu PPA
+
+To receive updates through APT on x86-64 Ubuntu, use the signed AI-Z PPA.
+Check the [published packages](https://launchpad.net/~ai-z/+archive/ubuntu/stable/+packages)
+for your release (22.04 Jammy, 24.04 Noble or 26.04 Resolute).
+
+```sh
+sudo add-apt-repository ppa:ai-z/stable
+sudo apt update
+sudo apt install ai-z
+ai-z
+```
+
+### Standalone Debian package
+
+On x86-64, download the [latest Debian package](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-linux-amd64.deb) and install it with APT. This package is built on Ubuntu 22.04.
 
 ```sh
 curl -fLO https://github.com/ai-z/ai-z/releases/latest/download/ai-z-linux-amd64.deb

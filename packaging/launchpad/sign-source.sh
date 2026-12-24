@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Always validate the complete set before making the first real upload.
 set -euo pipefail
+source "$(dirname "$0")/series.sh"
 
 dir=${1:?Usage: sign-source.sh source-directory [--publish]}
 if (( $# > 2 )) || [[ -n ${2:-} && $2 != --publish ]]; then
@@ -12,12 +13,17 @@ if [[ ! ${GPG_FINGERPRINT:-} =~ ^[0-9A-Fa-f]{40}$ || ! ${PPA:-} =~ ^[a-z0-9.+-]+
   echo "Expected a full OpenPGP fingerprint and an owner/ppa destination" >&2
   exit 1
 fi
-shopt -s failglob
-changes=("$dir"/jammy/*_source.changes "$dir"/noble/*_source.changes)
-if (( ${#changes[@]} != 2 )); then
-  echo "Expected one source package per Ubuntu release" >&2
-  exit 1
-fi
+shopt -s nullglob
+changes=()
+for target in "${series_targets[@]}"; do
+  series=${target%:*}
+  files=("$dir/$series"/*_source.changes)
+  if (( ${#files[@]} != 1 )) || ! grep -Fxq "Distribution: $series" "${files[0]}"; then
+    echo "Expected one source package targeting $series" >&2
+    exit 1
+  fi
+  changes+=("${files[0]}")
+done
 
 GNUPGHOME=$(mktemp -d)
 export GNUPGHOME

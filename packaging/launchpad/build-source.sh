@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build both source packages from tracked release files only.
+# Build the selected source packages from tracked release files only.
 set -euo pipefail
+source "$(dirname "$0")/series.sh"
 
 tag=${1:?Usage: build-source.sh vX.Y.Z output-directory}
 output=${2:?Missing output directory}
@@ -41,5 +42,6 @@ build_series() {
   test "$(dpkg-parsechangelog -l"$changelog" -S Version)" = "$debver"
 }
 
-build_series jammy 22.04
-build_series noble 24.04
+for target in "${series_targets[@]}"; do
+  build_series "${target%:*}" "${target#*:}"
+done
