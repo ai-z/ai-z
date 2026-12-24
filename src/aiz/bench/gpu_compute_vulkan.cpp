@@ -61,7 +61,8 @@ struct Gpu {
 
   bool available(BenchMetric metric) const {
     if (vram::isMemory(metric) && bufferLimit < vram::minimumBytes) return false;
-    return timestampBits && timestampPeriod > 0 && (metric != BenchMetric::Fp64 || fp64);
+    return timestampBits && timestampBits <= 64 && timestampPeriod > 0 && std::isfinite(timestampPeriod) &&
+           (metric != BenchMetric::Fp64 || fp64);
   }
 };
 
@@ -101,7 +102,16 @@ Gpu probe(const Api& vk, VkPhysicalDevice pd, uint32_t apiVersion) {
     vk.vkGetPhysicalDeviceFeatures2(pd, &query);
     gpu.fp16 = half.shaderFloat16;
 #if defined(VK_VERSION_1_3)
-    gpu.dot8 = dot.shaderIntegerDotProduct;
+    // The instruction may be legal but implemented by unpacking in the
+    // driver. Only advertise the native path for accelerated signed dots.
+    if (dot.shaderIntegerDotProduct && vk.vkGetPhysicalDeviceProperties2) {
+      VkPhysicalDeviceShaderIntegerDotProductProperties acceleration{
+          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_PROPERTIES};
+      VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+      properties.pNext = &acceleration;
+      vk.vkGetPhysicalDeviceProperties2(pd, &properties);
+      gpu.dot8 = acceleration.integerDotProduct4x8BitPackedSignedAccelerated;
+    }
 #endif
   }
 #endif
@@ -314,15 +324,13 @@ struct Run {
     const auto cb = beginCommands();
     barrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-    if (memory) {
-      std::array<VkBufferCopy, vram::Samples{}.size()> regions{};
-      for (std::size_t i = 0; i < regions.size(); ++i)
-        regions[i] = {memory->sampleOffset(i), i * sizeof(vram::Vector), sizeof(vram::Vector)};
-      vk.vkCmdCopyBuffer(cb, buffer, staging.handle, regions.size(), regions.data());
-    } else {
-      VkBufferCopy copy{0, 0, sizeof(bench::Sample)};
-      vk.vkCmdCopyBuffer(cb, buffer, staging.handle, 1, &copy);
+    std::array<VkBufferCopy, T{}.size()> regions{};
+    constexpr auto bytes = sizeof(typename T::value_type);
+    for (std::size_t i = 0; i < regions.size(); ++i) {
+      const auto offset = memory ? memory->sampleOffset(i) : bench::sampleId(i) * bytes;
+      regions[i] = {offset, i * bytes, bytes};
     }
+    vk.vkCmdCopyBuffer(cb, buffer, staging.handle, regions.size(), regions.data());
     barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
     check(vk.vkEndCommandBuffer(cb), "vkEndCommandBuffer");
@@ -369,26 +377,28 @@ struct Run {
     vk.vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries, 1);
     check(vk.vkEndCommandBuffer(cb), "vkEndCommandBuffer");
     const auto mask = std::numeric_limits<uint64_t>::max() >> (64 - gpu.timestampBits);
-    double elapsed = 0;
-    for (int i = -bench::warmups; i < bench::repeats; ++i) {
-      submit(queue, cb);
-      if (i < 0) continue;
-      uint64_t ts[2]{};
-      check(vk.vkGetQueryPoolResults(device, queries, 0, 2, sizeof(ts), ts, sizeof(uint64_t),
-                                     VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT), "vkGetQueryPoolResults");
-      const auto ticks = (ts[1] - ts[0]) & mask;
-      if (!ticks) return {false, "Invalid Vulkan timestamp delta"};
-      elapsed += double(ticks) * gpu.timestampPeriod * 1e-9;
-    }
+    const auto timing = bench::measureKernels([&](int dispatches) {
+      double seconds = 0;
+      for (int i = 0; i < dispatches; ++i) {
+        submit(queue, cb);
+        uint64_t ts[2]{};
+        check(vk.vkGetQueryPoolResults(device, queries, 0, 2, sizeof(ts), ts, sizeof(uint64_t),
+                                       VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT), "vkGetQueryPoolResults");
+        const auto ticks = (ts[1] - ts[0]) & mask;
+        if (!ticks) throw std::runtime_error("Invalid Vulkan timestamp delta");
+        seconds += double(ticks) * gpu.timestampPeriod * 1e-9;
+      }
+      return seconds;
+    });
 
     if (memory) {
       const auto buffer = plan.mode == vram::write ? output.handle : scratch.handle;
-      return vram::result(plan, elapsed, readback<vram::Samples>(queue, buffer, &plan));
+      return vram::result(plan, timing, readback<vram::Samples>(queue, buffer, &plan));
     }
     const auto sample = readback<bench::Sample>(queue, output.handle, nullptr);
     const bool emulated = metric == BenchMetric::Int4 || (metric == BenchMetric::Int8 && !gpu.dot8) ||
                           (metric == BenchMetric::Fp16 && !gpu.fp16);
-    return bench::computeResult(metric, elapsed, sample, emulated);
+    return bench::computeResult(metric, timing, sample, emulated);
   }
 };
 

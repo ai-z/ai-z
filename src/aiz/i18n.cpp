@@ -190,6 +190,8 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::HwCores: return L"Physical cores";
     case MsgId::HwThreads: return L"Threads";
     case MsgId::HwCache: return L"cache";
+    case MsgId::HwVulkanLoader: return L"Vulkan loader";
+    case MsgId::HwOpenClPlatform: return L"OpenCL platform";
     case MsgId::HwOpenClBuild: return L"OpenCL build";
     case MsgId::HwInstructions: return L"Instructions";
     case MsgId::HwRamSpeed: return L"RAM speed";
@@ -415,6 +417,8 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::HwCores: return L"物理核心";
     case MsgId::HwThreads: return L"逻辑线程";
     case MsgId::HwCache: return L"缓存";
+    case MsgId::HwVulkanLoader: return L"Vulkan 加载器";
+    case MsgId::HwOpenClPlatform: return L"OpenCL 平台";
     case MsgId::HwOpenClBuild: return L"OpenCL 版本";
     case MsgId::HwInstructions: return L"指令集";
     case MsgId::HwRamSpeed: return L"内存速率";

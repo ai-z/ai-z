@@ -164,6 +164,8 @@ enum class MsgId {
   HwCores,
   HwThreads,
   HwCache,
+  HwVulkanLoader,
+  HwOpenClPlatform,
   HwOpenClBuild,
   HwInstructions,
   HwRamSpeed,

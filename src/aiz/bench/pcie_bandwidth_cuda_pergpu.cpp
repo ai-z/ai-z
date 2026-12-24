@@ -5,6 +5,7 @@
 
 #include <aiz/dyn/cuda.h>
 
+#include <cmath>
 #include <cstddef>
 #include <iomanip>
 #include <memory>
@@ -71,6 +72,9 @@ static std::optional<double> measureMemcpyGBps(const ::aiz::dyn::cuda::Api* cu,
     return std::nullopt;
   }
 
+  if (h2d) bench::prepareTransfer(host, bytes);
+  else std::memset(host, 0, bytes);
+
   auto eventsOpt = createEvents(cu, err);
   if (!eventsOpt) return std::nullopt;
   CudaEventPair events = *eventsOpt;
@@ -115,7 +119,7 @@ static std::optional<double> measureMemcpyGBps(const ::aiz::dyn::cuda::Api* cu,
   }
 
   const double sec = static_cast<double>(ms) / 1000.0;
-  if (sec <= 0.0) {
+  if (sec <= 0.0 || !std::isfinite(sec)) {
     err = "timing failed";
     return std::nullopt;
   }
@@ -127,9 +131,15 @@ static std::optional<double> measureMemcpyGBps(const ::aiz::dyn::cuda::Api* cu,
 
 class CudaPcieBandwidthPerGpu final : public IBenchmark {
 public:
-  explicit CudaPcieBandwidthPerGpu(unsigned int gpuIndex) : gpuIndex_(gpuIndex) {}
+  enum class Direction { Both, Rx, Tx };
+  explicit CudaPcieBandwidthPerGpu(unsigned int gpuIndex, Direction direction = Direction::Both)
+      : gpuIndex_(gpuIndex), direction_(direction) {}
 
-  std::string name() const override { return "CUDA PCIe bandwidth"; }
+  std::string name() const override {
+    if (direction_ == Direction::Rx) return "PCIe RX";
+    if (direction_ == Direction::Tx) return "PCIe TX";
+    return "CUDA PCIe bandwidth";
+  }
 
   bool isAvailable() const override {
     std::string err;
@@ -186,8 +196,19 @@ public:
       return failCuda("cuStreamCreate", r);
     }
 
-    bench::prepareTransfer(host, bytes);
-    const auto rx = measureMemcpyGBps(cu, stream, devmem, host, bytes, true, iters, warmupIters, err);
+    // One-direction calls still need an untimed seed or readback.
+    const auto transfer = [&](bool upload, bool timed) -> std::optional<double> {
+      std::memset(host, 0, bytes);
+      if (timed) return measureMemcpyGBps(cu, stream, devmem, host, bytes, upload, iters, warmupIters, err);
+      if (upload) bench::prepareTransfer(host, bytes);
+      auto status = upload ? cu->cuMemcpyHtoDAsync_v2(devmem, host, bytes, stream)
+                           : cu->cuMemcpyDtoHAsync_v2(host, devmem, bytes, stream);
+      if (status == dyn::cuda::CUDA_SUCCESS) status = cu->cuStreamSynchronize(stream);
+      if (status == dyn::cuda::CUDA_SUCCESS) return 0.0;
+      err = dyn::cuda::errToString(status);
+      return std::nullopt;
+    };
+    const auto rx = transfer(true, direction_ != Direction::Tx);
     if (!rx) {
       (void)cu->cuStreamDestroy_v2(stream);
       (void)cu->cuMemFree_v2(devmem);
@@ -197,8 +218,7 @@ public:
     }
 
     err.clear();
-    std::memset(host, 0, bytes);
-    const auto tx = measureMemcpyGBps(cu, stream, devmem, host, bytes, false, iters, warmupIters, err);
+    const auto tx = transfer(false, direction_ != Direction::Rx);
     if (!tx) {
       (void)cu->cuStreamDestroy_v2(stream);
       (void)cu->cuMemFree_v2(devmem);
@@ -217,18 +237,32 @@ public:
     std::ostringstream out;
     out.setf(std::ios::fixed);
     out.precision(2);
+    if (direction_ != Direction::Both) {
+      const double rate = direction_ == Direction::Rx ? *rx : *tx;
+      out << rate << " GB/s";
+      return {true, out.str(), rate};
+    }
     out << "RX: " << *rx << " GB/s, TX: " << *tx << " GB/s";
     return BenchResult{true, out.str(), *rx, *tx};
   }
 
 private:
   unsigned int gpuIndex_ = 0;
+  Direction direction_;
 };
 
 }  // namespace
 
 std::unique_ptr<IBenchmark> makeGpuPcieBandwidthBenchmarkCuda(unsigned int gpuIndex) {
   return std::make_unique<CudaPcieBandwidthPerGpu>(gpuIndex);
+}
+
+std::unique_ptr<IBenchmark> makePcieBandwidthRxBenchmarkCuda(unsigned int gpuIndex) {
+  return std::make_unique<CudaPcieBandwidthPerGpu>(gpuIndex, CudaPcieBandwidthPerGpu::Direction::Rx);
+}
+
+std::unique_ptr<IBenchmark> makePcieBandwidthTxBenchmarkCuda(unsigned int gpuIndex) {
+  return std::make_unique<CudaPcieBandwidthPerGpu>(gpuIndex, CudaPcieBandwidthPerGpu::Direction::Tx);
 }
 
 }  // namespace aiz

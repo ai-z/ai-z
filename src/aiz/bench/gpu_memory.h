@@ -59,22 +59,23 @@ inline Vector expected(const Plan& plan, std::uint32_t index) {
   return sum;
 }
 
-inline BenchResult result(const Plan& plan, double seconds, const Samples& samples) {
+inline BenchResult result(const Plan& plan, KernelTiming timing, const Samples& samples) {
   if (plan.bytes() < minimumBytes) return {false, "GPU buffer limit below 128 MiB"};
-  if (!std::isfinite(seconds) || seconds <= 0) return {false, "Invalid GPU memory timing"};
+  if (!timing.valid()) return {false, "Invalid GPU memory timing"};
   for (std::size_t i = 0; i < samples.size(); ++i) {
     const auto index = static_cast<std::uint32_t>(plan.sampleOffset(i) / sizeof(Vector));
     if (samples[i] != expected(plan, index)) return {false, "GPU memory verification failed"};
   }
   // Effective bandwidth excludes checksum stores and host transfers. A copy
   // reads and writes the full buffer, so it contributes twice the traffic.
-  const double traffic = double(plan.bytes()) * repeats * (plan.mode == copy ? 2 : 1);
-  const double rate = traffic / seconds / 1e9;
+  const double traffic = double(plan.bytes()) * timing.dispatches * (plan.mode == copy ? 2 : 1);
+  const double rate = traffic / timing.seconds / 1e9;
   if (!std::isfinite(rate) || rate <= 0) return {false, "Invalid GPU memory bandwidth"};
   std::ostringstream out;
   out << std::fixed << std::setprecision(2) << rate << " GB/s (" << (plan.bytes() >> 20) << " MiB";
   if (plan.mode == copy) out << ", read + write";
   out << ")";
+  timing.describe(out);
   return {true, out.str(), rate};
 }
 

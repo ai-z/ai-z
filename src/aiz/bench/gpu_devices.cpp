@@ -32,6 +32,18 @@ const std::vector<GpuIdentity>& cudaDevices() {
 #endif
 
 #ifdef AI_Z_ENABLE_OPENCL
+std::string OpenClDevices::deviceVersion(unsigned index) const {
+  if (index >= handles.size()) return {};
+  const auto* cl = dyn::opencl::api();
+  std::size_t size = 0;
+  if (!cl || cl->clGetDeviceInfo(handles[index], CL_DEVICE_VERSION, 0, nullptr, &size) != CL_SUCCESS ||
+      !size || size > 4096) return {};
+  std::string value(size, '\0');
+  if (cl->clGetDeviceInfo(handles[index], CL_DEVICE_VERSION, size, value.data(), nullptr) != CL_SUCCESS) return {};
+  value.resize(size - 1);  // Exclude the terminating NUL.
+  return openClApiVersion(value);
+}
+
 const OpenClDevices& openClDevices() {
   static const auto devices = [] {
     OpenClDevices result;
@@ -54,6 +66,18 @@ const OpenClDevices& openClDevices() {
         if (cl->clGetDeviceInfo(handle, CL_DEVICE_PCI_BUS_INFO_KHR, sizeof(pci), &pci, nullptr) == CL_SUCCESS)
           id.pci = PciAddress{pci.pci_domain, pci.pci_bus, pci.pci_device, pci.pci_function};
 #endif
+#if defined(CL_DEVICE_TOPOLOGY_AMD) && defined(CL_DEVICE_TOPOLOGY_TYPE_PCIE_AMD)
+        if (!id.pci && id.vendor == GpuVendor::Amd) {
+          cl_device_topology_amd topology{};
+          if (cl->clGetDeviceInfo(handle, CL_DEVICE_TOPOLOGY_AMD, sizeof(topology), &topology, nullptr) == CL_SUCCESS &&
+              topology.pcie.type == CL_DEVICE_TOPOLOGY_TYPE_PCIE_AMD) {
+            const auto& slot = topology.pcie;
+            id.pci = PciAddress{0, static_cast<unsigned char>(slot.bus), static_cast<unsigned char>(slot.device),
+                               static_cast<unsigned char>(slot.function)};
+            id.hasDomain = false;
+          }
+        }
+#endif
         result.handles.push_back(handle);
         result.identities.push_back(id);
       }
@@ -65,6 +89,18 @@ const OpenClDevices& openClDevices() {
 #endif
 
 #ifdef AI_Z_ENABLE_VULKAN
+std::string VulkanDevices::deviceVersion(unsigned index) const {
+  if (index >= handles.size()) return {};
+  // The instance version is capped by the benchmark. Report the API
+  // advertised by the selected physical device, including the patch.
+  VkPhysicalDeviceProperties props{};
+  dyn::vulkan::api()->vkGetPhysicalDeviceProperties(handles[index], &props);
+  const auto api = props.apiVersion;
+  if (!api) return {};
+  return std::to_string(VK_VERSION_MAJOR(api)) + "." + std::to_string(VK_VERSION_MINOR(api)) +
+         "." + std::to_string(VK_VERSION_PATCH(api));
+}
+
 static std::optional<PciAddress> vulkanAddress(const dyn::vulkan::Api& vk, VkPhysicalDevice pd, uint32_t version) {
 #if defined(VK_VERSION_1_1) && defined(VK_EXT_pci_bus_info)
   if (version < VK_API_VERSION_1_1 || !vk.vkGetPhysicalDeviceProperties2 || !vk.vkEnumerateDeviceExtensionProperties)

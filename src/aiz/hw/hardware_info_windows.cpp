@@ -378,8 +378,8 @@ std::vector<std::string> HardwareInfo::toLines() const {
     }
   }
   lines.push_back("ROCm: " + (rocmVersion.empty() ? std::string(kUnknown) : rocmVersion));
-  lines.push_back("OpenCL: " + (openclVersion.empty() ? std::string(kUnknown) : openclVersion));
-  lines.push_back("Vulkan: " + (vulkanVersion.empty() ? std::string(kUnknown) : vulkanVersion));
+  lines.push_back("OpenCL platform: " + (openclVersion.empty() ? std::string(kUnknown) : openclVersion));
+  lines.push_back("Vulkan loader: " + (vulkanVersion.empty() ? std::string(kUnknown) : vulkanVersion));
 
   lines.push_back(std::string());
 

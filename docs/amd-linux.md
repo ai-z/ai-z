@@ -10,7 +10,7 @@ The collector tries [AMD SMI](https://rocm.docs.amd.com/projects/amdsmi/en/lates
 
 ### Build options
 
-Both options default to enabled for a fresh Linux build. CMake looks in the standard include paths, under `ROCM_PATH`, and in `/opt/rocm/include`. For an existing build directory, reconfigure after installing development headers.
+Both options default to enabled for a fresh Linux build. Run these commands from the repository root to enable them in an existing build.
 
 ```sh
 cmake -S . -B build -DAI_Z_ENABLE_AMD_SMI=ON -DAI_Z_ENABLE_HIP=ON
@@ -18,9 +18,9 @@ cmake --build build --parallel 4 --config Release
 ```
 
 - `AI_Z_ENABLE_AMD_SMI` checks for a compatible `amd_smi/amdsmi.h`. At runtime, AI-Z loads the matching major version of `libamd_smi.so`.
-- `AI_Z_ENABLE_HIP` checks for HIP runtime headers with the R0600 device properties interface and `hip/hiprtc.h`. Native benchmarks use `libamdhip64.so` and the compute tests also use `libhiprtc.so`.
+- `AI_Z_ENABLE_HIP` includes the **ROCm** benchmark column even when the build machine has no ROCm development headers. PCIe uses `libamdhip64.so`. Arithmetic and VRAM also need the matching `libhiprtc.so` at runtime.
 
-Look for the AMD SMI and HIP header paths in CMake's output. Both libraries are loaded at runtime. A build without the headers retains Linux monitoring, process accounting and the optional legacy ROCm SMI fallback. The binaries do not require ROCm to start.
+The binaries start without ROCm. The HIP loader checks an absolute `ROCM_PATH` prefix, the system library search path and `/opt/rocm/lib`. AMD SMI headers are optional for benchmarks, Linux monitoring and process accounting.
 
 ## Processes
 
@@ -68,14 +68,18 @@ GPU activity needs two valid samples. AI-Z measures changes in graphics and comp
 
 A one-shot sample can take about a second per GPU on Linux drivers that measure packet counts during a `pcie_bw` read.
 
-## HIP benchmarks
+## ROCm benchmarks
 
-Press **F3** and select a HIP row, or run `ai-z --bench-report` to run all configured benchmarks. The HIP tests select the GPU by PCI address. The device must be visible to HIP. Individual instruction sets and driver support can vary by card.
+Press **F3** and select the **ROCm** column, or run `ai-z --bench-report`. The column uses AMD’s HIP runtime. The detail line and exported report identify the tests as **ROCm HIP**.
+
+If only Vulkan appears, press **D** and select an unavailable cell to see the reason. Check that the current user can access the card through `rocminfo` and that `HIP_VISIBLE_DEVICES` and `ROCR_VISIBLE_DEVICES` include it. AI-Z requires a unique PCI address match. Older packages could omit the entire HIP column if the build machine lacked ROCm headers. After a source build, launch `./build/ai-z` to use the new executable.
+
+OpenCL is a separate column. Linux builds can use OpenCL headers from ROCm. If the system OpenCL loader finds no platforms, AI-Z also checks for AMD’s standalone `libamdocl64.so` under the ROCm library directory, including its `opencl` subdirectory. Explicit ICD selections take precedence.
 
 The PCIe test actively copies pinned memory in each direction and verifies the returned bytes. RX is host to GPU and TX is GPU to host. This works even on a Radeon AI PRO R9700 that exposes no live PCIe traffic counters. Running it creates traffic and can compete with other workloads.
 
 VRAM Read, Write and Copy run on the GPU with 256 MiB buffers. Read and Write count one pass over the data. Copy counts the bytes read from one buffer and written to the other. AI-Z uses HIP events for timing and checks sample values after the runs.
 
-The FP16, FP32 and FP64 tests measure fused multiply-add throughput. INT4 and INT8 use packed signed dot products. They count multiply and add separately. These microbenchmarks exclude compilation and warmup and check the computed results. They measure the generated kernels, so throughput can differ from peak matrix hardware ratings or model inference speeds.
+The FP16, FP32 and FP64 tests measure fused multiply-add throughput. INT4 and INT8 use packed signed dot products. An asterisk marks the fallback that unpacks the lanes when the compiler cannot target a packed instruction. They count multiply and add separately. These microbenchmarks exclude compilation and warmup and check the computed results. They measure the generated kernels, so throughput can differ from peak matrix hardware ratings or model inference speeds.
 
-To include all nine HIP checks on the first AMD GPU in a test build, run `AI_Z_TEST_HIP=1 ctest --test-dir build -C Release --output-on-failure`. Normal tests run with simulated sensor data and require no GPU.
+To run the HIP checks on visible AMD GPUs in a test build, run `AI_Z_TEST_HIP=1 ctest --test-dir build -C Release --output-on-failure`. Normal tests run with simulated sensor data and require no GPU.

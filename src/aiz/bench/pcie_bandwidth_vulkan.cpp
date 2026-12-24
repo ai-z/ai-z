@@ -102,7 +102,8 @@ static bool supportsTransfer(VkPhysicalDevice pd) {
   VkPhysicalDeviceProperties props{};
   vk->vkGetPhysicalDeviceProperties(pd, &props);
   uint32_t queue = 0;
-  return props.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU && findQueueFamily(pd, queue) &&
+  return props.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU &&
+         props.deviceType != VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU && findQueueFamily(pd, queue) &&
          findMemType(pd, ~0u, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) &&
          findMemType(pd, ~0u, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 }
@@ -273,7 +274,7 @@ public:
       vk->vkDestroyDevice(dev, nullptr);
       return BenchResult{false, "vkMapMemory failed: " + vkErrToString(r)};
     }
-    bench::prepareTransfer(mapped, bytes);
+    std::memset(mapped, 0, bytes);
 
     auto measureCopy = [&](bool h2d, double& gbpsOut) -> bool {
       constexpr int warmup = 2;
@@ -325,6 +326,9 @@ public:
         }
       }
 
+      if (h2d) bench::prepareTransfer(mapped, bytes);
+      else std::memset(mapped, 0, bytes);
+
       double total = 0.0;
       for (int i = 0; i < iters; ++i) {
         auto s = doCopyOnce();
@@ -342,7 +346,6 @@ public:
     double rx = 0.0;
     double tx = 0.0;
     const bool okRx = measureCopy(true, rx);
-    std::memset(mapped, 0, bytes);
     const bool okTx = okRx && measureCopy(false, tx);
     const bool verified = okTx && bench::verifyTransfer(mapped, bytes);
     vk->vkUnmapMemory(dev, staging.mem);

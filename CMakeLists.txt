@@ -70,7 +70,7 @@ option(AI_Z_ENABLE_NVML "Enable NVIDIA NVML backend" ON)
 option(AI_Z_ENABLE_CUDA "Enable CUDA benchmarks/backends" ON)
 option(AI_Z_ENABLE_OPENCL "Enable OpenCL benchmarks/backends" ${AI_Z_ENABLE_OPENCL_DEFAULT})
 option(AI_Z_ENABLE_VULKAN "Enable Vulkan benchmarks/backends" ${AI_Z_ENABLE_VULKAN_DEFAULT})
-option(AI_Z_ENABLE_HIP "Enable runtime-loaded HIP benchmarks when headers are available" ${AI_Z_PLATFORM_LINUX})
+option(AI_Z_ENABLE_HIP "Enable runtime-loaded ROCm (HIP) benchmarks on Linux" ${AI_Z_PLATFORM_LINUX})
 option(AI_Z_ENABLE_LIBTORCH "Enable LibTorch (PyTorch C++ API) benchmark" OFF)
 option(AI_Z_ENABLE_LEVEL_ZERO "Enable Intel Level Zero backend" ON)
 option(AI_Z_ENABLE_SYCL "Enable SYCL/oneAPI backend" OFF)
@@ -198,16 +198,9 @@ target_compile_definitions(aiz-core PUBLIC
 if (AI_Z_PLATFORM_LINUX)
   target_link_libraries(aiz-core PUBLIC dl)
   if (AI_Z_ENABLE_HIP)
-    find_path(AI_Z_HIP_INCLUDE_DIR hip/hip_runtime_api.h HINTS ENV ROCM_PATH /opt/rocm PATH_SUFFIXES include)
-    if (EXISTS "${AI_Z_HIP_INCLUDE_DIR}/hip/hiprtc.h")
-      file(STRINGS "${AI_Z_HIP_INCLUDE_DIR}/hip/hip_runtime_api.h" _hip_props REGEX "hipGetDevicePropertiesR0600")
-      if (_hip_props)
-        target_sources(aiz-core PRIVATE src/aiz/bench/gpu_hip.cpp)
-        target_include_directories(aiz-core SYSTEM PRIVATE "${AI_Z_HIP_INCLUDE_DIR}")
-        target_compile_definitions(aiz-core PRIVATE AI_Z_HAS_HIP)
-        message(STATUS "HIP and HIPRTC headers: ${AI_Z_HIP_INCLUDE_DIR} (runtime loaded)")
-      endif()
-    endif()
+    target_sources(aiz-core PRIVATE src/aiz/bench/gpu_hip.cpp)
+    target_compile_definitions(aiz-core PRIVATE AI_Z_HAS_HIP)
+    message(STATUS "ROCm benchmarks enabled (HIP and HIPRTC runtime loaded)")
   endif()
   option(AI_Z_ENABLE_AMD_SMI "Use AMD SMI headers when installed" ON)
   if (AI_Z_ENABLE_AMD_SMI)
@@ -480,7 +473,8 @@ if (AI_Z_ENABLE_OPENCL)
 
   find_path(AI_Z_OPENCL_INCLUDE_DIR
     NAMES CL/cl.h OpenCL/opencl.h
-    HINTS ${AI_Z_VCPKG_INCLUDE_HINTS}
+    HINTS ${AI_Z_VCPKG_INCLUDE_HINTS} ENV ROCM_PATH
+    PATHS /opt/rocm
     PATH_SUFFIXES include
   )
 

@@ -177,7 +177,12 @@ wider instructions to unpack integers or round each step to half precision.
 Compare results with the same emulation status and benchmark version.
 FP64 requires device and driver support.
 .PP
-On Linux, HIP benchmarks measure pinned host to GPU and GPU to host transfers,
+The ROCm column on Linux uses the HIP runtime. The build requires no HIP
+headers. VRAM and arithmetic tests also require HIPRTC at runtime.
+AI-Z displays the median of five timed batches for these tests on every
+backend. Details and HTML reports include the batch size and timing spread.
+.PP
+ROCm benchmarks measure pinned host to GPU and GPU to host transfers,
 FP16, FP32 and FP64 fused multiply-adds, and INT4 and INT8 dot products.
 The PCIe tests actively transfer data and work without live PCIe counters.
 .PP

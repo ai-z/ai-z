@@ -23,6 +23,8 @@
 #include <aiz/metrics/nvidia_nvml.h>
 #include <aiz/metrics/npu_info.h>
 #include "../metrics/amd_smi.h"
+#include "../dyn/opencl_library.h"
+#include "../dyn/rocm_library.h"
 #include "../metrics/gpu_inventory.h"
 
 namespace aiz {
@@ -191,20 +193,12 @@ static std::string probeVramSummary() {
 }
 
 static std::string probeRocmVersion() {
-  for (const char* path : {"/opt/rocm/.info/version", "/opt/rocm/core/.info/version"}) {
-    std::ifstream in(path);
-    if (in.is_open()) {
-      std::string v;
-      std::getline(in, v);
-      v = trim(v);
-      if (!v.empty()) return v;
-    }
+  if (const char* root = std::getenv("ROCM_PATH"); root && *root == '/') {
+    auto version = dyn::rocmVersionAt(std::filesystem::path(root) / "lib");
+    if (!version.empty()) return version;
   }
-
-  // Best-effort CLI fallbacks.
-  if (auto v = runCommand("rocm-smi --version 2>/dev/null | head -n 1")) return *v;
-  if (auto v = runCommand("rocminfo 2>/dev/null | head -n 1")) return *v;
-  return kUnknown;
+  auto version = dyn::rocmVersionAt("/opt/rocm/lib");
+  return version.empty() ? kUnknown : version;
 }
 
 static std::string probeOpenCLVersion() {
@@ -219,11 +213,10 @@ static std::string probeOpenCLVersion() {
   using clGetPlatformIDs_t = cl_int (*)(cl_uint, cl_platform_id*, cl_uint*);
   using clGetPlatformInfo_t = cl_int (*)(cl_platform_id, cl_uint, std::size_t, void*, std::size_t*);
 
-  void* lib = dlopen("libOpenCL.so.1", RTLD_LAZY);
-  if (!lib) lib = dlopen("libOpenCL.so", RTLD_LAZY);
+  const auto& lib = dyn::openClLibrary();
   if (lib) {
-    auto clGetPlatformIDs = reinterpret_cast<clGetPlatformIDs_t>(dlsym(lib, "clGetPlatformIDs"));
-    auto clGetPlatformInfo = reinterpret_cast<clGetPlatformInfo_t>(dlsym(lib, "clGetPlatformInfo"));
+    auto clGetPlatformIDs = reinterpret_cast<clGetPlatformIDs_t>(lib->getSymbol("clGetPlatformIDs"));
+    auto clGetPlatformInfo = reinterpret_cast<clGetPlatformInfo_t>(lib->getSymbol("clGetPlatformInfo"));
     if (clGetPlatformIDs && clGetPlatformInfo) {
       cl_uint n = 0;
       if (clGetPlatformIDs(0, nullptr, &n) == CL_SUCCESS && n > 0) {
@@ -244,7 +237,6 @@ static std::string probeOpenCLVersion() {
             if (s.rfind("OpenCL ", 0) == 0) s = trim(s.substr(std::string("OpenCL ").size()));
             if (!s.empty()) versions.insert(s);
           }
-          dlclose(lib);
           if (!versions.empty()) {
             // Stable output: join in lexical order.
             std::vector<std::string> v;
@@ -262,7 +254,6 @@ static std::string probeOpenCLVersion() {
         }
       }
     }
-    dlclose(lib);
   }
 
   // Fallback: clinfo (if installed).
@@ -927,8 +918,8 @@ std::vector<std::string> HardwareInfo::toLines() const {
   lines.push_back("CUDA: " + (cudaVersion.empty() ? std::string(kUnknown) : cudaVersion));
   lines.push_back("NVML: " + (nvmlVersion.empty() ? std::string(kUnknown) : nvmlVersion));
   lines.push_back("ROCm: " + (rocmVersion.empty() ? std::string(kUnknown) : rocmVersion));
-  lines.push_back("OpenCL: " + (openclVersion.empty() ? std::string(kUnknown) : openclVersion));
-  lines.push_back("Vulkan: " + (vulkanVersion.empty() ? std::string(kUnknown) : vulkanVersion));
+  lines.push_back("OpenCL platform: " + (openclVersion.empty() ? std::string(kUnknown) : openclVersion));
+  lines.push_back("Vulkan loader: " + (vulkanVersion.empty() ? std::string(kUnknown) : vulkanVersion));
 
   // Requested: a space after those before CPU.
   lines.push_back(std::string());

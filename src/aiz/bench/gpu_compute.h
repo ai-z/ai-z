@@ -2,6 +2,7 @@
 
 #include <aiz/bench/bench.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -17,8 +18,53 @@ namespace aiz::bench {
 inline constexpr std::uint32_t workItems = 1u << 18;
 inline constexpr std::uint32_t iterations = 256;
 inline constexpr int warmups = 2;
-inline constexpr int repeats = 10;
+inline constexpr int minDispatches = 10;
+inline constexpr int batchCount = 5;
 using Sample = std::array<std::uint32_t, 4>;
+
+// Cover the first and last work groups and two groups in between. These
+// indices exercise all four floating-point seeds as well as distinct dots.
+inline constexpr std::uint32_t sampleId(std::size_t i) {
+  return static_cast<std::uint32_t>(i * (workItems - 1) / (Sample{}.size() - 1));
+}
+
+struct KernelTiming {
+  double seconds = 0;
+  int dispatches = minDispatches;
+  double spreadPct = 0;
+
+  bool valid() const {
+    return dispatches > 0 && seconds > 0 && std::isfinite(seconds) && spreadPct >= 0 && std::isfinite(spreadPct);
+  }
+
+  void describe(std::ostream& out) const {
+    out << " (median of " << batchCount << " x " << dispatches << ", "
+        << std::setprecision(1) << spreadPct << "% timing spread)";
+  }
+};
+
+// Warm up for about 100 ms, bounded even on very fast devices. Estimate
+// batch size once so all five samples cover exactly the same amount of work.
+template <class Batch>
+KernelTiming measureKernels(Batch batch) {
+  double warm = 0;
+  int dispatches = minDispatches;
+  for (int count = warmups; count <= 1024 && warm < 0.100; count *= 2) {
+    const double seconds = batch(count);
+    if (!(seconds > 0) || !std::isfinite(seconds)) return {};
+    warm += seconds;
+    // Aim for at least 5 ms of GPU work per batch, with a bounded queue.
+    dispatches = static_cast<int>(std::clamp(std::ceil(0.005 * count / seconds), double(minDispatches), 256.0));
+  }
+  std::array<double, batchCount> samples{};
+  for (auto& seconds : samples) {
+    seconds = batch(dispatches);
+    if (!(seconds > 0) || !std::isfinite(seconds)) return {};
+  }
+  std::sort(samples.begin(), samples.end());
+  const double median = samples[samples.size() / 2];
+  return {median, dispatches, 100.0 * (samples.back() - samples.front()) / median};
+}
 
 inline bool integer(BenchMetric metric) {
   return metric == BenchMetric::Int4 || metric == BenchMetric::Int8;
@@ -80,15 +126,15 @@ inline std::int32_t expectedDot(unsigned id, unsigned bits) {
 inline bool verified(BenchMetric metric, const Sample& sample) {
   for (unsigned i = 0; i < sample.size(); ++i) {
     if (integer(metric)) {
-      const auto expected = expectedDot(i, metric == BenchMetric::Int4 ? 4 : 8);
+      const auto expected = expectedDot(sampleId(i), metric == BenchMetric::Int4 ? 4 : 8);
       if (sample[i] != static_cast<std::uint32_t>(expected)) return false;
     } else {
       // The manylinux2014 wheel toolchain lacks std::bit_cast.
       float x;
       static_assert(sizeof(x) == sizeof(sample[i]));
       std::memcpy(&x, &sample[i], sizeof(x));
-      const float expected = metric == BenchMetric::Fp64 ? expectedFma<double>(i, multiplier(metric))
-                                                         : expectedFma<float>(i, multiplier(metric));
+      const float expected = metric == BenchMetric::Fp64 ? expectedFma<double>(sampleId(i), multiplier(metric))
+                                                         : expectedFma<float>(sampleId(i), multiplier(metric));
       // Some Vulkan drivers contract the FMA differently. Allow rounding noise.
       const float tolerance = metric == BenchMetric::Fp64 ? 1e-8f : 0.00002f * std::abs(expected);
       if (!std::isfinite(x) || std::abs(x - expected) > tolerance) return false;
@@ -97,18 +143,19 @@ inline bool verified(BenchMetric metric, const Sample& sample) {
   return true;
 }
 
-inline BenchResult computeResult(BenchMetric metric, double seconds, const Sample& sample, bool emulated) {
-  if (!(seconds > 0) || !std::isfinite(seconds)) return {false, "Invalid GPU timing"};
+inline BenchResult computeResult(BenchMetric metric, KernelTiming timing, const Sample& sample, bool emulated) {
+  if (!timing.valid()) return {false, "Invalid GPU timing"};
   if (!verified(metric, sample)) return {false, "GPU arithmetic verification failed"};
   // Four independent FMAs or one packed dot (4 signed bytes / 8 nibbles).
   // Count a multiply and an add for each lane, excluding packing and indexing.
   const int lanes = metric == BenchMetric::Int4 ? 8 : 4;
-  const double ops = double(workItems) * iterations * repeats * lanes * 2;
-  const double rate = ops / seconds / 1e9;
+  const double ops = double(workItems) * iterations * timing.dispatches * lanes * 2;
+  const double rate = ops / timing.seconds / 1e9;
   if (!std::isfinite(rate) || rate <= 0) return {false, "Invalid GPU throughput"};
   std::ostringstream out;
   out << std::fixed << std::setprecision(2) << rate << (integer(metric) ? " GOPS" : " GFLOPS");
   if (emulated) out << " (emulated)";
+  timing.describe(out);
   return {true, out.str(), rate, std::nullopt, emulated};
 }
 

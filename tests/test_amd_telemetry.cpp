@@ -1,10 +1,12 @@
 #include "test_framework.h"
 #include "../src/aiz/bench/gpu_benchmarks.h"
+#include "../src/aiz/dyn/rocm_library.h"
 #include "../src/aiz/metrics/amd_process.h"
 #include "../src/aiz/metrics/amd_smi.h"
 #include "../src/aiz/metrics/gpu_inventory.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -190,34 +192,71 @@ TEST_CASE("Mixed GPU inventory and AMD process samples use PCI addresses and dis
   REQUIRE(!sampler.sample(processes, now + 4s, proc.root).at(1).gpuUtilPct);
 }
 
-TEST_CASE("AMD benchmarks select the HIP suite when built and keep portable backends") {
+TEST_CASE("ROCm version comes from the selected distribution and excludes package suffixes") {
+  Fixture rocm;
+  const auto lib = rocm.root / "lib";
+  REQUIRE(aiz::dyn::rocmVersionAt(lib).empty());
+  rocm.write(".info/version", "ROCm-SMI 7.1\n");
+  REQUIRE(aiz::dyn::rocmVersionAt(lib).empty());
+  rocm.write("core/.info/version", "10.2.0\n");
+  REQUIRE(aiz::dyn::rocmVersionAt(lib) == "10.2.0");
+  rocm.write(".info/version", " 6.3.2-12345\n");
+  REQUIRE(aiz::dyn::rocmVersionAt(lib) == "6.3.2");
+}
+
+TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable backends") {
   const auto gpu = radeon("0000:07:00.0");
   const auto tests = aiz::makeGpuBenchmarks(1, {1, {gpu}}, 2);
   unsigned hip = 0, portable = 0;
   for (const auto& test : tests) {
     const auto name = test.benchmark->name();
     REQUIRE(name.starts_with(test.backend));
-    if (name.starts_with("HIP ")) ++hip;
+    if (name.starts_with("ROCm HIP ")) ++hip;
     if (name.find("OpenCL") != std::string::npos || name.find("Vulkan") != std::string::npos) ++portable;
     REQUIRE(name.find("CUDA") == std::string::npos);
   }
   REQUIRE(portable == 18);
-  REQUIRE((hip == 0 || hip == 9));
+#if defined(AI_Z_ENABLE_HIP)
+  REQUIRE(hip == 9);
+  for (const auto& test : aiz::makeGpuBenchmarks(0, {0, {radeon("bad-slot")}}, 1)) {
+    if (test.backend != "ROCm") continue;
+    REQUIRE(test.version.empty());
+    REQUIRE(!test.benchmark->isAvailable());
+    REQUIRE(!test.benchmark->unavailableReason().empty());
+    REQUIRE(!test.benchmark->run().ok);
+  }
+#else
+  REQUIRE(hip == 0);
+#endif
   REQUIRE(tests.size() == portable + hip);
 
   // Opt in on a real machine. The ordinary suite does not need a GPU.
   const char* run = std::getenv("AI_Z_TEST_HIP");
   if (!run || std::string(run) != "1") return;
-  unsigned passed = 0;
-  for (const auto& d : aiz::enumerateLinuxGpus()) {
-    if (d.vendor != aiz::GpuVendor::Amd) continue;
-    for (const auto& test : aiz::makeGpuBenchmarks(0, {0, {d}}, 1)) {
-      if (test.backend != "HIP") continue;
-      REQUIRE(test.benchmark->isAvailable());
-      REQUIRE(test.benchmark->run().ok);
-      ++passed;
+  const auto inventory = aiz::detectGpus();
+  unsigned checked = 0;
+  for (unsigned i = 0; i < inventory.size(); ++i) {
+    const auto* device = inventory.device(i);
+    if (!device || device->vendor != aiz::GpuVendor::Amd) continue;
+    auto suite = aiz::makeGpuBenchmarks(i, inventory, inventory.size());
+    unsigned passed = 0;
+    for (const auto& test : suite) {
+      if (test.backend != "ROCm" || !test.benchmark->isAvailable()) continue;
+      const auto result = test.benchmark->run();
+      REQUIRE(result.ok);
+      REQUIRE(result.rate.value() > 0);
+      REQUIRE(std::isfinite(result.rate.value()));
+      if (test.metric == aiz::BenchMetric::Pcie) {
+        REQUIRE(result.txGBps.value() > 0);
+        REQUIRE(std::isfinite(result.txGBps.value()));
+      } else {
+        ++passed;
+      }
     }
-    break;
+    if (passed) {
+      REQUIRE(passed == 8);
+      ++checked;
+    }
   }
-  REQUIRE(passed == 9);
+  REQUIRE(checked > 0);
 }

@@ -146,7 +146,7 @@ struct BenchEntry {
   std::optional<BenchResult> result;
 
   explicit BenchEntry(BenchSpec test)
-      : spec(std::move(test)), title(spec.benchmark->name()), available(spec.benchmark->isAvailable()) {}
+      : spec(std::move(test)), title(spec.title()), available(spec.benchmark->isAvailable()) {}
 };
 
 struct BenchDevice {

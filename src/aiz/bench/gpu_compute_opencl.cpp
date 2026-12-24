@@ -156,12 +156,16 @@ bool hasExtension(const Api& cl, cl_device_id dev, const std::string& extension)
 }
 
 bool supportsDot8(const Api& cl, cl_device_id dev) {
-#if defined(CL_DEVICE_INTEGER_DOT_PRODUCT_CAPABILITIES_KHR)
+#if defined(CL_DEVICE_INTEGER_DOT_PRODUCT_ACCELERATION_PROPERTIES_4x8BIT_PACKED_KHR)
   cl_device_integer_dot_product_capabilities_khr capabilities = 0;
+  cl_device_integer_dot_product_acceleration_properties_khr acceleration{};
   return hasExtension(cl, dev, "cl_khr_integer_dot_product") &&
          cl.clGetDeviceInfo(dev, CL_DEVICE_INTEGER_DOT_PRODUCT_CAPABILITIES_KHR, sizeof(capabilities),
                             &capabilities, nullptr) == CL_SUCCESS &&
-         (capabilities & CL_DEVICE_INTEGER_DOT_PRODUCT_INPUT_4x8BIT_PACKED_KHR);
+         (capabilities & CL_DEVICE_INTEGER_DOT_PRODUCT_INPUT_4x8BIT_PACKED_KHR) &&
+         cl.clGetDeviceInfo(dev, CL_DEVICE_INTEGER_DOT_PRODUCT_ACCELERATION_PROPERTIES_4x8BIT_PACKED_KHR,
+                            sizeof(acceleration), &acceleration, nullptr) == CL_SUCCESS &&
+         acceleration.signed_accelerated;
 #else
   return false;
 #endif
@@ -180,7 +184,7 @@ class OpenClCompute final : public IBenchmark {
   cl_device_id device(std::string& err) const {
     const auto& devices = bench::openClDevices().handles;
     if (index_ >= devices.size()) {
-      err = "Invalid OpenCL GPU index";
+      err = "No unique matching OpenCL GPU";
       return nullptr;
     }
     const auto dev = devices[index_];
@@ -210,6 +214,12 @@ public:
   bool isAvailable() const override {
     std::string err;
     return device(err) != nullptr;
+  }
+
+  std::string unavailableReason() const override {
+    std::string err;
+    device(err);
+    return err;
   }
 
   BenchResult run() override {
@@ -280,18 +290,25 @@ public:
     }
     if (e != CL_SUCCESS) return {false, "clSetKernelArg: " + clErrToString(e)};
 
-    double elapsed = 0;
-    for (int i = -bench::warmups; i < bench::repeats; ++i) {
-      cl_event event{};
-      e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, nullptr, 0, nullptr, &event);
-      if (e != CL_SUCCESS || !event) return {false, "clEnqueueNDRangeKernel: " + clErrToString(e)};
-      e = cl.clWaitForEvents(1, &event);
-      auto seconds = e == CL_SUCCESS ? eventSeconds(event, err) : std::nullopt;
-      cl.clReleaseEvent(event);
-      if (e != CL_SUCCESS) return {false, "clWaitForEvents: " + clErrToString(e)};
-      if (!seconds) return {false, err};
-      if (i >= 0) elapsed += *seconds;
-    }
+    const auto timing = bench::measureKernels([&](int dispatches) {
+      double total = 0;
+      for (int i = 0; i < dispatches; ++i) {
+        cl_event event{};
+        e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, nullptr, 0, nullptr, &event);
+        if (e != CL_SUCCESS || !event) {
+          err = "clEnqueueNDRangeKernel: " + clErrToString(e);
+          return 0.0;
+        }
+        e = cl.clWaitForEvents(1, &event);
+        auto seconds = e == CL_SUCCESS ? eventSeconds(event, err) : std::nullopt;
+        cl.clReleaseEvent(event);
+        if (e != CL_SUCCESS) err = "clWaitForEvents: " + clErrToString(e);
+        if (!seconds) return 0.0;
+        total += *seconds;
+      }
+      return total;
+    });
+    if (!err.empty()) return {false, err};
     if (memory) {
       vram::Samples samples{};
       const auto buffer = plan.mode == vram::write ? res.buffer : res.scratch;
@@ -300,12 +317,15 @@ public:
                                    samples[i].data(), 0, nullptr, nullptr);
         if (e != CL_SUCCESS) return {false, "clEnqueueReadBuffer: " + clErrToString(e)};
       }
-      return vram::result(plan, elapsed, samples);
+      return vram::result(plan, timing, samples);
     }
     bench::Sample sample{};
-    e = cl.clEnqueueReadBuffer(res.queue, res.buffer, CL_TRUE, 0, sizeof(sample), sample.data(), 0, nullptr, nullptr);
-    if (e != CL_SUCCESS) return {false, "clEnqueueReadBuffer: " + clErrToString(e)};
-    return bench::computeResult(metric_, elapsed, sample, halfEmu || (bench::integer(metric_) && !dot8));
+    for (std::size_t i = 0; i < sample.size(); ++i) {
+      e = cl.clEnqueueReadBuffer(res.queue, res.buffer, CL_TRUE, bench::sampleId(i) * sizeof(sample[i]),
+                                 sizeof(sample[i]), &sample[i], 0, nullptr, nullptr);
+      if (e != CL_SUCCESS) return {false, "clEnqueueReadBuffer: " + clErrToString(e)};
+    }
+    return bench::computeResult(metric_, timing, sample, halfEmu || (bench::integer(metric_) && !dot8));
   }
 };
 

@@ -45,19 +45,41 @@ inline GpuVendor gpuVendor(unsigned vendorId) {
 struct GpuIdentity {
   GpuVendor vendor = GpuVendor::Unknown;
   std::optional<PciAddress> pci;
+  bool hasDomain = true;
 };
 
 // All backend factories treat an out-of-range ordinal as unavailable.
 // Preserve the column in Details even when no device can be matched.
 inline constexpr unsigned noGpu = std::numeric_limits<unsigned>::max();
 
-inline unsigned matchGpu(const GpuIdentity& target, const std::vector<GpuIdentity>& devices, bool singleGpu) {
+// cl_amd_device_attribute_query only supplies bus, device and function.
+// Resolve the missing domain only if the inventory rules out collisions.
+inline bool uniqueAmdSlot(PciAddress address, const std::vector<LinuxGpuDevice>& drm) {
+  bool found = false;
+  for (const auto& gpu : drm) {
+    if (gpu.vendor != GpuVendor::Amd) continue;
+    auto other = parsePciAddress(gpu.pciSlotName);
+    if (!other) return false;
+    if ((*other)[1] != address[1] || (*other)[2] != address[2] || (*other)[3] != address[3]) continue;
+    if (found || *other != address) return false;
+    found = true;
+  }
+  return found;
+}
+
+inline unsigned matchGpu(const GpuIdentity& target, const std::vector<GpuIdentity>& devices, bool singleGpu,
+                         const std::vector<LinuxGpuDevice>& drm = {}) {
   unsigned match = noGpu;
   for (unsigned i = 0; i < devices.size(); ++i) {
     const auto& device = devices[i];
     if (target.vendor != GpuVendor::Unknown && target.vendor != device.vendor) continue;
     if (target.pci && device.pci) {
-      if (target.pci != device.pci) continue;
+      auto address = *device.pci;
+      if (!device.hasDomain) {
+        if (!uniqueAmdSlot(*target.pci, drm)) continue;
+        address[0] = (*target.pci)[0];
+      }
+      if (*target.pci != address) continue;
     } else if (!singleGpu || devices.size() != 1) {
       // A runtime may expose only a subset of the cards in the inventory.
       continue;

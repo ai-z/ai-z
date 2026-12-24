@@ -77,6 +77,8 @@ TEST_CASE("Hardware leads with GPU memory and peak estimates and keeps the compl
   REQUIRE(ui.lineWith(L"CPU").find(L"31.3 GiB") == text.npos);
   REQUIRE(ui.lineWith(L" RAM ").find(L"31.3 GiB DDR5") != text.npos);
   REQUIRE(text.find(L"CUDA support") != text.npos);
+  REQUIRE(ui.lineWith(L"Vulkan loader").find(L"1.3.275") != text.npos);
+  REQUIRE(ui.lineWith(L"OpenCL platform").find(L"3.0") != text.npos);
   REQUIRE(text.find(L"13.2.88") == text.npos);
   REQUIRE(text.find(L"virtio_net") != text.npos);
   REQUIRE(text.find(L"unavailable") == text.npos);
