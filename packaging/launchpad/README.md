@@ -1,18 +1,22 @@
 # Launchpad PPA
 
 [AI-Z Stable](https://launchpad.net/~ai-z/+archive/ubuntu/stable) accepts signed
-Debian source packages. Launchpad builds the binaries for Ubuntu 22.04 (Jammy)
-and 24.04 (Noble).
+Debian source packages. The workflow targets Ubuntu 22.04 (Jammy), 24.04
+(Noble) and 26.04 (Resolute). Launchpad builds the binaries for each release.
 
 ## Run the workflow
 
-- Pushing a stable tag such as `v0.5.0` signs, checks and uploads both packages.
+- Pull requests that change this workflow or its scripts build and install the
+  latest stable tag on Ubuntu 26.04 without accessing the signing environment.
+- Pushing a stable `vX.Y.Z` tag signs, checks and uploads all three packages.
 - For an existing tag, open **Actions → Upload to Launchpad PPA → Run workflow**.
-  Select `master` and enter the tag. Leave **publish** unchecked for a dry run.
-  Check it only when both versions are ready for submission.
+  Select `master`, enter the tag and choose **series**. The default is `all`.
+  To add Ubuntu 26.04 to `v0.5.0`, choose `resolute` so the published Jammy
+  and Noble packages are skipped. Leave **publish** unchecked for a dry run.
+  Check it to submit the selected packages.
 
-A dry run signs and simulates both uploads with `dput -s`. It makes no submission.
-A live run performs the same checks before sending either package. Check the
+A dry run signs the selected packages and simulates each upload with `dput -s`.
+A live run completes all simulations before the first upload. Check the
 [archive](https://launchpad.net/~ai-z/+archive/ubuntu/stable/+packages)
 before retrying a failed upload. Launchpad rejects duplicate versions. For a
 packaging correction, increment the final revision in `build-source.sh` and
@@ -25,18 +29,23 @@ Run from the repository root on Ubuntu with `git`, `devscripts`, `dpkg-dev`,
 
 ```bash
 work=$(mktemp -d)
+export PPA_SERIES=resolute
 packaging/launchpad/build-source.sh v0.5.0 "$work/sources"
 ```
 
+Keep `PPA_SERIES` set to the same value for building and signing. Unset it
+or use `all` for every supported release. Both steps use `series.sh` to
+select the target distributions.
+
 The script packages the tracked files at the tag, using one upstream tarball
-for both releases. Each series gets its own copy of the tag's `debian/` tree,
+for all releases. Each series gets its own copy of the tag's `debian/` tree,
 a new changelog entry and a test extraction in `$work/sources/<series>/check`.
 For a binary build with the listed build dependencies installed, run
 `dpkg-buildpackage -b -us -uc` inside the matching extracted tree.
 
 The signing step is separate. With the signing environment below loaded,
 `packaging/launchpad/sign-source.sh "$work/sources"` signs the files in place
-and simulates both uploads. It requires an explicit `--publish` for a live
+and simulates the selected uploads. It requires an explicit `--publish` for a live
 upload. Start with a fresh build for another test.
 
 ## GitHub configuration
