@@ -136,7 +136,7 @@ jobs:
           if-no-files-found: error
 
   build-linux:
-    name: Build Linux .deb
+    name: Build Linux .deb and portable archive
     # Build on Ubuntu 22.04 so the .deb installs on Ubuntu 22.04+.
     runs-on: ubuntu-22.04
 
@@ -189,6 +189,13 @@ jobs:
           cd build-release
           cpack -G DEB
 
+      - name: Package and test portable Linux binary
+        run: |
+          # Use this workflow's packaging script even when targeting an older tag.
+          git show "$GITHUB_SHA:packaging/linux/portable.sh" > "$RUNNER_TEMP/portable.sh"
+          bash "$RUNNER_TEMP/portable.sh" build-release dist
+          cp dist/ai-z-linux-amd64.tar.gz "dist/ai-z-${TAG}-linux-amd64.tar.gz"
+
       - name: Collect artifacts
         run: |
           mkdir -p dist
@@ -200,7 +207,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-linux
-          path: dist/*.deb
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
           if-no-files-found: error
 
   publish:
@@ -292,6 +301,7 @@ jobs:
           }
           upload_pair dist/release-windows windows-x64.zip
           upload_pair dist/release-linux linux-amd64.deb
+          upload_pair dist/release-linux linux-amd64.tar.gz
           if [[ -d dist/release-windows-installer ]]; then
             upload_pair dist/release-windows-installer windows-x64-setup.exe
           fi

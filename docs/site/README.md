@@ -21,6 +21,8 @@ Open the [homepage](http://127.0.0.1:8080/) or [documentation](http://127.0.0.1:
 
 ## Release builds
 
-The [Pages workflow](../../.github/workflows/deploy-apt-pages.yml) uses the site builder from the website checkout. It passes `--release-source release-source --output public` to use the Markdown, screenshots and dashboard presets from the commit that built the APT artifact. The version comes from the artifact's stable package indexes. For releases without `docs/index.md`, the homepage redirects to `/docs/` where the builder presents that release's README and available guides.
+The [Pages workflow](../../.github/workflows/deploy-apt-pages.yml) uses the site builder from the website checkout. The installation guide also comes from this checkout so new ways to install AI-Z can be documented between releases. The workflow passes `--release-source release-source --output public` to use the other guides, screenshots and dashboard presets from the commit that built the APT artifact. The version comes from the artifact's stable package indexes. For releases without `docs/index.md`, the homepage redirects to `/docs/` where the builder presents that release's README and available guides.
+
+To publish installation changes after merging, run **Deploy APT repo (GitHub Pages)** from `master` with the currently published release tag in the `tag` field. This reuses the existing APT artifact. Merging a documentation change alone does not deploy the site.
 
 The website shares its host with the APT repository. The builder writes alongside `dists/` and `pool/`. A local preview needs no APT files.

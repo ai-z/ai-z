@@ -8,36 +8,49 @@ Install the standalone AI-Z app for the terminal dashboard and benchmarks. For n
 
 ### Ubuntu PPA
 
-To receive updates through APT on x86-64 Ubuntu, use the signed AI-Z PPA.
-Check the [published packages](https://launchpad.net/~ai-z/+archive/ubuntu/stable/+packages)
-for your release (22.04 Jammy, 24.04 Noble or 26.04 Resolute).
+Use the [signed AI-Z PPA](https://launchpad.net/~ai-z/+archive/ubuntu/stable/+packages) to get updates through APT on **x86-64 Ubuntu**. It supports 22.04 LTS (Jammy), 24.04 LTS (Noble) and 26.04 LTS (Resolute).
+
+> **Switching from the old unsigned repository?** Run `sudoedit /etc/apt/sources.list.d/ai-z.list` and add `#` at the start of the line containing `https://www.ai-z.org/`. Save the file before adding the PPA.
 
 ```sh
 sudo add-apt-repository ppa:ai-z/stable
 sudo apt update
 sudo apt install ai-z
-ai-z
 ```
+
+If Ubuntu can't find `add-apt-repository`, run `sudo apt install software-properties-common` and retry the commands above.
 
 ### Standalone Debian package
 
-On x86-64, download the [latest Debian package](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-linux-amd64.deb) and install it with APT. This package is built on Ubuntu 22.04.
+For **x86-64 Debian** or a standalone install on Ubuntu, download the [latest .deb package](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-linux-amd64.deb) and install it with APT. The package is built on Ubuntu 22.04.
 
 ```sh
 curl -fLO https://github.com/ai-z/ai-z/releases/latest/download/ai-z-linux-amd64.deb
 sudo apt install ./ai-z-linux-amd64.deb
-ai-z
 ```
 
-### Install from the APT repository
+To update a standalone installation, repeat these commands when a new release is available.
 
-For updates through APT, the project also hosts an **unsigned repository**. The `trusted=yes` option bypasses package authentication for this source. Only use this method if you trust the repository.
+## Portable Linux
+
+On **x86-64 Linux**, you can run AI-Z from a folder without a package manager or administrator access. This works across distributions that provide glibc 2.34 or newer and the GCC 12 runtime libraries or newer.
+
+Download `ai-z-linux-amd64.tar.gz` under **Assets** on the [latest release](https://github.com/ai-z/ai-z/releases/latest). In the download directory, run
 
 ```sh
-echo "deb [trusted=yes] https://www.ai-z.org/ stable main" | sudo tee /etc/apt/sources.list.d/ai-z.list
-sudo apt update
-sudo apt install ai-z
+tar -xzf ai-z-linux-amd64.tar.gz
+./ai-z-linux-amd64/ai-z
 ```
+
+If you see a missing library error, check for `libstdc++.so.6` with `GLIBCXX_3.4.30` and `libgcc_s.so.1`. GPU metrics and benchmarks use the drivers installed on your system. For older releases without a portable archive or distributions that use musl, see [Build from source](#build-from-source).
+
+To run `ai-z` from any directory, copy the executable into a directory on your `PATH`. For example, if `~/.local/bin` is on your `PATH`, run
+
+```sh
+install -Dm755 ai-z-linux-amd64/ai-z "$HOME/.local/bin/ai-z"
+```
+
+To update, download the new archive and repeat the steps above.
 
 ## Windows
 
@@ -57,10 +70,15 @@ For NVIDIA, the installed driver supplies NVML and the CUDA driver library. AI-Z
 
 ## Build from source
 
-For a Linux build with the bundled terminal UI, install the compiler and development headers, then build the default branch. The OpenCL and Vulkan headers enable the corresponding benchmarks when the runtime is available.
+For a Linux build with the bundled terminal UI, install a C++20 compiler, Git, CMake, pkg-config and the development packages for libcurl and nlohmann-json. The optional OpenCL and Vulkan headers enable the corresponding benchmarks when the runtime is available. On Ubuntu and Debian, install the dependencies with
 
 ```sh
 sudo apt install build-essential git cmake pkg-config libcurl4-openssl-dev nlohmann-json3-dev opencl-headers ocl-icd-opencl-dev libvulkan-dev
+```
+
+Then build the default branch on Linux.
+
+```sh
 git clone https://github.com/ai-z/ai-z.git
 cd ai-z
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
