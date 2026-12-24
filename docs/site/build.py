@@ -127,7 +127,9 @@ def build(output, release):
                 if release and not (source / "docs/index.md").exists():
                     continue
                 raise SystemExit(f"Missing documentation page: {filename}")
-            pages.append(read_page(source, filename, label, icon, group))
+            # Installation options can change between releases, e.g. a new Ubuntu PPA.
+            page_source = ROOT if filename == "installation.md" else source
+            pages.append(read_page(page_source, filename, label, icon, group))
 
     shutil.copytree(SITE / "static", output / "assets/docs", dirs_exist_ok=True)
     shutil.copyfile(ROOT / "assets/favicon.ico", output / "favicon.ico")

@@ -17,11 +17,25 @@ Terminal app for real-time monitoring of CPU/NPU/GPU performance timelines and A
 <img src="screenshots/timelines01.png" alt="Timeline screenshot" style="max-width: 100%; height: auto;">
 
 ## Install
-### Ubuntu/Debian
-```shell
-echo "deb [trusted=yes] https://www.ai-z.org/ stable main" | sudo tee /etc/apt/sources.list.d/ai-z.list
+
+### Ubuntu (x86-64)
+
+On Ubuntu 22.04, 24.04 or 26.04 LTS, use the [signed AI-Z PPA](https://launchpad.net/~ai-z/+archive/ubuntu/stable) to get updates through APT. If you used the old ai-z.org repository, [disable it first](https://www.ai-z.org/docs/installation/#ubuntu-ppa).
+
+```sh
+sudo add-apt-repository ppa:ai-z/stable
 sudo apt update
 sudo apt install ai-z
+```
+
+Run `ai-z` to open the dashboard.
+
+### Debian (x86-64)
+
+Download the [latest .deb package](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-linux-amd64.deb) and run this command from the download directory.
+
+```sh
+sudo apt install ./ai-z-linux-amd64.deb
 ```
 
 ### Windows 10/11
