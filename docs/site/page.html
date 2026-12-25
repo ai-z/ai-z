@@ -1,8 +1,13 @@
 {% extends "base.html" %}
-{% block title %}{{ page.title }}{% if page.path != "/docs/index.md" %} · AI-Z documentation{% endif %}{% endblock %}
+{% block title %}{{ page.title }}{% if page.intro is undefined %} · {{ t.title }}{% endif %}{% endblock %}
 {% block description %}{{ page.description }}{% endblock %}
 {% block path %}{{ page.url }}{% endblock %}
 {% block head %}
+  {% for code, edition in editions.items() %}
+  <link rel="alternate" hreflang="{{ code }}" href="{{ origin }}{{ edition.url }}">
+  {% endfor %}
+  <link rel="alternate" hreflang="x-default" href="{{ origin }}{{ editions.en.url }}">
+  <script type="application/json" id="messages">{{ t.messages | tojson }}</script>
   <link rel="alternate" type="text/markdown" href="{{ page.path }}">
   <link rel="stylesheet" href="/assets/docs/site.css">
   <script defer src="/assets/docs/site.js"></script>
@@ -12,11 +17,21 @@
   <div class="bar">
     <div class="identity">
       {{ brand() }}
-      <a class="docs-home" href="/docs/">Documentation</a>
+      <a class="docs-home" href="{{ routes[prefix + 'index.md'] }}">{{ t.docs }}</a>
     </div>
-    <button type="button" id="search" aria-label="Search documentation" aria-haspopup="dialog" hidden>{{ icon("search") }}<span>Search docs</span><kbd>Ctrl K</kbd></button>
+    <button type="button" id="search" data-index="{{ prefix }}search.json" aria-label="{{ t.search }}" aria-haspopup="dialog" hidden>{{ icon("search") }}<span>{{ t.short_search }}</span><kbd>Ctrl K</kbd></button>
     <div class="tools">
       <a href="https://github.com/ai-z/ai-z" aria-label="GitHub">{{ icon("github") }}<span>GitHub</span>{{ icon("external") }}</a>
+      {% if editions | length > 1 %}
+      <details class="languages">
+        <summary aria-label="{{ t.language }} · {{ t.name }}">{{ t.name }} {{ icon("chevron") }}</summary>
+        <nav aria-label="{{ t.language }}">
+          {% for code, edition in editions.items() %}
+          <a lang="{{ code }}" hreflang="{{ code }}" href="{{ edition.url }}" {% if code == lang %}aria-current="page"{% endif %}>{{ locales[code].name }}</a>
+          {% endfor %}
+        </nav>
+      </details>
+      {% endif %}
       {{ theme_button() }}
     </div>
   </div>
@@ -24,55 +39,55 @@
 <div class="layout">
   <div class="navs">
     <details open class="sidebar">
-      <summary>{{ icon("menu") }} Menu</summary>
-      <nav aria-label="Documentation">
+      <summary>{{ icon("menu") }} {{ t.menu }}</summary>
+      <nav aria-label="{{ t.docs }}">
         {% for item in pages %}
         {% if loop.changed(item.group) %}<p class="label">{{ item.group }}</p>{% endif %}
-        <a href="{{ item.url }}" {% if page.url == item.url %}aria-current="page"{% endif %}>{{ icon(item.icon) }}{{ item.label }}</a>
+        <a href="{{ item.url }}" {% if page.url == item.url %}aria-current="page"{% endif %}>{{ icon(item.icon) }}{{ item.label }}{% if item.fallback %} (EN){% endif %}</a>
         {% endfor %}
-        <a class="version" href="https://github.com/ai-z/ai-z/releases">{{ icon("branch") }}{{ version }}{{ icon("external") }}</a>
+        <a class="version" href="https://github.com/ai-z/ai-z/releases">{{ icon("branch") }}{{ version or t.development }}{{ icon("external") }}</a>
       </nav>
     </details>
     <details open class="contents">
-      <summary>On this page {{ icon("chevron") }}</summary>
+      <summary>{{ t.contents }} {{ icon("chevron") }}</summary>
       <div class="panel">
-        <p class="label">On this page</p>
-        <nav aria-label="On this page">
+        <p class="label">{{ t.contents }}</p>
+        <nav aria-label="{{ t.contents }}">
           {% for h in page.toc %}
           <a class="{{ h.level }}" href="#{{ h.id }}">{{ h.text }}</a>
           {% endfor %}
         </nav>
         <div class="resources">
-          <button type="button" id="copy-page" hidden>{{ icon("copy") }}Copy page</button>
-          <a href="{{ page.path }}">{{ icon("file") }}View Markdown</a>
-          <a href="/llms.txt">{{ icon("terminal") }}llms.txt</a>
+          <button type="button" id="copy-page" hidden>{{ icon("copy") }}{{ t.copy_page }}</button>
+          <a href="{{ page.path }}">{{ icon("file") }}{{ t.markdown }}</a>
+          <a href="{{ llms_path }}">{{ icon("terminal") }}llms.txt</a>
         </div>
       </div>
     </details>
   </div>
-  <main id="content"{% if page.intro %} class="home"{% endif %}>
+  <main id="content"{% if page.intro is defined %} class="home"{% endif %}>
     <article>
       <h1>{{ page.title }}</h1>
-      {% if page.intro %}
+      {% if page.intro is defined %}
       {{ page.intro | safe }}
       <div class="actions">
-        <a href="/docs/installation/" class="primary">Get started {{ icon("right") }}</a>
-        <a href="/docs/python-api/">{{ icon("code") }} Python API</a>
+        <a href="{{ routes[prefix + 'installation.md'] }}" class="primary">{{ t.start }} {{ icon("right") }}</a>
+        <a href="{{ routes[prefix + 'python-api.md'] }}">{{ icon("code") }} Python API</a>
       </div>
       {% endif %}
       {{ page.body | safe }}
     </article>
-    <nav class="pager" aria-label="More pages">
-      {% if prev %}<a href="{{ prev.url }}">{{ icon("left") }}<span><small>Previous</small>{{ prev.label }}</span></a>{% endif %}
-      {% if next %}<a href="{{ next.url }}"><span><small>Next</small>{{ next.label }}</span>{{ icon("right") }}</a>{% endif %}
+    <nav class="pager" aria-label="{{ t.more }}">
+      {% if prev %}<a href="{{ prev.url }}">{{ icon("left") }}<span><small>{{ t.previous }}</small>{{ prev.label }}{% if prev.fallback %} (EN){% endif %}</span></a>{% endif %}
+      {% if next %}<a href="{{ next.url }}"><span><small>{{ t.next }}</small>{{ next.label }}{% if next.fallback %} (EN){% endif %}</span>{{ icon("right") }}</a>{% endif %}
     </nav>
-    <footer>AI-Z · {{ version }}<a href="https://pypi.org/project/ai-z/">PyPI {{ icon("external") }}</a><a href="https://github.com/ai-z/ai-z/issues">Report an issue {{ icon("external") }}</a></footer>
+    <footer>AI-Z · {{ version or t.development }}<a href="https://pypi.org/project/ai-z/">PyPI {{ icon("external") }}</a><a href="https://github.com/ai-z/ai-z/issues">{{ t.issue }} {{ icon("external") }}</a></footer>
   </main>
 </div>
-<dialog aria-label="Search documentation">
-  <div class="query">{{ icon("search") }}<input type="search" placeholder="Search documentation…" aria-label="Search documentation" autocomplete="off"><button type="button" aria-label="Close search">Esc</button></div>
+<dialog aria-label="{{ t.search }}">
+  <div class="query">{{ icon("search") }}<input type="search" placeholder="{{ t.search }}…" aria-label="{{ t.search }}" autocomplete="off"><button type="button" aria-label="{{ t.close }}">Esc</button></div>
   <div id="results"></div>
 </dialog>
-<template id="copy-template"><button type="button" class="copy" aria-label="Copy code" title="Copy code">{{ icon("copy") }}</button></template>
+<template id="copy-template"><button type="button" class="copy" aria-label="{{ t.copy_code }}" title="{{ t.copy_code }}">{{ icon("copy") }}</button></template>
 <div role="status" id="notice"></div>
 {% endblock %}

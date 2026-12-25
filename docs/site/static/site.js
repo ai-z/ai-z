@@ -1,3 +1,17 @@
+const messages = JSON.parse(document.querySelector('#messages').textContent);
+const languages = document.querySelector('.languages');
+if (languages) {
+  document.addEventListener('click', event => {
+    if (!languages.contains(event.target)) languages.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && languages.open) {
+      languages.open = false;
+      languages.querySelector('summary').focus();
+    }
+  });
+}
+
 // The two side panels become expandable menus on small screens.
 const compact = matchMedia('(max-width: 1020px)');
 const menus = document.querySelectorAll('.navs details');
@@ -21,17 +35,28 @@ document.addEventListener('click', event => {
 
 const toc = [...document.querySelectorAll('.contents nav a')];
 const headings = toc.map(link => document.getElementById(link.hash.slice(1)));
+const languageLinks = document.querySelectorAll('.languages a');
 for (const heading of headings) {
   const anchor = document.createElement('a');
   anchor.textContent = '#';
   anchor.href = '#' + heading.id;
-  anchor.setAttribute('aria-label', 'Link to ' + heading.textContent);
+  anchor.setAttribute('aria-label', messages.anchor.replace('{heading}', heading.textContent));
   heading.append(anchor);
 }
 function updateSection() {
-  const offset = compact.matches ? 130 : 108;
-  let index = headings.findLastIndex(heading => heading.getBoundingClientRect().top <= offset);
-  if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) index = toc.length - 1;
+  const margin = compact.matches ? 118 : 96; // Match scroll-margin-top in site.css.
+  let index = headings.findLastIndex(heading => heading.getBoundingClientRect().top <= margin + 12);
+  if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
+    // A deep link near the end may hit the scroll limit before reaching the header.
+    const target = toc.findIndex(link => link.hash === location.hash);
+    if (target >= 0 && headings[target].getBoundingClientRect().top >= margin - 1) index = target;
+    else if (window.scrollY > 0) index = toc.length - 1;
+  }
+  // Follow the visible section after manual scrolling. Keep the introduction fragment-free.
+  const hash = toc[index]?.hash || '';
+  for (const link of languageLinks) {
+    if (link.hash !== hash) link.hash = hash;
+  }
   toc.forEach((link, i) => {
     if (i === Math.max(index, 0)) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
@@ -40,15 +65,16 @@ function updateSection() {
 updateSection();
 window.addEventListener('scroll', updateSection);
 window.addEventListener('resize', updateSection);
+window.addEventListener('hashchange', updateSection);
 
 let timeout;
-async function copy(getText, label) {
+async function copy(getText, confirmation) {
   const notice = document.querySelector('#notice');
   try {
     await navigator.clipboard.writeText(await getText());
-    notice.textContent = label + ' copied';
+    notice.textContent = confirmation;
   } catch {
-    notice.textContent = 'Clipboard unavailable. Select the text and copy it manually.';
+    notice.textContent = messages.clipboard;
   }
   clearTimeout(timeout);
   timeout = setTimeout(() => { notice.textContent = ''; }, 2600);
@@ -56,12 +82,12 @@ async function copy(getText, label) {
 for (const snippet of document.querySelectorAll('.snippet')) {
   const button = document.querySelector('#copy-template').content.firstElementChild.cloneNode(true);
   if (snippet.dataset.lang === 'text') {
-    button.title = 'Copy prompt';
+    button.title = messages.copyPrompt;
     button.setAttribute('aria-label', button.title);
-    button.append('Copy prompt');
+    button.append(messages.copyPrompt);
   }
   button.onclick = () => copy(() => snippet.querySelector('code').textContent.trimEnd(),
-                              snippet.dataset.lang === 'text' ? 'Prompt' : 'Code');
+                              snippet.dataset.lang === 'text' ? messages.copiedPrompt : messages.copiedCode);
   snippet.append(button);
 }
 const copyPage = document.querySelector('#copy-page');
@@ -70,23 +96,35 @@ copyPage.onclick = () => copy(async () => {
   const response = await fetch(document.querySelector('link[type="text/markdown"]').href);
   if (!response.ok) throw Error(response.status);
   return response.text();
-}, 'Markdown');
+}, messages.copiedPage);
 
 // The search index stays local and is only fetched on the first search.
 const dialog = document.querySelector('dialog');
 const input = dialog.querySelector('input');
 const results = dialog.querySelector('#results');
 const search = document.querySelector('#search');
+const cjkRun = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+/gu;
 let sections;
+function showMessage(message) {
+  const paragraph = document.createElement('p');
+  paragraph.textContent = message;
+  results.replaceChildren(paragraph);
+}
 function showResults() {
   if (!sections) return;
-  const words = input.value.toLowerCase().trim().split(/\s+/);
+  // Treat GPU使用率 and GPU 使用率 as the same two search terms.
+  const query = input.value.toLowerCase();
+  const words = query.replace(cjkRun, ' $& ').trim().split(/\s+/);
+  // Inline Markdown links can introduce spaces in the middle of a phrase.
+  const searchField = query.match(cjkRun)
+    ? value => value.toLowerCase().replace(/\s+/g, '')
+    : value => value.toLowerCase();
   results.replaceChildren();
   const matches = [];
   for (const section of sections) {
-    const title = section.title.toLowerCase();
-    const heading = section.heading.toLowerCase();
-    const text = section.text.toLowerCase();
+    const title = searchField(section.title);
+    const heading = searchField(section.heading);
+    const text = searchField(section.text);
     const scores = words.map(word => title.includes(word) ? 5 : heading.includes(word) ? 4 : text.includes(word) ? 1 : 0);
     if (scores.includes(0) || (!words[0] && heading)) continue;
     matches.push({ section, score: scores.reduce((a, b) => a + b) + (heading ? 0 : 1) });
@@ -100,7 +138,7 @@ function showResults() {
     results.append(link);
   }
   if (matches.length) results.firstChild.className = 'active';
-  else results.innerHTML = '<p>No results. Try another term.</p>';
+  else showMessage(messages.empty);
   results.scrollTop = 0;
 }
 async function openSearch() {
@@ -108,13 +146,13 @@ async function openSearch() {
   input.focus();
   input.select();
   if (!sections) {
-    results.innerHTML = '<p>Loading documentation…</p>';
+    showMessage(messages.loading);
     try {
-      const response = await fetch('/docs/search.json');
+      const response = await fetch(search.dataset.index);
       if (!response.ok) throw Error(response.status);
       sections = await response.json();
     } catch {
-      results.innerHTML = '<p>Search is unavailable. Reopen search to retry.</p>';
+      showMessage(messages.unavailable);
       return;
     }
   }
@@ -126,6 +164,7 @@ input.oninput = showResults;
 dialog.querySelector('button').onclick = () => dialog.close();
 dialog.onclick = event => { if (event.target === dialog) dialog.close(); };
 input.onkeydown = event => {
+  if (event.isComposing) return;
   const current = results.querySelector('.active');
   if (!current) return;
   if (event.key === 'Enter') current.click();

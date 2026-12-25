@@ -1,0 +1,33 @@
+# 硬件
+
+比较结果前，按 **F2** 或 **W** 查看机器配置。也可直接打印硬件报告。
+
+```sh
+ai-z --hardware
+```
+
+## 查看设备 {#inspect-a-device}
+
+Hardware 默认打开 **Details**，包括标为不可用的字段。按 **D** 切换到 **Summary**，再按一次返回 **Details**。
+
+用 **↑** 和 **↓** 导航，宽屏可用 **←** 和 **→** 切换列。按 **Space** 或 **Enter** 折叠分区，**R** 重新检测。
+
+检查 CPU 物理核心数、逻辑核心数、缓存大小和指令集。GPU 可先看型号、显存、驱动和 PCI 地址。多 GPU 机器上，不同后端的设备序号可能不同，可用 PCI 地址跨工具匹配设备。
+
+## GPU 规格 {#gpu-specifications}
+
+支持的 NVIDIA 驱动可提供架构、最高频率、显存总线位宽、L2 缓存和 PCIe 链路上限。部分桌面 GeForce RTX 还显示 Tensor Core 和 RT Core 代际、显存类型及 AV1 支持情况。具体字段取决于型号和驱动。
+
+| 指标 | 解读 |
+| --- | --- |
+| 当前 PCIe 链路 | 协商的代际和通道数。空闲时若降速，请在传输时复查。 |
+| 最大 PCIe 链路 | 驱动报告的上限。实际链路可能受插槽布线等系统因素限制。 |
+| 峰值带宽（估计） | 基于显存规格的理论值。可与实测的[显存带宽](methodology.md#vram-bandwidth)对比。 |
+| AI 能力 | 已知的 Tensor Core 原生输入格式。基准测试内核使用不同的指令组合。 |
+| 模拟执行的测试 | 本次会话中在此 GPU 上通过模拟成功运行的测试。 |
+
+## 缺少读数 {#missing-readings}
+
+传感器不可用可能与驱动、权限或构建选项有关。对照 `ai-z --snapshot`、[GPU Fleet 传感器](custom-views/index.md#gpu-board-sensors)和 [AMD Linux 指南](amd-linux.md)。Windows 显卡诊断见[命令行参考](cli.md#windows-diagnostics)。
+
+检测到的 NPU 即使没有对应的基准测试也能出现在报告中。基准测试仅比较 CPU 和 GPU。
