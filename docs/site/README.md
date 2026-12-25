@@ -19,9 +19,29 @@ Open the [homepage](http://127.0.0.1:8080/) or [documentation](http://127.0.0.1:
 - Save terminal captures in `screenshots/`. Use real hardware readings for the homepage gallery and describe each image in `landing.html` for screen readers.
 - The build checks local links, heading anchors and code block contents. Generated pages belong in the ignored build directory.
 
+## Translating the documentation
+
+English stays at [`/docs/`](http://127.0.0.1:8080/docs/). [Simplified Chinese](http://127.0.0.1:8080/docs/zh-CN/) and [Japanese](http://127.0.0.1:8080/docs/ja/) mirror the published guides under `docs/zh-CN/` and `docs/ja/`. The header menu switches languages on the same page and keeps the section fragment. Each language has its own search index, Markdown downloads and `llms.txt`. The product homepage remains in English.
+
+1. Edit the English guide and the corresponding Markdown files in each language. Keep relative links between guides. Shared screenshot and preset paths need one extra `../` from a language directory.
+2. Keep the English section ID on each translated H2 and H3. For example, translate `## Quick start` as `## 快速入门 {#quick-start}`. Use the English page's section links to find the IDs.
+3. Preserve inline code, commands and executable samples. Translate the prose in fenced `text` prompts. Keep button names recognizable in the terminal UI.
+4. Run the check below. After reviewing each translation, copy the reported English SHA-256 into that guide's entry in `docs/<lang>/sources.json` and rerun the check. The digest uses UTF-8 with normalized line endings.
+
+```sh
+build/docs-env/bin/python docs/site/build.py --check-translations
+build/docs-env/bin/python -B docs/site/test_site.py
+```
+
+CI runs the tests, including a full build with translation checks. An ordinary preview or release build can still render partial translations. Missing guides link to English and are marked **(EN)** in navigation. The language menu and search index list only available translations.
+
+To add a language, copy `locales/en.json` to a file named for the language tag, translate the values including navigation and browser messages, then add the matching guide directory and `sources.json`. The builder discovers languages from these JSON files. Keep the `{heading}` placeholder in the link label.
+
 ## Release builds
 
 The [Pages workflow](../../.github/workflows/deploy-apt-pages.yml) uses the site builder from the website checkout. The installation guide also comes from this checkout so new ways to install AI-Z can be documented between releases. The workflow passes `--release-source release-source --output public` to use the other guides, screenshots and dashboard presets from the commit that built the APT artifact. The version comes from the artifact's stable package indexes. For releases without `docs/index.md`, the homepage redirects to `/docs/` where the builder presents that release's README and available guides.
+
+Each translation comes from the same checkout as its English guide. An older release can therefore offer the translated installation guide before translations of the other guides ship.
 
 To publish installation changes after merging, run **Deploy APT repo (GitHub Pages)** from `master` with the currently published release tag in the `tag` field. This reuses the existing APT artifact. Merging a documentation change alone does not deploy the site.
 

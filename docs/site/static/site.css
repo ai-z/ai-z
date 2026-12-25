@@ -4,11 +4,19 @@
 }
 header { position: sticky; z-index: 3; top: 0; background: var(--panel); border-bottom: 1px solid var(--line); }
 .bar, .layout { display: grid; grid-template-columns: var(--layout); justify-content: center; }
-.bar { height: calc(var(--top) - 1px); align-items: center; font-size: 14px; }
+.bar { grid-template-columns: 256px minmax(0, 828px) 266px; height: calc(var(--top) - 1px); align-items: center; font-size: 14px; }
 .identity, #search, .tools, .tools a, .navs summary, .sidebar a, .resources > *, .actions a, .pager a, footer, footer a, .query { display: flex; align-items: center; }
 .identity { padding-left: 24px; gap: 17px; }
 .identity .docs-home { color: var(--text); border-left: 1px solid var(--border); padding-left: 16px; }
-.tools { justify-content: flex-end; padding-right: 26px; gap: 20px; }
+.tools { justify-content: flex-end; padding-right: 20px; gap: 14px; white-space: nowrap; }
+.languages { position: relative; }
+.languages summary { display: flex; align-items: center; gap: 4px; list-style: none; }
+.languages summary::-webkit-details-marker { display: none; }
+.languages summary .icon { width: 14px; }
+.languages summary:hover, .languages[open] summary, .languages a[aria-current] { color: var(--accent); }
+.languages nav { position: absolute; top: calc(100% + 10px); right: 0; min-width: 132px; padding: 5px; background: var(--panel); border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 8px 24px #0003; }
+.languages a { padding: 8px 12px; border-radius: 5px; }
+.languages a:hover { background: var(--raised); }
 .tools a { gap: 8px; font-weight: 500; }
 .tools a .icon:first-child { width: 21px; height: 21px; }
 .tools a .icon:last-child, .version .icon:last-child, footer .icon { width: 13px; height: 13px; color: var(--muted); }
@@ -123,6 +131,7 @@ dialog::backdrop { background: #040608a6; backdrop-filter: blur(3px); }
 }
 @media (max-width: 1160px) {
   :root { --layout: 238px minmax(0,1fr) 204px; }
+  .bar { grid-template-columns: 238px 1fr 266px; }
   .identity { padding-left: 17px; gap: 12px; }
   .identity .docs-home { padding-left: 12px; }
   .panel { padding-right: 12px; }
@@ -132,6 +141,8 @@ dialog::backdrop { background: #040608a6; backdrop-filter: blur(3px); }
 @media (max-width: 1020px) {
   :root { --top: 58px; --layout: 228px 1fr 164px; }
   .layout { display: block; }
+  .bar { grid-template-columns: 228px 1fr 197px; }
+  .tools > a span, .tools > a .icon:last-child { display: none; }
   main { max-width: 800px; margin: 0 auto; padding-top: 28px; }
   #search { width: 83%; }
   .tools { padding-right: 18px; gap: 14px; }
@@ -153,7 +164,7 @@ dialog::backdrop { background: #040608a6; backdrop-filter: blur(3px); }
   .identity .docs-home { font-size: 13px; }
   #search { border: none; background: none; padding: 8px; width: auto; color: var(--text); }
   #search .icon { width: 20px; height: 20px; }
-  #search :is(kbd,span), .tools a span, .tools a .icon:last-child { display: none; }
+  #search :is(kbd,span) { display: none; }
   .tools { padding-left: 10px; }
   #theme { padding-left: 12px; }
   main { padding: 25px 18px 32px; }
@@ -172,7 +183,11 @@ dialog::backdrop { background: #040608a6; backdrop-filter: blur(3px); }
   .pager a { font-size: 13px; gap: 8px; padding: 10px; }
   footer { font-size: 12px; gap: 10px; }
 }
+@media (max-width: 475px) {
+  .identity .docs-home { display: none; }
+  .tools { gap: 10px; padding-inline: 5px 12px; }
+}
 @media (max-width: 365px) {
-  .identity .docs-home, .actions .icon { display: none; }
+  .actions .icon { display: none; }
   .home h1 { font-size: 28px; }
 }

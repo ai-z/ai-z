@@ -1,3 +1,23 @@
+const messages = JSON.parse(document.querySelector('#messages').textContent);
+const languages = document.querySelector('.languages');
+if (languages) {
+  document.addEventListener('click', event => {
+    if (!languages.contains(event.target)) languages.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && languages.open) {
+      languages.open = false;
+      languages.querySelector('summary').focus();
+    }
+  });
+  // Translations share section IDs.
+  function updateLanguages() {
+    for (const link of languages.querySelectorAll('a')) link.hash = location.hash;
+  }
+  updateLanguages();
+  window.addEventListener('hashchange', updateLanguages);
+}
+
 // The two side panels become expandable menus on small screens.
 const compact = matchMedia('(max-width: 1020px)');
 const menus = document.querySelectorAll('.navs details');
@@ -25,7 +45,7 @@ for (const heading of headings) {
   const anchor = document.createElement('a');
   anchor.textContent = '#';
   anchor.href = '#' + heading.id;
-  anchor.setAttribute('aria-label', 'Link to ' + heading.textContent);
+  anchor.setAttribute('aria-label', messages.anchor.replace('{heading}', heading.textContent));
   heading.append(anchor);
 }
 function updateSection() {
@@ -42,13 +62,13 @@ window.addEventListener('scroll', updateSection);
 window.addEventListener('resize', updateSection);
 
 let timeout;
-async function copy(getText, label) {
+async function copy(getText, confirmation) {
   const notice = document.querySelector('#notice');
   try {
     await navigator.clipboard.writeText(await getText());
-    notice.textContent = label + ' copied';
+    notice.textContent = confirmation;
   } catch {
-    notice.textContent = 'Clipboard unavailable. Select the text and copy it manually.';
+    notice.textContent = messages.clipboard;
   }
   clearTimeout(timeout);
   timeout = setTimeout(() => { notice.textContent = ''; }, 2600);
@@ -56,12 +76,12 @@ async function copy(getText, label) {
 for (const snippet of document.querySelectorAll('.snippet')) {
   const button = document.querySelector('#copy-template').content.firstElementChild.cloneNode(true);
   if (snippet.dataset.lang === 'text') {
-    button.title = 'Copy prompt';
+    button.title = messages.copyPrompt;
     button.setAttribute('aria-label', button.title);
-    button.append('Copy prompt');
+    button.append(messages.copyPrompt);
   }
   button.onclick = () => copy(() => snippet.querySelector('code').textContent.trimEnd(),
-                              snippet.dataset.lang === 'text' ? 'Prompt' : 'Code');
+                              snippet.dataset.lang === 'text' ? messages.copiedPrompt : messages.copiedCode);
   snippet.append(button);
 }
 const copyPage = document.querySelector('#copy-page');
@@ -70,7 +90,7 @@ copyPage.onclick = () => copy(async () => {
   const response = await fetch(document.querySelector('link[type="text/markdown"]').href);
   if (!response.ok) throw Error(response.status);
   return response.text();
-}, 'Markdown');
+}, messages.copiedPage);
 
 // The search index stays local and is only fetched on the first search.
 const dialog = document.querySelector('dialog');
@@ -78,6 +98,11 @@ const input = dialog.querySelector('input');
 const results = dialog.querySelector('#results');
 const search = document.querySelector('#search');
 let sections;
+function showMessage(message) {
+  const paragraph = document.createElement('p');
+  paragraph.textContent = message;
+  results.replaceChildren(paragraph);
+}
 function showResults() {
   if (!sections) return;
   const words = input.value.toLowerCase().trim().split(/\s+/);
@@ -100,7 +125,7 @@ function showResults() {
     results.append(link);
   }
   if (matches.length) results.firstChild.className = 'active';
-  else results.innerHTML = '<p>No results. Try another term.</p>';
+  else showMessage(messages.empty);
   results.scrollTop = 0;
 }
 async function openSearch() {
@@ -108,13 +133,13 @@ async function openSearch() {
   input.focus();
   input.select();
   if (!sections) {
-    results.innerHTML = '<p>Loading documentation…</p>';
+    showMessage(messages.loading);
     try {
-      const response = await fetch('/docs/search.json');
+      const response = await fetch(search.dataset.index);
       if (!response.ok) throw Error(response.status);
       sections = await response.json();
     } catch {
-      results.innerHTML = '<p>Search is unavailable. Reopen search to retry.</p>';
+      showMessage(messages.unavailable);
       return;
     }
   }
@@ -126,6 +151,7 @@ input.oninput = showResults;
 dialog.querySelector('button').onclick = () => dialog.close();
 dialog.onclick = event => { if (event.target === dialog) dialog.close(); };
 input.onkeydown = event => {
+  if (event.isComposing) return;
   const current = results.querySelector('.active');
   if (!current) return;
   if (event.key === 'Enter') current.click();

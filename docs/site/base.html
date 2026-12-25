@@ -2,15 +2,15 @@
 <svg class="icon" aria-hidden="true"><use href="/assets/docs/icons.svg#{{ id }}"/></svg>
 {%- endmacro %}
 {% macro brand() -%}
-<a href="/" class="brand" aria-label="AI-Z home">
+<a href="/" class="brand" aria-label="{{ t.home }}">
   <img src="/assets/logo.png" width="32" height="32" alt="">AI-Z
 </a>
 {%- endmacro %}
 {% macro theme_button() -%}
-      <button type="button" id="theme" aria-label="Toggle light mode" hidden>{{ icon("sun") }}{{ icon("moon") }}</button>
+      <button type="button" id="theme" aria-label="{{ t.theme }}" hidden>{{ icon("sun") }}{{ icon("moon") }}</button>
 {%- endmacro %}
 <!doctype html>
-<html lang="en">
+<html lang="{{ lang }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,7 +24,7 @@
   {% block head %}{% endblock %}
 </head>
 <body>
-<a class="skip" href="#content">Skip to content</a>
+<a class="skip" href="#content">{{ t.skip }}</a>
 {% block content %}{% endblock %}
 </body>
 </html>
