@@ -4,7 +4,9 @@ import shutil
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import urljoin, urlsplit
 
+import markdown
 from bs4 import BeautifulSoup
 
 import build
@@ -22,8 +24,19 @@ class DocumentationTests(unittest.TestCase):
     def page(self, path):
         return BeautifulSoup(self.read(path + "index.html"), "html.parser")
 
+    def assert_markdown_links(self):
+        for file in (self.output / "docs").rglob("*.md"):
+            path = "/" + file.relative_to(self.output).as_posix()
+            html = markdown.markdown(self.read(path), extensions=["tables", "fenced_code", "attr_list"])
+            for link in BeautifulSoup(html, "html.parser").select("a[href]"):
+                target = urlsplit(urljoin(path, link["href"]))
+                if not target.netloc and target.path.endswith(".md"):
+                    self.assertTrue((self.output / target.path.lstrip("/")).is_file(),
+                                    f"Broken Markdown link in {path} to {target.geturl()}")
+
     def test_translated_site(self):
         build.build(self.output, release=None, check=True)
+        self.assert_markdown_links()
         prefixes = {"en": "/docs/", "zh-CN": "/docs/zh-CN/", "ja": "/docs/ja/"}
         for lang, prefix in prefixes.items():
             with self.subTest(lang=lang):
@@ -53,6 +66,8 @@ class DocumentationTests(unittest.TestCase):
         for folder in ("docs", "screenshots", "examples/views"):
             shutil.copytree(build.ROOT / folder, source / folder)
         (source / "docs/ja/cli.md").unlink()
+        (source / "docs/ja/amd-linux.md").unlink()
+        (source / "docs/zh-CN/python.md").unlink()
         with (source / "docs/python.md").open("a", encoding="utf-8") as guide:
             guide.write("\nA new section of the English guide.\n")
         build.write(self.output, "dists/stable/main/binary-amd64/Packages", "Package: ai-z\nVersion: 1.0\n")
@@ -62,11 +77,22 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("Review docs/ja/python.md", str(failure.exception))
 
         build.build(self.output, source)
+        self.assert_markdown_links()
+        self.assertIn("](../python.md)", self.read("docs/zh-CN/installation.md"))
+        self.assertIn("](../cli.md#windows-diagnostics)", self.read("docs/ja/hardware.md"))
+        self.assertIn("](../../amd-linux.md)", self.read("docs/ja/custom-views/index.md"))
+        self.assertIn("](python.md)", self.read("docs/ja/installation.md"))
         page = self.page("/docs/ja/hardware/")
         self.assertIsNotNone(page.select_one('article a[href="/docs/cli/#windows-diagnostics"]'))
         self.assertIn("(EN)", page.select_one('.sidebar a[href="/docs/cli/"]').text)
         self.assertIsNone(self.page("/docs/cli/").select_one('link[hreflang="ja"]'))
         self.assertNotIn("/docs/ja/cli/", self.read("/docs/ja/search.json"))
+
+    def test_markdown_examples_stay_verbatim(self):
+        examples = "`[example](cli.md)`\n\n```text\n[example](cli.md)\n```\n"
+        page = {"path": "/docs/ja/index.md", "raw": examples + '[link](cli.md#reports "CLI")'}
+        result = build.export_markdown(page, {"/docs/ja/cli.md": "/docs/cli.md"})
+        self.assertEqual(result, examples + '[link](../cli.md#reports "CLI")')
 
 
 if __name__ == "__main__":

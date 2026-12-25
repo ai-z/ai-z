@@ -15,13 +15,13 @@ Open the [homepage](http://127.0.0.1:8080/) or [documentation](http://127.0.0.1:
 
 - Edit the homepage in `landing.html` and `static/landing.css`. The homepage and docs share `base.html`, `static/shared.css` and the theme switcher.
 - Edit the documentation in `docs/`, starting with `docs/index.md` for the overview. Register each published page in `NAV` in `build.py`. The first H1 supplies the title and H2 and H3 headings become section links and search entries.
-- Use relative Markdown links between source files. The builder converts them to website routes and publishes each original file for **Copy page**, **View Markdown** and `llms.txt`. Use fenced code blocks with a language, or `text` for copyable assistant prompts.
+- Use relative Markdown links between source files. The builder converts them to website routes and publishes Markdown for **Copy page**, **View Markdown** and `llms.txt`. Use fenced code blocks with a language, or `text` for copyable assistant prompts.
 - Save terminal captures in `screenshots/`. Use real hardware readings for the homepage gallery and describe each image in `landing.html` for screen readers.
 - The build checks local links, heading anchors and code block contents. Generated pages belong in the ignored build directory.
 
 ## Translating the documentation
 
-English stays at [`/docs/`](http://127.0.0.1:8080/docs/). [Simplified Chinese](http://127.0.0.1:8080/docs/zh-CN/) and [Japanese](http://127.0.0.1:8080/docs/ja/) mirror the published guides under `docs/zh-CN/` and `docs/ja/`. The header menu switches languages on the same page and keeps the section fragment. Each language has its own search index, Markdown downloads and `llms.txt`. The product homepage remains in English.
+English stays at [`/docs/`](http://127.0.0.1:8080/docs/). [Simplified Chinese](http://127.0.0.1:8080/docs/zh-CN/) and [Japanese](http://127.0.0.1:8080/docs/ja/) mirror the published guides under `docs/zh-CN/` and `docs/ja/`. Switching languages keeps you in the section you are reading, even after scrolling. Each language has its own search index, Markdown downloads and `llms.txt`. The product homepage remains in English.
 
 1. Edit the English guide and the corresponding Markdown files in each language. Keep relative links between guides. Shared screenshot and preset paths need one extra `../` from a language directory.
 2. Keep the English section ID on each translated H2 and H3. For example, translate `## Quick start` as `## 快速入门 {#quick-start}`. Use the English page's section links to find the IDs.
@@ -33,7 +33,15 @@ build/docs-env/bin/python docs/site/build.py --check-translations
 build/docs-env/bin/python -B docs/site/test_site.py
 ```
 
-CI runs the tests, including a full build with translation checks. An ordinary preview or release build can still render partial translations. Missing guides link to English and are marked **(EN)** in navigation. The language menu and search index list only available translations.
+CI runs the tests, including a full build with translation checks. An ordinary preview or release build can still render partial translations. Missing guides link to English in both HTML and exported Markdown and are marked **(EN)** in navigation. The language menu and search index list only available translations.
+
+CI also checks language switching and search in Chromium. To run those tests locally, install Playwright in the preview environment.
+
+```sh
+build/docs-env/bin/python -m pip install 'playwright>=1.49,<2'
+build/docs-env/bin/python -m playwright install --only-shell chromium
+build/docs-env/bin/python -B docs/site/test_browser.py
+```
 
 To add a language, copy `locales/en.json` to a file named for the language tag, translate the values including navigation and browser messages, then add the matching guide directory and `sources.json`. The builder discovers languages from these JSON files. Keep the `{heading}` placeholder in the link label.
 

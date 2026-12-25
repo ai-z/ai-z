@@ -4,16 +4,16 @@
 
 ## Metrics {#metrics}
 
-`aiz.Metrics()` は複数のコレクターをまとめます。`prime()` で速度測定を初期化し、少なくとも 1 測定間隔待ってから `sample()` で辞書を取得します。ネイティブコレクターはスレッド単位で基準値を保持し、同じスレッドのインスタンス間で共有します。
+`aiz.Metrics()` は複数のコレクターをまとめます。`prime()` で速度測定を初期化し、少なくとも 1 測定間隔待ってから `sample()` で辞書を取得します。測定値を取得できない場合も、以下のキーはすべて辞書に含まれます。ネイティブコレクターはスレッド単位で基準値を保持し、同じスレッドのインスタンス間で共有します。
 
 | 辞書のキー | 型 | 測定値 |
 | --- | --- | --- |
-| `cpu_pct` | 省略可能な float | CPU 全体の使用率（%） |
-| `cpu_max_core_pct` | 省略可能な float | 最も負荷の高い論理 CPU の使用率（%） |
-| `ram` | 省略可能な `RamUsage` | システムメモリ |
+| `cpu_pct` | float または None | CPU 全体の使用率（%） |
+| `cpu_max_core_pct` | float または None | 最も負荷の高い論理 CPU の使用率（%） |
+| `ram` | `RamUsage` または None | システムメモリ |
 | `gpus` | `GpuTelemetry` のリスト | デバイスごとのセンサー値 |
-| `disk_read_mbps`, `disk_write_mbps` | 省略可能な float | ディスク読み書き速度（MB/s） |
-| `network_rx_mbps`, `network_tx_mbps` | 省略可能な float | ネットワーク送受信速度（MB/s） |
+| `disk_read_mbps`, `disk_write_mbps` | float または None | ディスク読み書き速度（MB/s） |
+| `network_rx_mbps`, `network_tx_mbps` | float または None | ネットワーク送受信速度（MB/s） |
 
 ## CPU、RAM、I/O {#cpu-ram-and-io}
 

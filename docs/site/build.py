@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import json
+import posixpath
+import re
 import shutil
 from collections import Counter
 from email import message_from_string
@@ -189,12 +191,31 @@ def prepare(page, routes, search):
         code.parent.wrap(body.new_tag("div", attrs={"class": "snippet", "data-lang": lang}))
 
 
+def export_markdown(page, fallbacks):
+    """Retarget links to missing guides, preserving code, fragments and link titles."""
+    if not fallbacks:
+        return page["raw"]
+
+    def retarget(match):
+        path = match["path"]
+        if path:
+            target = fallbacks.get(urljoin(page["path"], path))
+            if target:
+                return "](" + posixpath.relpath(target, posixpath.dirname(page["path"]))
+        return match[0]
+
+    # Skip fenced examples and inline code before matching inline link destinations.
+    return re.sub(r"(?P<code>`+|~{3,}).*?(?P=code)|\]\((?P<path>[^()\s?#]+\.md)(?=[?#\s)])",
+                  retarget, page["raw"], flags=re.DOTALL)
+
+
 def render_docs(output, template, guides, locales, lang, version):
     strings = locales[lang]
     prefix = docs_prefix(lang)
     llms_path = "/llms.txt" if lang == "en" else prefix + "llms.txt"
     pages = []
     routes = {}
+    fallbacks = {}
     for group, entries in NAV.items():
         for filename, label, icon in entries:
             if filename not in guides:
@@ -202,6 +223,8 @@ def render_docs(output, template, guides, locales, lang, version):
             editions = guides[filename]
             target = editions.get(lang, editions["en"])
             # Resolve links to missing translations to the English page.
+            if lang not in editions:
+                fallbacks[prefix + filename] = target["path"]
             routes[prefix + filename] = target["url"]
             routes[target["path"]] = target["url"]
             pages.append(dict(filename=filename, group=strings["nav"][group], icon=icon,
@@ -225,7 +248,7 @@ def render_docs(output, template, guides, locales, lang, version):
             next=pages[i + 1] if i + 1 < len(pages) else None,
         )
         write(output, page["url"] + "index.html", html)
-        write(output, page["path"], page["raw"])
+        write(output, page["path"], export_markdown(page, fallbacks))
         llms.append(f'- [{page["title"]}]({ORIGIN}{page["path"]})')
     write(output, llms_path, "\n".join(llms) + "\n")
     write(output, prefix + "search.json", json.dumps(search, ensure_ascii=False))

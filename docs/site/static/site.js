@@ -10,12 +10,6 @@ if (languages) {
       languages.querySelector('summary').focus();
     }
   });
-  // Translations share section IDs.
-  function updateLanguages() {
-    for (const link of languages.querySelectorAll('a')) link.hash = location.hash;
-  }
-  updateLanguages();
-  window.addEventListener('hashchange', updateLanguages);
 }
 
 // The two side panels become expandable menus on small screens.
@@ -41,6 +35,7 @@ document.addEventListener('click', event => {
 
 const toc = [...document.querySelectorAll('.contents nav a')];
 const headings = toc.map(link => document.getElementById(link.hash.slice(1)));
+const languageLinks = document.querySelectorAll('.languages a');
 for (const heading of headings) {
   const anchor = document.createElement('a');
   anchor.textContent = '#';
@@ -49,9 +44,19 @@ for (const heading of headings) {
   heading.append(anchor);
 }
 function updateSection() {
-  const offset = compact.matches ? 130 : 108;
-  let index = headings.findLastIndex(heading => heading.getBoundingClientRect().top <= offset);
-  if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) index = toc.length - 1;
+  const margin = compact.matches ? 118 : 96; // Match scroll-margin-top in site.css.
+  let index = headings.findLastIndex(heading => heading.getBoundingClientRect().top <= margin + 12);
+  if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
+    // A deep link near the end may hit the scroll limit before reaching the header.
+    const target = toc.findIndex(link => link.hash === location.hash);
+    if (target >= 0 && headings[target].getBoundingClientRect().top >= margin - 1) index = target;
+    else if (window.scrollY > 0) index = toc.length - 1;
+  }
+  // Follow the visible section after manual scrolling. Keep the introduction fragment-free.
+  const hash = toc[index]?.hash || '';
+  for (const link of languageLinks) {
+    if (link.hash !== hash) link.hash = hash;
+  }
   toc.forEach((link, i) => {
     if (i === Math.max(index, 0)) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
@@ -60,6 +65,7 @@ function updateSection() {
 updateSection();
 window.addEventListener('scroll', updateSection);
 window.addEventListener('resize', updateSection);
+window.addEventListener('hashchange', updateSection);
 
 let timeout;
 async function copy(getText, confirmation) {
@@ -97,6 +103,7 @@ const dialog = document.querySelector('dialog');
 const input = dialog.querySelector('input');
 const results = dialog.querySelector('#results');
 const search = document.querySelector('#search');
+const cjkRun = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+/gu;
 let sections;
 function showMessage(message) {
   const paragraph = document.createElement('p');
@@ -105,13 +112,19 @@ function showMessage(message) {
 }
 function showResults() {
   if (!sections) return;
-  const words = input.value.toLowerCase().trim().split(/\s+/);
+  // Treat GPU使用率 and GPU 使用率 as the same two search terms.
+  const query = input.value.toLowerCase();
+  const words = query.replace(cjkRun, ' $& ').trim().split(/\s+/);
+  // Inline Markdown links can introduce spaces in the middle of a phrase.
+  const searchField = query.match(cjkRun)
+    ? value => value.toLowerCase().replace(/\s+/g, '')
+    : value => value.toLowerCase();
   results.replaceChildren();
   const matches = [];
   for (const section of sections) {
-    const title = section.title.toLowerCase();
-    const heading = section.heading.toLowerCase();
-    const text = section.text.toLowerCase();
+    const title = searchField(section.title);
+    const heading = searchField(section.heading);
+    const text = searchField(section.text);
     const scores = words.map(word => title.includes(word) ? 5 : heading.includes(word) ? 4 : text.includes(word) ? 1 : 0);
     if (scores.includes(0) || (!words[0] && heading)) continue;
     matches.push({ section, score: scores.reduce((a, b) => a + b) + (heading ? 0 : 1) });
