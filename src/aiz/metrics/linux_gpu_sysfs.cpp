@@ -359,7 +359,7 @@ static void fillIntelTelemetry(const fs::path& devPath, const std::string& drive
 
 }  // namespace
 
-LinuxGpuTelemetry sampleAmdGpu(const LinuxGpuDevice& device, AmdPcieSampler* sampler) {
+LinuxGpuTelemetry sampleAmdGpu(const LinuxGpuDevice& device, AmdPcieSampler* sampler, bool traffic) {
   auto t = readAmdSmi(device.pciSlotName);
   // Never borrow telemetry from another card when the BDF doesn't match.
   if (!device.pciSlotName.empty() &&
@@ -369,7 +369,9 @@ LinuxGpuTelemetry sampleAmdGpu(const LinuxGpuDevice& device, AmdPcieSampler* sam
   if (t.name.empty() || t.name == "N/A") t.name = device.name;
   fillAmdTelemetry(device.sysfsDevicePath, t);
   AmdPcieSampler once;
-  const auto reading = (sampler ? *sampler : once).sample(device.sysfsDevicePath, &t, !sampler);
+  using Traffic = AmdPcieSampler::Traffic;
+  const auto mode = !traffic ? Traffic::Skip : sampler ? Traffic::Async : Traffic::Wait;
+  const auto reading = (sampler ? *sampler : once).sample(device.sysfsDevicePath, &t, mode);
   if (!t.gpuClockMHz) t.gpuClockMHz = activeDpmClock(fs::path(device.sysfsDevicePath) / "pp_dpm_sclk");
   if (!t.memClockMHz) t.memClockMHz = activeDpmClock(fs::path(device.sysfsDevicePath) / "pp_dpm_mclk");
   if (reading.link) {

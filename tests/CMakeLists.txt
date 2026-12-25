@@ -79,6 +79,10 @@ if (AI_Z_BUILD_CLI)
   target_link_libraries(ai-z-tests PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
   target_sources(ai-z-tests PRIVATE
     ../src/aiz/agent.cpp
+    ../src/aiz/dmon.cpp
+    ../src/aiz/tui/ncurses_sampler.cpp
+    ../src/aiz/tui/ncurses_telemetry.cpp
+    test_dmon.cpp
     test_cpu_bars.cpp
     test_monitoring.cpp
     test_benchmarks.cpp

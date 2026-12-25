@@ -124,31 +124,51 @@ static std::optional<std::string> runCommand(const std::string& cmd) {
   return out;
 }
 
-// Read static board information without starting a PCIe measurement. Keep the
-// same indices used by the sampler even if DRM and NVML enumerate differently.
+// Read board information without starting a PCIe measurement.
+GpuDetails readDrmGpuDetails(const GpuInventory& inventory, unsigned index) {
+  GpuDetails details;
+  const auto* dev = inventory.device(index);
+  if (!dev) return details;
+  details.name = dev->name;
+  std::uint64_t bytes = dev->dedicatedBytes;
+  if (!bytes && !dev->sysfsDevicePath.empty()) {
+    std::ifstream memory(std::filesystem::path(dev->sysfsDevicePath) / "mem_info_vram_total");
+    if (!(memory >> bytes) || bytes == UINT64_MAX) bytes = 0;
+  }
+  details.memoryGiB = static_cast<double>(bytes) / (1ULL << 30);
+  if (dev->vendor == GpuVendor::Intel) {
+    if (!bytes && !dev->pciSlotName.empty()) {
+      if (auto memory = readIntelLevelZeroMemoryForPci(dev->pciSlotName)) details.memoryGiB = memory->totalGiB;
+    }
+#ifdef AI_Z_ENABLE_OPENCL
+    const auto& cl = bench::openClDevices();
+    const auto match = bench::matchGpu({dev->vendor, bench::parsePciAddress(dev->pciSlotName)},
+                                       cl.identities, inventory.size() == 1);
+    if (match != bench::noGpu) {
+      if (auto model = cl.deviceString(match, CL_DEVICE_NAME); !model.empty()) details.name = model;
+      details.computeDriver = cl.deviceString(match, CL_DRIVER_VERSION);
+      if (!details.memoryGiB) {
+        details.memoryGiB = static_cast<double>(cl.discreteGlobalMemory(match)) / (1ULL << 30);
+        details.openClMemory = details.memoryGiB > 0;
+      }
+    }
+#endif
+  }
+  if (dev->vendor == GpuVendor::Amd && details.name.empty() && !dev->pciSlotName.empty()) {
+    const auto amd = readAmdSmi(dev->pciSlotName);
+    details.name = amd.name;
+    if (!details.memoryGiB) details.memoryGiB = amd.vramTotalGiB.value_or(0);
+  }
+  return details;
+}
+
 static void appendDrmGpuDetails(HardwareInfo& info, const GpuInventory& inventory) {
   if (std::none_of(inventory.drm.begin(), inventory.drm.end(),
                    [](const auto& d) { return d.vendor == GpuVendor::Amd || d.vendor == GpuVendor::Intel; })) return;
   for (unsigned i = inventory.nvmlCount; i < inventory.size(); ++i) {
     const auto& dev = *inventory.device(i);
-    auto name = dev.name;
-    std::string computeDriver;
-    double intelMemory = 0;
-    std::uint64_t clMemory = 0;
-    if (dev.vendor == GpuVendor::Intel) {
-      if (auto memory = readIntelLevelZeroMemoryForPci(dev.pciSlotName)) intelMemory = memory->totalGiB;
-#ifdef AI_Z_ENABLE_OPENCL
-      const auto& cl = bench::openClDevices();
-      const auto index = bench::matchGpu({dev.vendor, bench::parsePciAddress(dev.pciSlotName)},
-                                         cl.identities, inventory.size() == 1);
-      if (index != bench::noGpu) {
-        if (auto model = cl.deviceString(index, CL_DEVICE_NAME); !model.empty()) name = model;
-        computeDriver = cl.deviceString(index, CL_DRIVER_VERSION);
-        if (!intelMemory) clMemory = cl.discreteGlobalMemory(index);
-      }
-#endif
-    }
-    if (name.empty() && dev.vendor == GpuVendor::Amd) name = readAmdSmi(dev.pciSlotName).name;
+    auto details = readDrmGpuDetails(inventory, i);
+    auto& name = details.name;
     if (name.empty() || name == "N/A") name = i == 0 ? info.gpuName : dev.driver + " (" + dev.drmCard + ")";
     if (i == 0) {
       info.gpuName = name;
@@ -158,16 +178,11 @@ static void appendDrmGpuDetails(HardwareInfo& info, const GpuInventory& inventor
     lines.push_back("GPU" + std::to_string(i) + ": " + name);
     if (!dev.pciSlotName.empty()) lines.push_back(" PCI address: " + dev.pciSlotName);
     if (!dev.driver.empty()) lines.push_back(" Driver: " + dev.driver);
-    if (!computeDriver.empty()) lines.push_back(" OpenCL driver: " + computeDriver);
-    std::uint64_t bytes = 0;
-    std::ifstream memory(std::filesystem::path(dev.sysfsDevicePath) / "mem_info_vram_total");
-    double gib = intelMemory;
-    if (memory >> bytes && bytes && bytes != UINT64_MAX) gib = static_cast<double>(bytes) / (1ULL << 30);
-    if (gib > 0 || clMemory) {
+    if (!details.computeDriver.empty()) lines.push_back(" OpenCL driver: " + details.computeDriver);
+    if (details.memoryGiB > 0) {
       std::ostringstream size;
-      size << std::fixed << std::setprecision(1);
-      if (gib > 0) size << gib << " GiB";
-      else size << static_cast<double>(clMemory) / (1ULL << 30) << " GiB (OpenCL global memory)";
+      size << std::fixed << std::setprecision(1) << details.memoryGiB << " GiB";
+      if (details.openClMemory) size << " (OpenCL global memory)";
       lines.push_back(" Memory: " + size.str());
       if (i == 0) info.vramSummary = size.str();
     }

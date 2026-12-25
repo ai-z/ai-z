@@ -2,6 +2,8 @@
 
 #include "agent.h"
 #include "cli_help.h"
+#include "dmon.h"
+#include "tui/ncurses_bench_rows.h"
 
 #include <aiz/i18n.h>
 #include <aiz/config/config.h>
@@ -15,6 +17,7 @@
 #include <aiz/tui/ui.h>
 #include <aiz/version.h>
 
+#include <clocale>
 #include <cstdlib>
 #include <cstdio>
 #include <filesystem>
@@ -50,7 +53,10 @@ static void printHelp(std::ostream& os) {
   os << "AI-Z performance timelines (CPU/GPU/Disk/PCIe) and benchmarks\n"
         "\n"
         "Usage:\n"
-        "  ai-z [--debug] [--view FILE] [--help|-h] [--version] [--hardware] [--bench-report] [--lang <tag>]\n"
+        "  ai-z [--debug] [--view FILE] [--lang <tag>]\n"
+        "  ai-z dmon [options]\n"
+        "  ai-z --benchmark [--lang <tag>]\n"
+        "  ai-z (--help | -h | --version | --hardware | --bench-report)\n"
         "  ai-z --snapshot [--format json] [--snapshot-loop [MS]]\n"
         "\n"
         "Params:\n";
@@ -114,6 +120,10 @@ static void initUiLanguage(int argc, char** argv, const Config& config) {
 }
 
 int App::run(int argc, char** argv) {
+  if (argc > 1 && argv[1] && std::string_view(argv[1]) == "dmon") {
+    return dmon::run(argc - 2, argv + 2);
+  }
+
   if (hasFlag(argc, argv, "--help") || hasFlag(argc, argv, "-h")) {
     printHelp(std::cout);
     return 0;
@@ -256,6 +266,13 @@ int App::run(int argc, char** argv) {
 
     std::cout << "\nREPORT SAVED: " << report->path << "\n";
     return 0;
+  }
+
+  if (hasFlag(argc, argv, "--benchmark")) {
+    std::setlocale(LC_CTYPE, "");
+    initUiLanguage(argc, argv, Config::load());
+    std::cout << ncurses::runBenchmarkTable();
+    return std::cout.flush() ? 0 : 1;
   }
 
   const auto view = flagValue(argc, argv, "--view");

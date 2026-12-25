@@ -215,6 +215,7 @@ GpuInventory detectBenchmarkGpus() {
     LinuxGpuDevice device;
     device.vendor = bench::gpuVendor(info.vendorId);
     device.name = info.name;
+    device.dedicatedBytes = info.dedicatedBytes;
     if (info.adapterLuid) {
       const auto luid = *info.adapterLuid;
       device.luid = (static_cast<std::uint64_t>(luid.highPart) << 32) | luid.lowPart;

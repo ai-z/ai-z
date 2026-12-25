@@ -21,6 +21,33 @@ ai-z --check-view examples/views/gpu-fleet.json
 ai-z --debug --view examples/views/gpu-fleet.json
 ```
 
+## GPU monitoring
+
+`ai-z dmon` starts with a list of all GPU indices, model names and memory capacities where known. Each sample uses the index to identify the GPU. The first sample appears immediately, followed by one per second until **Ctrl+C**. CSV and `noheader` skip the GPU list.
+
+```sh
+ai-z dmon
+ai-z dmon -i 0 -s pucmt -d 0.5 -c 10
+ai-z dmon -o DT -s umt --csv > gpu.csv
+```
+
+Use `-i 0,2` to select GPU indices, `-d` for the interval in seconds and `-c` for the number of samples per GPU. The second example takes ten samples of GPU 0 at half-second intervals.
+
+Combine metric groups with `-s`. The default is `puc`. Use `-s all` for every group.
+
+| Group | Readings |
+| --- | --- |
+| `p` | Board power and GPU, memory and hotspot temperatures |
+| `u` | GPU, memory controller (`mem`), encoder, decoder, video and SM activity |
+| `c` | Memory and GPU clocks |
+| `m` | Used and total VRAM in MiB and occupied capacity (`vram`) in percent |
+| `t` | PCIe RX and TX in MiB/s and total in GB/s. A value of 1 in `est` marks estimated rates. |
+| `e` | Correctable, uncorrectable and deferred ECC error counts |
+| `v` | Throttling status (1 means active) |
+| `f` | Fan speed in percent and RPM |
+
+A dash (`-`) means the reading is unavailable. Some rates need two samples. Use `-o D` for the local date, `-o T` for local time or `-o DT` for both. CSV includes units in the column names. Use `--format csv,nounit` for plain names or `--format csv,noheader` for data rows only. See `ai-z dmon --help` for all options.
+
 ## JSON snapshots
 
 Write one sample to a file without opening the dashboard.
@@ -46,6 +73,7 @@ Use `ai-z --snapshot --snapshot-loop 1000` to refresh the display once per secon
 ## Reports
 
 - `ai-z --hardware` prints a hardware report and exits.
+- `ai-z --benchmark` runs all available [benchmarks](benchmarks.md#run-the-suite), prints the results table and exits.
 - `ai-z --bench-report` runs the [benchmark suite](benchmarks.md) and prints the saved HTML path. To export only existing results, use **2** on the Benchmarks page.
 
 ## Windows diagnostics

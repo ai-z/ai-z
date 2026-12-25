@@ -231,6 +231,7 @@ enum class MsgId {
   BenchStopped,
   BenchStopping,
   BenchRunning,
+  BenchDetecting,
   BenchFailed,
   BenchSaved,
   BenchExportError,

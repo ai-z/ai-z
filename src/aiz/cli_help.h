@@ -22,7 +22,9 @@ inline constexpr Param params[] = {
 };
 
 inline constexpr Param reports[] = {
+    {"dmon [options]", "Stream GPU metrics", "Stream per-GPU metrics (see ai-z dmon -h)"},
     {"--hardware", "Print hardware info", "Print hardware info and exit without opening the UI"},
+    {"--benchmark", "Run all benchmarks", "Run all available benchmarks, print the table and exit"},
     {"--bench-report", "Run tests, save HTML", "Run all benchmarks and write an HTML report"},
     {"--snapshot", "Print JSON telemetry", "Print a JSON snapshot of all device telemetry and exit"},
     {"--format FMT", "Snapshot type (json)", "Snapshot format (only json is supported)"},

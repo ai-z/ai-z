@@ -24,6 +24,7 @@ struct LinuxGpuDevice {
   std::string driver;             // e.g. "amdgpu", "i915", "xe", "nvidia"
   std::string name;
   std::optional<std::uint64_t> luid;  // DXGI identity on Windows.
+  std::uint64_t dedicatedBytes = 0;  // Dedicated GPU memory if reported at enumeration.
 };
 
 struct LinuxGpuTelemetry : GpuSensors {

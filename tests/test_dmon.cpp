@@ -1,0 +1,196 @@
+#include "test_framework.h"
+#include "../src/aiz/dmon.h"
+#if defined(AI_Z_PLATFORM_LINUX)
+#include "../src/aiz/tui/ncurses_sampler.h"
+#include <filesystem>
+#include <fstream>
+#endif
+
+#include <initializer_list>
+#include <sstream>
+
+namespace {
+
+using aiz::dmon::Options;
+using aiz::dmon::monitor;
+using aiz::ncurses::GpuTelemetry;
+
+std::string parseArgs(Options& opts, std::initializer_list<std::string_view> args) {
+  return aiz::dmon::parse({args.begin(), args.size()}, opts);
+}
+
+aiz::GpuInventory mixedGpus() {
+  aiz::LinuxGpuDevice amd, intel;
+  amd.vendor = aiz::GpuVendor::Amd;
+  intel.vendor = aiz::GpuVendor::Intel;
+  return {1, {amd, intel}};
+}
+
+}  // namespace
+
+TEST_CASE("dmon defaults to continuous sampling and accepts ordered GPU and metric selections") {
+  Options opts;
+  REQUIRE(parseArgs(opts, {}).empty());
+  REQUIRE(opts.ids.empty());
+  REQUIRE(opts.groups == "puc");
+  REQUIRE(opts.delay.count() == 1000);
+  REQUIRE(opts.count == 0);
+  REQUIRE(parseArgs(opts, {"-i", "2,0,2", "--delay=0.25", "-c", "3", "--select", "mtpmt",
+                           "-o", "DT", "--format", "csv,noheader,nounit"}).empty());
+  REQUIRE((opts.ids == std::vector<unsigned>{2, 0}));
+  REQUIRE(opts.groups == "mtp");
+  REQUIRE(opts.delay.count() == 250);
+  REQUIRE(opts.count == 3);
+  REQUIRE(opts.date);
+  REQUIRE(opts.time);
+  REQUIRE(opts.csv);
+  REQUIRE(!opts.header);
+  REQUIRE(!opts.units);
+}
+
+TEST_CASE("dmon rejects malformed input instead of starting an endless stream") {
+  for (const auto* arg : {"--id=", "--id=-1", "--id=2,", "--id=1,,2", "--count=0", "--count=2x",
+                          "--count=-1", "--count=4294967296", "--delay=nan", "--delay=0", "--delay=1e12",
+                          "--select=x", "--select=", "--options=Z", "--format=json", "--format=csv,",
+                          "-i", "-d", "-s", "-c", "--snapshot"}) {
+    Options opts;
+    REQUIRE(!parseArgs(opts, {arg}).empty());
+  }
+}
+
+TEST_CASE("dmon prints the header first and samples only requested devices once per round") {
+  Options opts;
+  REQUIRE(parseArgs(opts, {"--id=2,0", "-s", "um", "--count=2", "-d", "0.01", "--csv"}).empty());
+  std::ostringstream out, error;
+  const std::string header = "gpu,util[%],mem[%],enc[%],dec[%],vid[%],sm[%],used[MiB],total[MiB],vram[%]\n";
+  std::vector<unsigned> calls;
+  auto read = [&](unsigned id) -> std::optional<GpuTelemetry> {
+    if (calls.empty()) REQUIRE(out.str() == header);
+    calls.push_back(id);
+    if (id == 2) return std::nullopt;
+    GpuTelemetry gpu;
+    gpu.utilPct = 0;
+    gpu.memUtilPct = 88;
+    gpu.memActivityPct = 12;
+    gpu.vramUsedGiB = 1.5;
+    gpu.vramTotalGiB = 8;
+    return gpu;
+  };
+  REQUIRE(monitor(opts, mixedGpus(), read, out, error) == 0);
+  REQUIRE(error.str().empty());
+  REQUIRE((calls == std::vector<unsigned>{2, 0, 2, 0}));
+  const std::string sample = "2,-,-,-,-,-,-,-,-,-\n0,0,12,-,-,-,-,1536,8192,18.8\n";
+  REQUIRE(out.str() == header + sample + sample);
+}
+
+TEST_CASE("dmon distinguishes measured, combined and estimated PCIe readings and keeps integer counters") {
+  Options opts;
+  REQUIRE(parseArgs(opts, {"-c", "1", "-s", "tev", "--format=csv,nounit"}).empty());
+  std::ostringstream out, error;
+  auto read = [](unsigned id) {
+    GpuTelemetry gpu;
+    if (id == 1) {
+      gpu.pcieCombinedGBps = 2.5;
+      gpu.eccCorrectable = 9007199254740993ULL;
+      gpu.eccUncorrectable = 0;
+      gpu.throttled = false;
+    } else {
+      gpu.pcieRxMBps = 1024;
+      gpu.pcieTxMBps = 0;
+      gpu.pcieEstimated = id == 2;
+    }
+    return gpu;
+  };
+  REQUIRE(monitor(opts, mixedGpus(), read, out, error) == 0);
+  REQUIRE(out.str() == "gpu,rxpci,txpci,pcie,est,ecc_cor,ecc_unc,ecc_def,throt\n"
+                       "0,1024.0,0.0,1.074,0,-,-,-,-\n"
+                       "1,-,-,2.500,0,9007199254740993,0,-,0\n"
+                       "2,1024.0,0.0,1.074,1,-,-,-,-\n");
+}
+
+TEST_CASE("dmon validates the whole device list before writing or polling") {
+  Options opts;
+  opts.count = 1;
+  opts.ids = {0, 3};
+  std::ostringstream out, error;
+  int calls = 0;
+  auto read = [&](unsigned) { ++calls; return GpuTelemetry{}; };
+  REQUIRE(monitor(opts, {0, {}}, read, out, error) != 0);
+  REQUIRE(error.str().find("No GPUs") != std::string::npos);
+  REQUIRE(monitor(opts, mixedGpus(), read, out, error) != 0);
+  REQUIRE(error.str().find("GPU index 3") != std::string::npos);
+  REQUIRE(out.str().empty());
+  REQUIRE(calls == 0);
+}
+
+TEST_CASE("dmon lists all GPUs once before sampling and keeps only the index in each row") {
+  Options opts;
+  REQUIRE(parseArgs(opts, {"-c", "2", "-d", "0.01", "-s", "cf", "-i", "1"}).empty());
+  aiz::LinuxGpuDevice first, second, third;
+  first.name = "NVIDIA GeForce RTX 4060 Ti";
+  first.dedicatedBytes = 16380ULL << 20;
+  second.name = "AMD Radeon";
+  second.dedicatedBytes = 8ULL << 30;
+  third.name = "Integrated GPU";
+  const aiz::GpuInventory inventory{0, {first, second, third}};
+  const std::string header = "# GPU 0 = NVIDIA GeForce RTX 4060 Ti (16 GiB)\n"
+                             "# GPU 1 = AMD Radeon (8 GiB)\n"
+                             "# GPU 2 = Integrated GPU\n\n"
+                             "# gpu  mclk  pclk  fan    rpm\n"
+                             "# Idx   MHz   MHz    %    RPM\n";
+  const std::string sample = "    1  8751     -    0      -\n";
+  std::ostringstream out, error;
+  unsigned calls = 0;
+  auto read = [&](unsigned id) {
+    if (calls == 0) REQUIRE(out.str() == header);
+    REQUIRE(id == 1);
+    ++calls;
+    GpuTelemetry gpu;
+    gpu.memClockMHz = 8751;
+    gpu.fanPct = 0;
+    return gpu;
+  };
+  REQUIRE(monitor(opts, inventory, read, out, error) == 0);
+  REQUIRE(calls == 2);
+  REQUIRE(out.str() == header + sample + sample);
+  out.str("");
+  REQUIRE(parseArgs(opts, {"--format=noheader", "-c", "1"}).empty());
+  REQUIRE(monitor(opts, inventory, read, out, error) == 0);
+  REQUIRE(out.str() == sample);
+}
+
+#if defined(AI_Z_PLATFORM_LINUX)
+TEST_CASE("dmon maps AMD and Intel sysfs devices after NVML and rereads live counters") {
+  namespace fs = std::filesystem;
+  struct Fixture {
+    fs::path root = fs::temp_directory_path() /
+        ("ai-z-dmon-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ~Fixture() {
+      std::error_code ec;
+      fs::remove_all(root, ec);
+    }
+  } fixture;
+  auto inventory = mixedGpus();
+  const auto amd = fixture.root / "amd";
+  const auto intel = fixture.root / "intel";
+  REQUIRE(fs::create_directories(amd));
+  REQUIRE(fs::create_directories(intel));
+  inventory.drm[0].sysfsDevicePath = amd.string();
+  inventory.drm[1].sysfsDevicePath = intel.string();
+  std::ofstream(amd / "gpu_busy_percent") << "0";
+  std::ofstream(amd / "mem_busy_percent") << "13";
+  std::ofstream(intel / "gt_busy_percent") << "41";
+  aiz::ncurses::GpuReader reader(inventory.nvmlCount, inventory.drm, {.pcieTraffic = false});
+  Options opts;
+  REQUIRE(parseArgs(opts, {"-c", "2", "-d", "0.01", "-s", "u", "-i", "2,1", "--format=csv,noheader"}).empty());
+  std::ostringstream out, error;
+  auto read = [&](unsigned id) {
+    auto gpu = reader.read(id);
+    if (id == 1) std::ofstream(amd / "gpu_busy_percent") << "55";
+    return gpu;
+  };
+  REQUIRE(monitor(opts, inventory, read, out, error) == 0);
+  REQUIRE(out.str() == "2,41,-,-,-,-,-\n1,0,13,-,-,-,-\n"
+                       "2,41,-,-,-,-,-\n1,55,13,-,-,-,-\n");
+}
+#endif

@@ -26,6 +26,18 @@ inline GpuInventory detectGpus() {
   return {nvmlGpuCount().value_or(0), enumerateLinuxGpus()};
 }
 
+// Static adapter information shared by the hardware report and dmon.
+struct GpuDetails {
+  std::string name;
+  double memoryGiB = 0;
+  std::string computeDriver;
+  bool openClMemory = false;
+};
+
+#if defined(AI_Z_PLATFORM_LINUX)
+GpuDetails readDrmGpuDetails(const GpuInventory& inventory, unsigned index);
+#endif
+
 // Windows telemetry has its own DXGI ordering. Build one LUID-based
 // benchmark inventory for both the TUI and headless report.
 #if defined(AI_Z_PLATFORM_WINDOWS)

@@ -363,6 +363,7 @@ if (AI_Z_BUILD_CLI)
   target_link_libraries(ai-z PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
   target_sources(ai-z PRIVATE
     src/aiz/agent.cpp
+    src/aiz/dmon.cpp
     src/aiz/tui/ftxui_ui.cpp
     src/aiz/tui/tui_core.cpp
     src/aiz/tui/tui_help.cpp

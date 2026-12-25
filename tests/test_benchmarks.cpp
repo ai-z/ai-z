@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "../src/aiz/tui/ncurses_bench.h"
+#include "../src/aiz/tui/tui_widgets.h"
 #include "../src/aiz/bench/benchmark_runner.h"
 
 #include <chrono>
@@ -9,6 +10,7 @@
 #include <future>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 
@@ -206,6 +208,76 @@ TEST_CASE("Benchmark cells compare API results, with a single PCIe run for both 
   REQUIRE(ui.screen().find(L"12.34") != std::wstring::npos);
   REQUIRE(ui.screen().find(L"TFLOPS") != std::wstring::npos);
   REQUIRE(vk.calls == 1);
+}
+
+TEST_CASE("Benchmark progress identifies each available test before it starts") {
+  ScreenTest ui;
+  auto& gpu = ui.view.devices.front();
+  std::vector<std::wstring> events;
+  add(gpu, BenchMetric::Pcie, "CUDA").perform = [&] {
+    events.push_back(L"transfer started");
+    return BenchResult{false, "driver error"};
+  };
+  add(gpu, BenchMetric::Fp16, "OpenCL", false);
+  auto& cpu = ui.view.devices.emplace_back(BenchDevice{"CPU", "Example CPU", {}});
+  add(cpu, BenchMetric::Memory, "CPU").perform = [&] {
+    events.push_back(L"copy started");
+    return BenchResult{true, "ok", 25.0};
+  };
+
+  ncurses::benchRun(ui.worker, ui.view, true, [&] { events.push_back(benchmarkProgressText(ui.view)); });
+  ui.worker.join();
+  REQUIRE(events.size() == 5);
+  REQUIRE(events[0] == L"Running  1/2   GPU 0  CUDA test");
+  REQUIRE(events[1] == L"transfer started");
+  REQUIRE(events[2] == L"Running  2/2   CPU test");
+  REQUIRE(events[3] == L"copy started");
+  REQUIRE(events[4].empty());
+}
+
+TEST_CASE("Command-line benchmarks print the full results table without interactive controls") {
+  ScreenTest ui;
+  auto& gpu = ui.view.devices.front();
+  auto& transfer = add(gpu, BenchMetric::Pcie, "CUDA");
+  transfer.perform = [] { return BenchResult{true, "transfer", 13.25, 9.75}; };
+  auto& missing = add(gpu, BenchMetric::Pcie, "OpenCL", false);
+  add(gpu, BenchMetric::Fp16, "CUDA");
+  add(gpu, BenchMetric::Fp16, "Vulkan", true, "1.4.329").perform = [] {
+    return BenchResult{true, "emulated", 14900, std::nullopt, true};
+  };
+  add(gpu, BenchMetric::Fp16, "OpenCL").perform = [] { return BenchResult{false, "driver error"}; };
+  for (int i = 1; i <= 6; ++i) {
+    auto& next = ui.view.devices.emplace_back(BenchDevice{"GPU " + std::to_string(i), "Example", {}});
+    add(next, BenchMetric::Fp32, "CUDA");
+  }
+  auto& cpu = ui.view.devices.emplace_back(BenchDevice{"CPU", "Example CPU", {}});
+  add(cpu, BenchMetric::Memory, "CPU");
+  ncurses::benchRun(ui.worker, ui.view, true);
+  ui.worker.join();
+
+  const auto text = benchmarkResultsText(ui.view, 80);
+  for (std::size_t start = 0; start < text.size();) {
+    const auto end = text.find(L'\n', start);
+    REQUIRE(end != text.npos);
+    REQUIRE(end - start <= 80);
+    start = end + 1;
+  }
+  REQUIRE(transfer.calls == 1);
+  REQUIRE(missing.calls == 0);
+  REQUIRE(text.find(L"PCIe RX") < text.find(L"13.25"));
+  REQUIRE(text.find(L"13.25") < text.find(L"PCIe TX"));
+  REQUIRE(text.find(L"PCIe TX") < text.find(L"9.75"));
+  REQUIRE(text.find(L"9.75") < text.find(L"FP16"));
+  REQUIRE(text.find(L"Vulkan 1.4.329") != text.npos);
+  REQUIRE(text.find(L"12.34") < text.find(L"14.90*"));
+  REQUIRE(text.find(L"14.90*") < text.find(L"Failed"));
+  REQUIRE(text.find(L"Failed") < text.find(L"GPU 6"));
+  REQUIRE(text.find(L"GPU 6") < text.find(L"Example CPU"));
+  for (auto token : {L"TFLOPS", L"GB/s", L"Memory bandwidth", L"Complete  11/11", L"Failed 1",
+                     L"* emulated", L"1 hidden"})
+    REQUIRE(text.find(token) != text.npos);
+  for (auto token : {L"Run all", L"Export HTML", L"> ", L"Esc", L"\x1b"})
+    REQUIRE(text.find(token) == text.npos);
 }
 
 TEST_CASE("GPU memory rows run individually and retain the selected API") {

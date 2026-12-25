@@ -21,6 +21,33 @@ ai-z --check-view examples/views/gpu-fleet.json
 ai-z --debug --view examples/views/gpu-fleet.json
 ```
 
+## GPU 监控 {#gpu-monitoring}
+
+`ai-z dmon` 先列出所有 GPU 的索引、型号和可获取的显存容量。采样行通过索引标识 GPU。首次采样立即执行，之后每秒采样一次，按 **Ctrl+C** 停止。CSV 和 `noheader` 模式会跳过 GPU 列表。
+
+```sh
+ai-z dmon
+ai-z dmon -i 0 -s pucmt -d 0.5 -c 10
+ai-z dmon -o DT -s umt --csv > gpu.csv
+```
+
+用 `-i 0,2` 选择 GPU 索引，`-d` 设置采样间隔（秒），`-c` 设置每块 GPU 的采样次数。第二个示例每隔半秒采集一次 GPU 0 的数据，共采集十次。
+
+用 `-s` 组合指标组，默认为 `puc`。用 `-s all` 显示所有组。
+
+| 组 | 读数 |
+| --- | --- |
+| `p` | 板卡功耗以及 GPU、显存和热点温度 |
+| `u` | GPU、显存控制器（`mem`）、编码器、解码器、视频引擎和 SM 的利用率 |
+| `c` | 显存和 GPU 时钟频率 |
+| `m` | 已用显存和显存总量（MiB）以及显存占用率（`vram`，百分比） |
+| `t` | PCIe 接收和发送速率（MiB/s）及总速率（GB/s）。`est` 为 1 时表示速率为估算值。 |
+| `e` | 可纠正、不可纠正和延迟报告的 ECC 错误计数 |
+| `v` | 降频状态（1 表示正在降频） |
+| `f` | 风扇转速百分比和每分钟转数（RPM） |
+
+短横线（`-`）表示读数不可用。部分速率需要两次采样才能计算。用 `-o D` 显示本地日期，`-o T` 显示本地时间，`-o DT` 同时显示两者。CSV 默认在列名中包含单位。用 `--format csv,nounit` 省略单位，或用 `--format csv,noheader` 只输出数据行。运行 `ai-z dmon --help` 查看全部选项。
+
 ## JSON 快照 {#json-snapshots}
 
 不打开仪表盘，直接将一次采样写入文件。
@@ -46,6 +73,7 @@ for device in sample["devices"]:
 ## 报告 {#reports}
 
 - `ai-z --hardware` 打印硬件报告并退出。
+- `ai-z --benchmark` 运行所有可用的[基准测试](benchmarks.md#run-the-suite)，打印结果表并退出。
 - `ai-z --bench-report` 运行[基准测试套件](benchmarks.md)并打印 HTML 保存路径。仅导出已有结果时，在 Benchmarks 页按 **2**。
 
 ## Windows 诊断 {#windows-diagnostics}

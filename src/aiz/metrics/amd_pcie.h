@@ -30,7 +30,9 @@ std::optional<AmdPcieRates> parseAmdPcieBw(std::string_view line);
 // One instance per DRM device. A pcie_bw read measures a full second in the kernel.
 class AmdPcieSampler {
 public:
-  AmdPcieReading sample(const std::filesystem::path& device, AmdSmiTelemetry* sensors = nullptr, bool wait = false);
+  enum class Traffic { Async, Wait, Skip };
+  AmdPcieReading sample(const std::filesystem::path& device, AmdSmiTelemetry* sensors = nullptr,
+                        Traffic traffic = Traffic::Async);
 
 private:
   std::future<std::optional<AmdPcieRates>> pending_;
@@ -38,8 +40,8 @@ private:
   bool readFailed_ = false;
 };
 
-// The dashboard owns the asynchronous packet sampler. A single-shot caller
-// can request a complete measurement by passing nullptr.
-LinuxGpuTelemetry sampleAmdGpu(const LinuxGpuDevice& device, AmdPcieSampler* sampler);
+// Streaming callers own the asynchronous sampler. A single-shot caller can
+// request a complete measurement by passing nullptr.
+LinuxGpuTelemetry sampleAmdGpu(const LinuxGpuDevice& device, AmdPcieSampler* sampler, bool traffic = true);
 
 }  // namespace aiz

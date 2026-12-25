@@ -149,7 +149,7 @@ std::optional<AmdPcieRates> parseAmdPcieBw(std::string_view line) {
   return AmdPcieRates{rx * scale, tx * scale};
 }
 
-AmdPcieReading AmdPcieSampler::sample(const std::filesystem::path& device, AmdSmiTelemetry* sensors, bool wait) {
+AmdPcieReading AmdPcieSampler::sample(const std::filesystem::path& device, AmdSmiTelemetry* sensors, Traffic traffic) {
   AmdPcieReading result;
   if (device.empty()) return result;
   // A valid SMI link does not guarantee that SMI reported every sensor.
@@ -170,6 +170,7 @@ AmdPcieReading AmdPcieSampler::sample(const std::filesystem::path& device, AmdSm
   }
   // A guest's virtual root port can report a different speed from the GPU.
   if (!result.link) result.link = readSysfsLink(device);
+  if (traffic == Traffic::Skip) return result;
 
   using namespace std::chrono_literals;
   if (pending_.valid() && pending_.wait_for(0s) == std::future_status::ready) {
@@ -178,7 +179,7 @@ AmdPcieReading AmdPcieSampler::sample(const std::filesystem::path& device, AmdSm
   }
   if (!pending_.valid()) {
     std::ifstream counter(device / "pcie_bw");
-    if (counter && wait) {
+    if (counter && traffic == Traffic::Wait) {
       std::string line;
       std::getline(counter, line);
       last_ = parseAmdPcieBw(line);
