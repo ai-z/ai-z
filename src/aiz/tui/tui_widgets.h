@@ -32,6 +32,8 @@ void renderProcesses(Frame& frame, const ProcessView& view, const Config& cfg);
 
 bool handleBenchCommand(BenchmarkView& view, Command cmd);
 void renderBenchmarks(Frame& frame, const BenchmarkView& view);
+std::wstring benchmarkProgressText(const BenchmarkView& view);
+std::wstring benchmarkResultsText(const BenchmarkView& view, int columns);
 
 std::string pcieLinkText(const GpuTelemetrySnapshot& gpu);
 

@@ -1,11 +1,6 @@
 #include "ncurses_sampler.h"
-#include "../metrics/nvidia_gpm.h"
 
 #include <aiz/metrics/nvidia_nvml.h>
-#if defined(AI_Z_PLATFORM_LINUX)
-#include <aiz/metrics/intel_level_zero.h>
-#include "../metrics/amd_pcie.h"
-#endif
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -186,79 +181,92 @@ bool GpuTelemetrySampler::isPcieThroughputSupported() {
 #endif
 }
 
-void GpuTelemetrySampler::run() {
-#if defined(_WIN32)
-  const HRESULT hrCo = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-  const bool coInited = SUCCEEDED(hrCo);
-#elif defined(AI_Z_PLATFORM_LINUX)
-  std::vector<IntelLevelZeroPcieRateSampler> intelPcie(linuxGpus_.size());
-  std::vector<AmdPcieSampler> amdPcie(linuxGpus_.size());
+GpuReader::GpuReader(unsigned int nvmlCount, const std::vector<LinuxGpuDevice>& devices, GpuReadOptions options)
+    : devices_(devices), options_(options), smCounters_(nvmlCount) {
+#if defined(AI_Z_PLATFORM_LINUX)
+  intelPcie_.resize(devices.size());
+  amdPcie_.resize(devices.size());
+#elif defined(AI_Z_PLATFORM_WINDOWS)
+  coInited_ = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
 #endif
+}
 
-  std::vector<NvmlSmSampler> smCounters;
-  for (unsigned int i = 0; i < nvmlCount_; ++i) smCounters.push_back(makeNvmlSmSampler(i));
+GpuReader::~GpuReader() {
+#if defined(AI_Z_PLATFORM_WINDOWS)
+  if (coInited_) CoUninitialize();
+#endif
+}
 
+std::optional<GpuTelemetry> GpuReader::read(unsigned int index) {
+  if (index < smCounters_.size()) {
+    auto gpu = readNvmlGpuTelemetry(index, options_.pcieLink);
+    if (options_.smActivity && gpu) {
+      auto& counter = smCounters_[index];
+      if (!counter) counter = makeNvmlSmSampler(index);
+      if (*counter) gpu->smActivePct = (*counter)();
+    }
+    if (!options_.pcieTraffic) return gpu;
+    if (const auto pcie = readNvmlPcieThroughputForGpu(index)) {
+      if (!gpu) gpu.emplace().source = "nvml";
+      gpu->pcieRxMBps = pcie->rxMBps;
+      gpu->pcieTxMBps = pcie->txMBps;
+    }
+    return gpu;
+  }
+
+  const auto local = index - static_cast<unsigned int>(smCounters_.size());
+#if defined(AI_Z_PLATFORM_LINUX)
+  if (local >= devices_.size()) return std::nullopt;
+  const auto& device = devices_[local];
+  const bool amd = device.vendor == GpuVendor::Amd || device.driver == "amdgpu";
+  const auto reading = amd ? std::optional{sampleAmdGpu(device, &amdPcie_[local], options_.pcieTraffic)}
+                           : readLinuxGpuTelemetry(devices_, local);
+  std::optional<GpuTelemetry> gpu;
+  if (reading) {
+    auto& t = gpu.emplace();
+    static_cast<GpuSensors&>(t) = *reading;
+    t.memUtilPct = reading->memActivityPct;
+    t.watts = reading->watts;
+    t.source = reading->source;
+    t.name = reading->name;
+  }
+  if (options_.pcieTraffic && device.vendor == GpuVendor::Intel && !device.pciSlotName.empty()) {
+    const auto pcie = readIntelLevelZeroPcieForPci(device.pciSlotName);
+    const auto rate = intelPcie_[local].sample(pcie.counters);
+    if (rate || pcie.permissionDenied) {
+      if (!gpu) gpu.emplace().source = "level-zero";
+      gpu->pciePermissionDenied = pcie.permissionDenied;
+      if (rate) {
+        gpu->pcieRxMBps = rate->rxMBps;
+        gpu->pcieTxMBps = rate->txMBps;
+      }
+    }
+  }
+  return gpu;
+#elif defined(AI_Z_PLATFORM_WINDOWS)
+  if (local >= devices_.size() || !devices_[local].luid) return std::nullopt;
+  return readWindowsGpuTelemetry(index, devices_[local].luid);
+#endif
+}
+
+void GpuTelemetrySampler::run() {
+  GpuReader reader(nvmlCount_, linuxGpus_);
   while (!stop_.load()) {
     std::vector<std::optional<GpuTelemetry>> nextGpu(gpuCount_);
     std::optional<GpuPcieThroughput> nextPcie;
-    auto publishPcie = [&](GpuTelemetry& gpu, double rx, double tx, const char* source) {
-      gpu.pcieRxMBps = rx;
-      gpu.pcieTxMBps = tx;
-      if (!nextPcie) nextPcie = GpuPcieThroughput{0.0, 0.0, source};
-      else if (nextPcie->source != source) nextPcie->source = "mixed";
-      nextPcie->rxMBps += rx;
-      nextPcie->txMBps += tx;
-    };
-
     for (unsigned int i = 0; i < gpuCount_; ++i) {
       auto& gpu = nextGpu[i];
-      if (i < nvmlCount_) {
-        gpu = readGpuTelemetryPreferNvml(i);
-        if (smCounters[i]) {
-          const auto sm = smCounters[i]();
-          if (gpu && gpu->source == "nvml") gpu->smActivePct = sm;
-        }
-        if (const auto pcie = readNvmlPcieThroughputForGpu(i)) {
-          if (!gpu) {
-            gpu.emplace();
-            gpu->source = "nvml";
-          }
-          publishPcie(*gpu, pcie->rxMBps, pcie->txMBps, "nvml");
-        }
-      } else {
-#if defined(AI_Z_PLATFORM_LINUX)
-        const unsigned int linuxIndex = i - nvmlCount_;
-        if (linuxIndex >= linuxGpus_.size()) continue;
-        const auto& device = linuxGpus_[linuxIndex];
-        const bool amd = device.vendor == GpuVendor::Amd || device.driver == "amdgpu";
-        const auto lt = amd ? std::optional{sampleAmdGpu(device, &amdPcie[linuxIndex])}
-                            : readLinuxGpuTelemetry(linuxGpus_, linuxIndex);
-        if (lt) {
-          auto& t = gpu.emplace();
-          static_cast<GpuSensors&>(t) = *lt;
-          t.memUtilPct = lt->memActivityPct;
-          t.watts = lt->watts;
-          t.source = lt->source;
-          t.name = lt->name;
-          if (lt->pcieRxMBps && lt->pcieTxMBps)
-            publishPcie(t, *lt->pcieRxMBps, *lt->pcieTxMBps, "pcie_bw");
-        }
-        if (device.vendor == GpuVendor::Intel && !device.pciSlotName.empty()) {
-          const auto reading = readIntelLevelZeroPcieForPci(device.pciSlotName);
-          const auto rate = intelPcie[linuxIndex].sample(reading.counters);
-          if (rate || reading.permissionDenied) {
-            if (!gpu) {
-              gpu.emplace();
-              gpu->source = "level-zero";
-            }
-            gpu->pciePermissionDenied = reading.permissionDenied;
-            if (rate) publishPcie(*gpu, rate->rxMBps, rate->txMBps, "level-zero");
-          }
-        }
-#elif defined(_WIN32)
-        gpu = readGpuTelemetryPreferNvml(i);
+      gpu = reader.read(i);
+#if defined(AI_Z_PLATFORM_WINDOWS)
+      // The dashboard can also start with only a count from probeGpuCountFast.
+      if (!gpu) gpu = readWindowsGpuTelemetry(i, std::nullopt);
 #endif
-      }
+      if (!gpu || !gpu->pcieRxMBps || !gpu->pcieTxMBps) continue;
+      const char* source = i < nvmlCount_ ? "nvml" : gpu->pcieEstimated ? "pcie_bw" : "level-zero";
+      if (!nextPcie) nextPcie = GpuPcieThroughput{0.0, 0.0, source};
+      else if (nextPcie->source != source) nextPcie->source = "mixed";
+      nextPcie->rxMBps += *gpu->pcieRxMBps;
+      nextPcie->txMBps += *gpu->pcieTxMBps;
     }
 
   #if defined(_WIN32)
@@ -273,12 +281,6 @@ void GpuTelemetrySampler::run() {
 
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
   }
-
-#if defined(_WIN32)
-  if (coInited) {
-    CoUninitialize();
-  }
-#endif
 }
 
 }  // namespace aiz::ncurses

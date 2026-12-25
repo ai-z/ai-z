@@ -204,7 +204,7 @@ struct DxgiMemInfo {
   std::string name;
 };
 
-std::optional<DxgiMemInfo> readDxgiMemInfo(unsigned int index) {
+std::optional<DxgiMemInfo> readDxgiMemInfo(unsigned int index, std::optional<std::uint64_t> luid) {
   IDXGIFactory1* factory = nullptr;
   if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) {
     return std::nullopt;
@@ -221,12 +221,12 @@ std::optional<DxgiMemInfo> readDxgiMemInfo(unsigned int index) {
         adapter->Release();
         continue;
       }
-      const std::string key = dxgiAdapterKey(desc, name);
-      if (!seen.emplace(key, true).second) {
+      if (!luid && !seen.emplace(dxgiAdapterKey(desc, name), true).second) {
         adapter->Release();
         continue;
       }
-      if (hwIndex == index) {
+      const auto id = (static_cast<std::uint64_t>(desc.AdapterLuid.HighPart) << 32) | desc.AdapterLuid.LowPart;
+      if (luid ? id == *luid : hwIndex == index) {
         IDXGIAdapter3* adapter3 = nullptr;
         if (FAILED(adapter->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&adapter3)))) {
           adapter->Release();
@@ -316,7 +316,7 @@ bool parseLuidFromInstance(std::wstring_view inst, LUID& out) {
   return true;
 }
 
-std::optional<double> readWindowsGpuUtilizationForLuid(const std::optional<LUID>& luidOpt) {
+std::optional<double> readWindowsGpuUtilizationForLuid(const std::optional<LUID>& luidOpt, bool requireMatch) {
   if (windowsEnvFlagSet("AI_Z_DISABLE_PDH")) return std::nullopt;
   static PdhQueryState state;
   auto arr = readPdhArrayDouble(state, L"\\GPU Engine(*)\\Utilization Percentage");
@@ -352,6 +352,7 @@ std::optional<double> readWindowsGpuUtilizationForLuid(const std::optional<LUID>
     }
   }
 
+  if (requireMatch && !hasMatch) return std::nullopt;
   double out = hasMatch ? matched : total;
   out = std::clamp(out, 0.0, 100.0);
   return out;
@@ -384,7 +385,8 @@ struct MemAccum {
   double sharedLimit = 0.0;
 };
 
-std::optional<PdhMemTotals> readWindowsGpuMemoryFromPdh(unsigned int index, const std::optional<LUID>& luidOpt) {
+std::optional<PdhMemTotals> readWindowsGpuMemoryFromPdh(unsigned int index, const std::optional<LUID>& luidOpt,
+                                                      bool requireMatch) {
   if (windowsEnvFlagSet("AI_Z_DISABLE_PDH")) return std::nullopt;
   static PdhQueryState dedicatedUsage;
   static PdhQueryState dedicatedLimit;
@@ -442,6 +444,7 @@ std::optional<PdhMemTotals> readWindowsGpuMemoryFromPdh(unsigned int index, cons
     }
   }
 
+  if (requireMatch) return std::nullopt;
   if (index < order.size()) {
     auto it = map.find(order[index]);
     if (it != map.end()) {
@@ -801,13 +804,14 @@ std::vector<double> readCpuTemperatures() {
   return temperatures;
 }
 
-std::optional<GpuTelemetry> readGpuTelemetryPreferNvml(unsigned int index) {
+std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, bool includeLink) {
   GpuTelemetry t;
   bool any = false;
 
   if (const auto nv = readNvmlTelemetryForGpu(index)) {
     t.utilPct = nv->gpuUtilPct;
     t.memUtilPct = nv->memUtilPct;
+    t.memActivityPct = nv->memUtilPct;
     t.vramUsedGiB = nv->memUsedGiB;
     t.vramTotalGiB = nv->memTotalGiB;
     t.watts = nv->powerWatts;
@@ -822,18 +826,24 @@ std::optional<GpuTelemetry> readGpuTelemetryPreferNvml(unsigned int index) {
   }
 
   // Query PCIe link info independently: telemetry calls can fail while link queries still work.
-  if (const auto link = readNvmlPcieLinkForGpu(index)) {
-    t.pcieLinkWidth = link->width;
-    t.pcieLinkGen = link->generation;
-    any = true;
+  if (includeLink) {
+    if (const auto link = readNvmlPcieLinkForGpu(index)) {
+      t.pcieLinkWidth = link->width;
+      t.pcieLinkGen = link->generation;
+      any = true;
+    }
   }
 
   if (any) return t;
+  return std::nullopt;
+}
 
-  // On Linux the caller samples DRM devices separately. A failed NVML
-  // index must never fall back to a different GPU at the same DRM index.
-#if defined(_WIN32)
-  std::optional<DxgiMemInfo> memInfo = readDxgiMemInfo(index);
+#if defined(AI_Z_PLATFORM_WINDOWS)
+std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::optional<std::uint64_t> adapterId) {
+  GpuTelemetry t;
+  bool any = false;
+  const auto memInfo = readDxgiMemInfo(index, adapterId);
+  if (adapterId && !memInfo) return std::nullopt;
   const bool isAmd = memInfo && (memInfo->vendorId == 0x1002 || memInfo->vendorId == 0x1022);
   const bool isIntel = memInfo && (memInfo->vendorId == 0x8086);
   std::optional<AmdAdapterLuid> luid;
@@ -954,7 +964,8 @@ std::optional<GpuTelemetry> readGpuTelemetryPreferNvml(unsigned int index) {
   }
 
   if (!t.utilPct) {
-    if (const auto util = readWindowsGpuUtilizationForLuid(memInfo ? std::optional<LUID>(memInfo->luid) : std::nullopt)) {
+    if (const auto util = readWindowsGpuUtilizationForLuid(memInfo ? std::optional<LUID>(memInfo->luid) : std::nullopt,
+                                                          adapterId.has_value())) {
       t.utilPct = *util;
       if (t.source.empty()) t.source = "pdh";
       any = true;
@@ -962,7 +973,8 @@ std::optional<GpuTelemetry> readGpuTelemetryPreferNvml(unsigned int index) {
   }
 
   if (!t.vramUsedGiB || !t.vramTotalGiB || *t.vramTotalGiB <= 0.0) {
-    if (const auto pdhMem = readWindowsGpuMemoryFromPdh(index, memInfo ? std::optional<LUID>(memInfo->luid) : std::nullopt)) {
+    if (const auto pdhMem = readWindowsGpuMemoryFromPdh(index, memInfo ? std::optional<LUID>(memInfo->luid) : std::nullopt,
+                                                       adapterId.has_value())) {
       if (!t.vramTotalGiB || *t.vramTotalGiB <= 0.0 || pdhMem->totalGiB > *t.vramTotalGiB) {
         t.vramTotalGiB = pdhMem->totalGiB;
       }
@@ -993,9 +1005,8 @@ std::optional<GpuTelemetry> readGpuTelemetryPreferNvml(unsigned int index) {
   }
 
   if (any) return t;
-#endif
-
   return std::nullopt;
 }
+#endif
 
 }  // namespace aiz::ncurses

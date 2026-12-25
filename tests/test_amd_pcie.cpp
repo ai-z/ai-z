@@ -130,6 +130,7 @@ TEST_CASE("AMD packet estimates use RX then TX, preserve idle samples and reject
   FakeGpu gpu;
   std::ofstream(gpu.path / "pcie_bw") << "0 8192 128\n";
   aiz::AmdPcieSampler sampler;
+  REQUIRE(!sampler.sample(gpu.path, nullptr, aiz::AmdPcieSampler::Traffic::Skip).sampling);
   auto sample = sampler.sample(gpu.path);
   REQUIRE(sample.sampling);
   for (int attempt = 0; attempt < 100 && !sample.estimated; ++attempt) {

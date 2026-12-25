@@ -31,7 +31,10 @@ struct GpuTelemetry : GpuSensors {
   std::optional<double> smActivePct;  // Busy streaming multiprocessors, 0–100%.
 };
 
-std::optional<GpuTelemetry> readGpuTelemetryPreferNvml(unsigned int index);
+std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, bool includeLink);
+#if defined(AI_Z_PLATFORM_WINDOWS)
+std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::optional<std::uint64_t> luid);
+#endif
 
 // Returns one representative package temperature per detected CPU device.
 std::vector<double> readCpuTemperatures();

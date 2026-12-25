@@ -262,6 +262,7 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::BenchStopped: return L"Stopped";
     case MsgId::BenchStopping: return L"Stopping after this test";
     case MsgId::BenchRunning: return L"Running";
+    case MsgId::BenchDetecting: return L"Detecting hardware for benchmarks...";
     case MsgId::BenchFailed: return L"Failed";
     case MsgId::BenchSaved: return L"Saved";
     case MsgId::BenchExportError: return L"Could not save report";
@@ -514,6 +515,7 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::BenchStopped: return L"已停止";
     case MsgId::BenchStopping: return L"当前测试结束后停止";
     case MsgId::BenchRunning: return L"运行中";
+    case MsgId::BenchDetecting: return L"正在检测基准测试所需的硬件...";
     case MsgId::BenchFailed: return L"失败";
     case MsgId::BenchSaved: return L"已保存";
     case MsgId::BenchExportError: return L"无法保存报告";

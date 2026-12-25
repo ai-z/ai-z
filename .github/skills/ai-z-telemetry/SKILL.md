@@ -1,16 +1,22 @@
 ---
 name: ai-z-telemetry
-description: Add or expose an AI-Z telemetry metric, or change its sampling, units, aggregation, or history. Use the custom-view authoring skill instead when arranging existing metrics in dashboard JSON.
+description: Add or change telemetry in AI-Z collectors, dmon, dashboards, snapshots or Python. Use for sampling, units, aggregation and history. Use ai-z-custom-views to arrange existing metrics in JSON.
 ---
 
 # Add or expose a telemetry metric
 
 ## Find the data path
 
-1. Identify which output needs the metric: built-in TUI, custom views, headless snapshot, or Python. These do not all use the same sampling path.
-2. Check the [collectors](../../../src/aiz/metrics/) and the [TUI sampler](../../../src/aiz/tui/ncurses_sampler.cpp) before adding a backend call. For example, NVIDIA encoder load was already sampled; exposing it in a custom view only required carrying that sample through the TUI. Reuse an existing sample rather than querying the device twice.
-3. For the TUI, trace the collector or sampler into [`TelemetrySnapshot`](../../../include/aiz/tui/telemetry.h). [`ftxui_ui.cpp`](../../../src/aiz/tui/ftxui_ui.cpp) publishes live and simulated readings and updates history. Follow the metric from there to the renderer or timeline for the requested view.
-4. For a public API change, trace the affected consumer separately: [headless snapshot and JSON writer](../../../src/aiz/snapshot/) or [GPU sampler](../../../include/aiz/metrics/gpu_sampler.h) and [Python bindings](../../../python/src/bindings.cpp). Update their tests and docs only if their public output changes.
+Check the [collectors](../../../src/aiz/metrics/) for an existing reading before adding a backend call. Follow the path for the requested output.
+
+- The TUI and `dmon` share [`GpuReader::read`](../../../src/aiz/tui/ncurses_sampler.cpp). Reuse the reader across rounds so each GPU keeps its counter baselines. The dashboard worker polls in the background and `dmon` polls at the requested interval.
+- For the TUI, [`ftxui_ui.cpp`](../../../src/aiz/tui/ftxui_ui.cpp) publishes live and simulated readings into [`TelemetrySnapshot`](../../../include/aiz/tui/telemetry.h) and updates history. Follow the metric to the requested renderer or timeline.
+- Trace [JSON snapshots](../../../src/aiz/snapshot/) and the [GPU sampler](../../../include/aiz/metrics/gpu_sampler.h) used by [Python](../../../python/src/bindings.cpp) separately. Update their tests and docs when their public output changes.
+
+## Expose a metric in dmon
+
+- In [`dmon.cpp`](../../../src/aiz/dmon.cpp), add a `field` to the relevant `row()` group. It defines the heading, unit and value for both text and CSV. Check `GpuReadOptions` in `run()` if the counter needs an optional probe. For a new group, update `groups`, help and the [CLI guide](../../../docs/cli.md#gpu-monitoring).
+- Use [`test_dmon.cpp`](../../../tests/test_dmon.cpp) to check column order, units, missing readings and zero across GPUs. Verify that the device list appears once in text and stays out of CSV and `noheader` output.
 
 ## Keep metric semantics intact
 

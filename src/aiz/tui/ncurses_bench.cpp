@@ -53,6 +53,8 @@ void benchRun(std::jthread& worker, BenchmarkView& view, bool all, std::function
   view.stopping = false;
   view.active = queue.front();
   worker = std::jthread([&view, queue = std::move(queue), refresh = std::move(refresh)](std::stop_token stop) {
+    // Announce the first test before entering a potentially long driver call.
+    if (refresh) refresh();
     int failed = 0;
     for (const auto cursor : queue) {
       auto& test = view.devices[cursor.device].tests[cursor.test];

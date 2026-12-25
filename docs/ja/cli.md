@@ -21,6 +21,33 @@ ai-z --check-view examples/views/gpu-fleet.json
 ai-z --debug --view examples/views/gpu-fleet.json
 ```
 
+## GPU の監視 {#gpu-monitoring}
+
+`ai-z dmon` は最初にすべての GPU のインデックス、モデル名、取得できたメモリ容量を一覧表示します。計測行ではインデックスで GPU を識別します。初回はすぐに計測し、その後は **Ctrl+C** を押すまで 1 秒ごとに計測します。CSV と `noheader` では GPU の一覧を省略します。
+
+```sh
+ai-z dmon
+ai-z dmon -i 0 -s pucmt -d 0.5 -c 10
+ai-z dmon -o DT -s umt --csv > gpu.csv
+```
+
+`-i 0,2` で GPU のインデックス、`-d` で計測間隔（秒）、`-c` で GPU ごとの計測回数を指定します。2 番目の例では GPU 0 を 0.5 秒間隔で 10 回計測します。
+
+`-s` で指標のグループを組み合わせます。既定は `puc` です。`-s all` ですべてのグループを表示します。
+
+| グループ | 指標 |
+| --- | --- |
+| `p` | ボードの消費電力と GPU、メモリ、ホットスポットの温度 |
+| `u` | GPU、メモリコントローラー（`mem`）、エンコーダー、デコーダー、動画エンジン、SM の稼働率 |
+| `c` | メモリと GPU のクロック周波数 |
+| `m` | VRAM の使用量と総容量（MiB）、使用率（`vram`、パーセント） |
+| `t` | PCIe の受信と送信の速度（MiB/s）、合計速度（GB/s）。`est` が 1 の場合は推定値です。 |
+| `e` | 訂正可能、訂正不能、遅延の各 ECC エラー数 |
+| `v` | スロットリングの状態（1 は作動中） |
+| `f` | ファン速度の割合と毎分の回転数（RPM） |
+
+ハイフン（`-`）は値を取得できないことを示します。一部の速度の算出には 2 回の計測が必要です。`-o D` で現地の日付、`-o T` で現地の時刻、`-o DT` で両方を表示します。CSV の列名には単位が付きます。`--format csv,nounit` で単位を省略し、`--format csv,noheader` でデータ行のみを出力できます。すべてのオプションは `ai-z dmon --help` で確認できます。
+
 ## JSON スナップショット {#json-snapshots}
 
 ダッシュボードを開かずに 1 回分の測定値をファイルに書き込みます。
@@ -46,6 +73,7 @@ for device in sample["devices"]:
 ## レポート {#reports}
 
 - `ai-z --hardware` はハードウェアレポートを出力して終了します。
+- `ai-z --benchmark` は利用可能なすべての[ベンチマーク](benchmarks.md#run-the-suite)を実行し、結果の表を出力して終了します。
 - `ai-z --bench-report` は[ベンチマーク一式](benchmarks.md)を実行し、HTML の保存先を表示します。既存の結果だけを出力するには Benchmarks で **2** を押します。
 
 ## Windows の診断 {#windows-diagnostics}

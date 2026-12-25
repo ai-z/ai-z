@@ -20,14 +20,17 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
 Then run the build and test commands above. For OpenCL or Vulkan changes, enable the relevant backend; see the dependency and configure steps in [Linux CI](.github/workflows/ci-linux.yml). For Windows, follow [Windows CI](.github/workflows/ci-windows.yml) (Visual Studio 2022 x64 and vcpkg).
 
 - `AI_Z_TEST_BACKEND=minitest` needs no Catch2 download. Write tests using [`tests/test_framework.h`](tests/test_framework.h) so they run with either backend. The minitest configuration registers one CTest test, `ai-z-tests`.
-- `AI_Z_BUILD_CLI=OFF` excludes dashboard and TUI tests. For dashboard changes, keep the CLI enabled. Smoke-test with `./build/ai-z --debug --view examples/views/gpu-fleet.json` in a terminal; `./build/ai-z --snapshot` exercises the separate headless export.
+- Keep `AI_Z_BUILD_CLI=ON` for CLI and dashboard tests. Validate a preset with `./build/ai-z --check-view examples/views/gpu-fleet.json` and preview it in a terminal with `--debug --view`. Use `./build/ai-z --snapshot` for the separate JSON export.
+- Check `./build/ai-z dmon --help` without a GPU. On a GPU host, `./build/ai-z dmon -c 2 -d 0.5 --csv` exercises two sampling rounds and exits. For benchmark changes, `./build/ai-z --benchmark` runs the full suite with progress on stderr and the F3 results table on stdout.
 
 ## Code map and conventions
 
 - `aiz-core` is shared by the FTXUI executable and the Linux [Python bindings](python/). Public headers are in [`include/aiz/`](include/aiz/); update [`aiz.h`](include/aiz/aiz.h) when intentionally expanding the umbrella API.
 - Look under [`src/aiz/`](src/aiz/) for collectors (`metrics/`), platform code (`platform/linux/` and `platform/windows/`), benchmarks (`bench/`), runtime loaders (`dyn/`), headless JSON (`snapshot/`), and the terminal UI (`tui/`).
+- CLI dispatch starts in [`app.cpp`](src/aiz/app.cpp). [`cli_help.h`](src/aiz/cli_help.h) feeds both `--help` and F1. [`dmon.cpp`](src/aiz/dmon.cpp) owns subcommand help. [`ncurses_bench_rows.cpp`](src/aiz/tui/ncurses_bench_rows.cpp) runs `--benchmark` using the shared [table renderer](src/aiz/tui/tui_benchmarks.cpp).
+- CMake embeds [`skills/ai-z/SKILL.md`](skills/ai-z/SKILL.md) in the CLI. Rebuild and check `./build/ai-z --agent guide` after editing it.
 - Preserve runtime loading of vendor libraries (`dlopen` / `LoadLibrary`). Use `AI_Z_PLATFORM_LINUX` and `AI_Z_PLATFORM_WINDOWS` for platform-specific code. Check [`CMakeLists.txt`](CMakeLists.txt) for source registration, optional SDKs, and release version selection.
-- Put user-facing dashboard documentation in the [website guide](docs/custom-views/index.md), not the README.
+- Keep dashboard documentation in the [website guide](docs/custom-views/index.md) and out of the README. For published guides, update the matching `docs/zh-CN/` and `docs/ja/` pages. Follow the [translation checks](docs/site/README.md#translating-the-documentation) to review translations and refresh `sources.json`.
 
 ## Task guides
 

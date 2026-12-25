@@ -1,6 +1,11 @@
 #pragma once
 
 #include "ncurses_telemetry.h"
+#include "../metrics/nvidia_gpm.h"
+#if defined(AI_Z_PLATFORM_LINUX)
+#include "../metrics/amd_pcie.h"
+#include <aiz/metrics/intel_level_zero.h>
+#endif
 
 #include <aiz/metrics/linux_gpu_sysfs.h>
 
@@ -12,6 +17,35 @@
 #include <vector>
 
 namespace aiz::ncurses {
+
+struct GpuReadOptions {
+  bool smActivity = true;
+  bool pcieTraffic = true;
+  bool pcieLink = true;
+};
+
+// One polling session per thread. Keep each adapter's counter baselines across
+// reads, whether the caller is the dashboard worker or the dmon command.
+class GpuReader {
+public:
+  GpuReader(unsigned int nvmlCount, const std::vector<LinuxGpuDevice>& devices, GpuReadOptions options = {});
+  ~GpuReader();
+  GpuReader(const GpuReader&) = delete;
+  GpuReader& operator=(const GpuReader&) = delete;
+
+  std::optional<GpuTelemetry> read(unsigned int index);
+
+private:
+  const std::vector<LinuxGpuDevice>& devices_;
+  GpuReadOptions options_;
+  std::vector<std::optional<NvmlSmSampler>> smCounters_;
+#if defined(AI_Z_PLATFORM_LINUX)
+  std::vector<IntelLevelZeroPcieRateSampler> intelPcie_;
+  std::vector<AmdPcieSampler> amdPcie_;
+#elif defined(AI_Z_PLATFORM_WINDOWS)
+  bool coInited_ = false;
+#endif
+};
 
 struct GpuPcieThroughput {
   double rxMBps = 0.0;

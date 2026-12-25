@@ -149,15 +149,23 @@ void drawDevice(Frame& out, int y, const BenchDevice& device, bool focused) {
 }
 
 struct Grid {
+  static constexpr int minColumnWidth = 9;
+  static constexpr int wideThreshold = 60;
+  static constexpr int unitWidth = 7;
+  static constexpr int wideUnitX = 23;
   bool narrow;
   int unitX, start, count, end, width;
 
+  static int minWidth(const Columns& apis) {
+    return wideUnitX + unitWidth + minColumnWidth * static_cast<int>(apis.size()) + 1;
+  }
+
   Grid(int columns, const Columns& apis)
-      : narrow(columns < 60), unitX(columns < 30 ? 10 : narrow ? 12 : 23), start(unitX + 7),
+      : narrow(columns < wideThreshold), unitX(columns < 30 ? 10 : narrow ? 12 : wideUnitX), start(unitX + unitWidth),
         count(static_cast<int>(apis.size())), end(std::min(columns - 1, start + 18 * count)),
         width((end - start) / count) {}
 
-  bool compact() const { return width < 9; }
+  bool compact() const { return width < minColumnWidth; }
   bool splitVersions(const Columns& apis) const {
     return std::ranges::any_of(apis, [&](const auto* api) {
       return !api->version.empty() && int(api->backend.size() + 1 + api->version.size()) >= width;
@@ -351,12 +359,21 @@ void footer(Frame& out, const BenchmarkView& view, const Table& table) {
   key(L"Esc", back);
 }
 
-void progress(Frame& out, const BenchmarkView& view, int y) {
+std::wstring runningCount(const BenchmarkView& view) {
+  return label(MsgId::BenchRunning) + L"  " + std::to_wstring(view.completed + 1) +
+         L"/" + std::to_wstring(view.total);
+}
+
+std::wstring runningTest(const BenchmarkView& view) {
   const auto cursor = *view.active;
   const auto& device = view.devices[cursor.device];
-  const auto& test = device.tests[cursor.test];
-  const auto prefix = label(MsgId::BenchRunning) + L"  " + std::to_wstring(view.completed + 1) +
-                      L"/" + std::to_wstring(view.total);
+  const auto& title = device.tests[cursor.test].title;
+  if (title.starts_with(device.label + " ")) return wideText(title);
+  return wideText(device.label + "  " + title);
+}
+
+void progress(Frame& out, const BenchmarkView& view, int y) {
+  const auto prefix = runningCount(view);
   const int left = static_cast<int>(textWidth(prefix)) + 3;
   const int width = std::clamp(out.width - left - 7, 0, 40);
   const int filled = width * view.completed / view.total;
@@ -364,7 +381,7 @@ void progress(Frame& out, const BenchmarkView& view, int y) {
   drawText(out, left, y, std::wstring(filled, L'\u2588'), Style::Value);
   drawText(out, left + filled, y, std::wstring(width - filled, L'\u2591'), Style::Muted);
   drawText(out, left + width + 2, y, std::to_wstring(view.completed * 100 / view.total) + L"%", Style::Value);
-  drawText(out, 1, y + 1, wideText(device.label + "  " + test.title), Style::Section);
+  drawText(out, 1, y + 1, runningTest(view), Style::Section);
 }
 
 void status(Frame& out, const BenchmarkView& view, const Table& table) {
@@ -428,7 +445,73 @@ void status(Frame& out, const BenchmarkView& view, const Table& table) {
     right(out, out.width - 1, y, out.width, note, Style::Muted);
 }
 
+struct Line { int row; LineKind kind = LineKind::Main; };
+struct Layout {
+  std::vector<Line> lines;
+  int selected = 0, header = 0, headingHeight = 0;
+};
+
+Layout layoutTable(const BenchmarkView& view, const Table& table, int width, bool gaps, BenchCursor focus = {}) {
+  Layout layout;
+  auto& [lines, selected, header, headingHeight] = layout;
+  for (int i = 0; i < static_cast<int>(table.rows.size()); ++i) {
+    const auto& row = table.rows[i];
+    const auto& device = view.devices[row.device];
+    if (row.cells.empty() && !lines.empty() && gaps) lines.push_back({-1});
+    if (row.contains(focus)) selected = static_cast<int>(lines.size());
+    if (row.cells.empty()) {
+      const auto& apis = table.columns[row.device];
+      const Grid grid(width, apis);
+      const bool headings = !device.collapsed && !grid.compact();
+      const bool versions = headings && grid.splitVersions(apis);
+      if (row.device == focus.device) {
+        header = static_cast<int>(lines.size());
+        headingHeight = 1 + headings + versions;
+      }
+      lines.push_back({i});
+      if (headings) lines.push_back({i, LineKind::Headings});
+      if (versions) lines.push_back({i, LineKind::Versions});
+    } else {
+      lines.push_back({i});
+      if (device.tests[row.cells.front()].spec.metric == BenchMetric::Pcie) lines.push_back({i, LineKind::Tx});
+    }
+  }
+  return layout;
+}
+
 }  // namespace
+
+std::wstring benchmarkProgressText(const BenchmarkView& view) {
+  std::lock_guard lock(view.mutex);
+  if (!view.active) return {};
+  return runningCount(view) + L"   " + runningTest(view);
+}
+
+std::wstring benchmarkResultsText(const BenchmarkView& view, int columns) {
+  std::lock_guard lock(view.mutex);
+  const Table table(view);
+  // Print every device and backend without the page's cursor, scrolling or key bindings.
+  int width = std::max(columns, Grid::wideThreshold);
+  for (const auto& apis : table.columns) width = std::max(width, Grid::minWidth(apis));
+  Frame row;
+  row.resize(width, 1);
+  std::wstring text = L"AI-Z  " + label(MsgId::ScreenBenchmarksTitle) + L"\n\n";
+  for (const auto& line : layoutTable(view, table, width, true).lines) {
+    if (line.row >= 0) {
+      row.clear();
+      drawRow(row, 0, view, table, table.rows[line.row], {}, line.kind);
+      for (const auto& cell : row.cells) {
+        if (cell.ch != kWideContinuation) text += cell.ch;
+      }
+      while (text.back() == L' ') text.pop_back();
+    }
+    text += L'\n';
+  }
+  text += L"\n " + view.notice;
+  if (table.emulated) text += L"   * " + label(MsgId::BenchEmulated);
+  if (table.hidden) text += L"   " + std::to_wstring(table.hidden) + L" " + label(MsgId::BenchHidden);
+  return text + L'\n';
+}
 
 void renderBenchmarks(Frame& out, const BenchmarkView& view) {
   std::lock_guard lock(view.mutex);
@@ -449,31 +532,7 @@ void renderBenchmarks(Frame& out, const BenchmarkView& view) {
   const int top = out.height >= 14 ? 2 : 1;
   const int bottom = out.height - (out.height >= 7 ? 3 : 1);
   const int room = bottom - top;
-  struct Line { int row; LineKind kind = LineKind::Main; };
-  std::vector<Line> lines;
-  int selected = 0, header = 0, headingHeight = 0;
-  for (int i = 0; i < static_cast<int>(table.rows.size()); ++i) {
-    const auto& row = table.rows[i];
-    const auto& device = view.devices[row.device];
-    if (row.cells.empty() && !lines.empty() && out.height >= 14) lines.push_back({-1});
-    if (row.contains(focus)) selected = static_cast<int>(lines.size());
-    if (row.cells.empty()) {
-      const auto& apis = table.columns[row.device];
-      const Grid grid(out.width, apis);
-      const bool headings = !device.collapsed && !grid.compact();
-      const bool versions = headings && grid.splitVersions(apis);
-      if (row.device == focus.device) {
-        header = static_cast<int>(lines.size());
-        headingHeight = 1 + headings + versions;
-      }
-      lines.push_back({i});
-      if (headings) lines.push_back({i, LineKind::Headings});
-      if (versions) lines.push_back({i, LineKind::Versions});
-    } else {
-      lines.push_back({i});
-      if (device.tests[row.cells.front()].spec.metric == BenchMetric::Pcie) lines.push_back({i, LineKind::Tx});
-    }
-  }
+  const auto [lines, selected, header, headingHeight] = layoutTable(view, table, out.width, out.height >= 14, focus);
 
   int first = std::clamp(selected - room / 2, 0, std::max(0, static_cast<int>(lines.size()) - room));
   if (first > header && selected - header < room) first = header;

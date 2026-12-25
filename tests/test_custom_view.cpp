@@ -666,7 +666,7 @@ TEST_CASE("Help places the full CLI parameter list beside the page shortcuts") {
     }
     for (const auto* syntax : {L"--debug", L"--view FILE", L"--check-view FILE", L"--lang TAG",
                                L"--agent guide|prompt|paths|schema|defaults", L"--help, -h", L"--version",
-                               L"--hardware", L"--bench-report", L"--snapshot", L"--format FMT",
+                               L"dmon [options]", L"--hardware", L"--benchmark", L"--bench-report", L"--snapshot", L"--format FMT",
                                L"--snapshot-loop [MS]", L"--diag-pcie", L"--diag-adlx", L"--diag-igcl",
                                L"--diag-igcl-full", L"--diag-d3dkmt", L"--diag-pdh-gpu"})
       REQUIRE(shows(frame, syntax));

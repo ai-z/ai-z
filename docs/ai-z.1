@@ -4,6 +4,9 @@ ai-z \- performance timelines (CPU/GPU/Disk/PCIe) and benchmarks
 .SH SYNOPSIS
 .B ai-z
 .RI [ options ]
+.br
+.B ai-z dmon
+.RI [ options ]
 .SH DESCRIPTION
 .B ai-z
 is a terminal UI (TUI) application that displays performance timelines and runs quick benchmarks.
@@ -34,8 +37,45 @@ Write a JSON snapshot. Missing readings are omitted. For GPU entries,
 memory_activity is controller load and vram_util is occupied memory.
 The legacy mem_util field also reports occupied memory.
 .TP
+.BR \-\-benchmark
+Run all available benchmarks, print the results table and exit.
+Progress goes to standard error so the table can be redirected separately.
+.TP
 .BR \-\-bench\-report
 Run the benchmarks and write an HTML report.
+.SH GPU MONITORING
+.B ai-z dmon
+lists all GPU indices, models and reported memory capacities once.
+CSV and noheader skip this list.
+Sampling starts immediately and prints one row per selected GPU every second until Ctrl+C.
+Unavailable readings appear as a dash. Some rates require two samples.
+.TP
+.BI "\-i, \-\-id " LIST
+Select GPU indices separated by commas (default all).
+.TP
+.BI "\-d, \-\-delay " SEC
+Set the sampling interval in seconds. Fractional seconds are accepted.
+.TP
+.BI "\-c, \-\-count " N
+Stop after N samples per selected GPU.
+.TP
+.BI "\-s, \-\-select " GROUPS
+Combine p (power and temperatures), u (utilization), c (clocks),
+m (VRAM), t (PCIe traffic), e (ECC errors), v (throttling) and f (fan).
+The default is puc. Use all for every group.
+.TP
+.BI "\-o, \-\-options " DT
+Include local date (D), time (T) or both (DT).
+.TP
+.BI "\-\-format " LIST
+Combine csv, noheader and nounit with commas.
+Use \-\-csv for CSV with column names and units.
+.PP
+This command saves ten samples of GPU 0 at half-second intervals.
+.PP
+.nf
+ai-z dmon \-i 0 \-s pucmt \-d 0.5 \-c 10 \-\-csv > gpu.csv
+.fi
 .SH KEYS
 .TP
 .B F1
