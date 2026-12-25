@@ -8,7 +8,9 @@ ai-z --hardware
 
 ## Inspect a device
 
-Use **↑** and **↓** to navigate and **←** and **→** to move between columns on wide screens. **Space** or **Enter** collapses a section. **D** reveals details and unavailable fields. **R** refreshes the probe.
+Hardware opens in **Details** by default, including fields marked unavailable. Press **D** to switch to **Summary** and again to return to **Details**.
+
+Use **↑** and **↓** to navigate and **←** and **→** to move between columns on wide screens. **Space** or **Enter** collapses a section. **R** refreshes the probe.
 
 Check CPU physical and logical core counts, cache sizes and instruction sets. For a GPU, start with the model, VRAM, driver and PCI address. On multi-GPU machines the PCI address helps identify the same device across tools. A device's index can differ between backends.
 

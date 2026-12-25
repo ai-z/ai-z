@@ -341,14 +341,19 @@ struct AssistantPanel {
   std::vector<std::wstring> paste;
   std::wstring button;
   int height = 0;
-  bool inlinePaste = false;
 };
+
+std::vector<std::wstring> wrapMessage(MsgId id, int width) {
+  std::vector<std::wstring> lines;
+  auto text = tr(id);
+  while (!text.empty()) lines.push_back(takeWrappedLine(text, width));
+  return lines;
+}
 
 AssistantPanel assistantPanel(int width, int room, bool copied) {
   AssistantPanel panel;
   if (width < 10 || room < 1) return panel;
   const int inner = width - 4;
-  const auto fits = [&](MsgId id) { return static_cast<int>(textWidth(tr(id))) <= inner; };
   const bool compact = static_cast<int>(textWidth(tr(MsgId::CopyPrompt))) + 2 > inner;
   const auto action = compact ? MsgId::CopyPromptShort : MsgId::CopyPrompt;
   const auto done = compact ? MsgId::PromptCopiedShort : MsgId::PromptCopied;
@@ -356,19 +361,15 @@ AssistantPanel assistantPanel(int width, int room, bool copied) {
   const auto buttonWidth = std::max(textWidth(tr(action)), textWidth(tr(done))) + 2;
   panel.button.append(buttonWidth - textWidth(panel.button), L' ');
 
-  // Keep the copy and paste instructions together when the column is wide enough.
-  panel.inlinePaste = textWidth(panel.button) + 4 + textWidth(tr(MsgId::AssistantPaste)) <=
-                      static_cast<std::size_t>(inner);
-  auto paste = tr(MsgId::AssistantPaste);
-  while (!paste.empty()) panel.paste.push_back(takeWrappedLine(paste, inner));
-  panel.height = 3 + (panel.inlinePaste ? 0 : static_cast<int>(panel.paste.size()));
-  auto intro = tr(fits(MsgId::AssistantIntro) ? MsgId::AssistantIntro : MsgId::AssistantIntroShort);
-  while (!intro.empty()) panel.intro.push_back(takeWrappedLine(intro, inner));
+  panel.paste = wrapMessage(MsgId::AssistantPaste, inner);
+  panel.height = 3 + static_cast<int>(panel.paste.size());
+  panel.intro = wrapMessage(inner >= 30 ? MsgId::AssistantIntro : MsgId::AssistantIntroShort, inner);
   if (panel.height + static_cast<int>(panel.intro.size()) <= room)
     panel.height += static_cast<int>(panel.intro.size());
   else
     panel.intro.clear();
-  if (panel.height > room || width < 18) panel.height = 1;
+  if (panel.height > room || textWidth(tr(MsgId::AssistantTitleShort)) + 6 > static_cast<std::size_t>(width))
+    panel.height = 1;
   return panel;
 }
 
@@ -379,10 +380,25 @@ void drawAssistantPanel(Frame& out, const AssistantPanel& panel, int x, int y, i
     return;
   }
 
-  const auto example = tr(MsgId::AssistantExample);
-  const bool showExample = y + panel.height < bottom && textWidth(example) <= static_cast<std::size_t>(width - 4);
-  const int height = panel.height + showExample;
-  if (y + height < bottom) ++y;
+  // Only add complete prompts. Leave two cells for the bullet and indent wrapped lines.
+  std::vector<std::vector<std::wstring>> examples;
+  int height = panel.height;
+  for (const auto id : {MsgId::AssistantExample, MsgId::AssistantExampleView, MsgId::AssistantExampleMemory,
+                        MsgId::AssistantExampleInference, MsgId::AssistantExamplePower}) {
+    auto lines = wrapMessage(id, width - 6);
+    const int cost = static_cast<int>(lines.size()) + (examples.empty() ? 1 : 0);
+    if (y + height + cost > bottom) break;
+    height += cost;
+    examples.push_back(std::move(lines));
+  }
+  const bool gapBeforeExamples = !examples.empty() && y + height < bottom;
+  if (gapBeforeExamples) ++height;
+  const bool gapBeforeButton = !panel.intro.empty() && y + height < bottom;
+  if (gapBeforeButton) ++height;
+  const int gaps = static_cast<int>(examples.size()) - 1;
+  const bool spaceExamples = gaps > 0 && y + height + gaps <= bottom;
+  if (spaceExamples) height += gaps;
+  if (y > 0 && y + height < bottom) ++y;
   const auto rule = std::wstring(width - 2, L'─');
   drawText(out, x, y, L"╭" + rule + L"╮", Style::Section);
   drawText(out, x, y + height - 1, L"╰" + rule + L"╯", Style::Section);
@@ -394,26 +410,31 @@ void drawAssistantPanel(Frame& out, const AssistantPanel& panel, int x, int y, i
       ? MsgId::AssistantTitle : MsgId::AssistantTitleShort;
   drawText(out, x + 2, y++, L" " + label(title) + L" ", Style::Hot);
   for (const auto& line : panel.intro) drawText(out, x + 2, y++, line, Style::Default);
-  drawText(out, x + 2, y, panel.button, Style::PromptButton);
-  if (panel.inlinePaste) {
-    const int arrow = x + 2 + static_cast<int>(textWidth(panel.button));
-    drawText(out, arrow, y, L"  → ", Style::Hot);
-    drawText(out, arrow + 4, y++, panel.paste.front(), Style::Hot);
-  } else {
-    ++y;
-    for (const auto& line : panel.paste) drawText(out, x + 2, y++, line, Style::Hot);
+  if (gapBeforeButton) ++y;
+  drawText(out, x + 2, y++, panel.button, Style::PromptButton);
+  for (const auto& line : panel.paste) drawText(out, x + 2, y++, line, Style::Default);
+  if (examples.empty()) return;
+  if (gapBeforeExamples) ++y;
+  drawText(out, x + 2, y++, label(MsgId::AssistantExamples), Style::Hot);
+  for (const auto& lines : examples) {
+    drawText(out, x + 2, y, L"•", Style::Section);
+    for (const auto& line : lines) drawText(out, x + 4, y++, line, Style::Value);
+    if (spaceExamples) ++y;
   }
-  if (showExample) drawText(out, x + 2, y, std::wstring(example), Style::Value);
 }
 
 }  // namespace
 
 void renderSettings(Frame& out, const TuiState& state) {
   const bool global = state.screen == Screen::Config;
-  const bool split = !global && out.width >= 96;
-  const int width = split ? std::clamp(out.width / 3, 36, 48) : std::min(out.width, 72);
-  const int x = split ? out.width - width : (out.width - width) / 2;
-  if (split) {
+  const bool previewDashboard = !global && out.width >= 96;
+  // Leave 34 cells for the longest setting and its toggle, plus margins.
+  const bool sideBySide = global && !state.inferenceEditing && out.width >= 72;
+  const int span = previewDashboard ? std::clamp(out.width / 3, 36, 48) : std::min(out.width, sideBySide ? 128 : 72);
+  const int left = previewDashboard ? out.width - span : (out.width - span) / 2;
+  const int width = sideBySide ? span / 2 : span;
+  const int x = left + span - width;
+  if (previewDashboard) {
     Frame preview;
     preview.resize(x - 2, out.height);
     renderDashboard(preview, state, state.draft);
@@ -444,10 +465,12 @@ void renderSettings(Frame& out, const TuiState& state) {
 
   const auto rows = settingsRows(state);
   const int bottom = std::max(1, out.height - 2);
-  // Leave room for the current setting and its section, even on short terminals.
-  const auto panel = global ? assistantPanel(available, bottom - 4, state.promptNotice == MsgId::PromptCopied)
+  // In the stacked layout reserve space for the selected setting and its section.
+  const int panelWidth = sideBySide ? span - width - 2 * pad : available;
+  const auto panel = global ? assistantPanel(panelWidth, sideBySide ? bottom : bottom - 4,
+                                             state.promptNotice == MsgId::PromptCopied)
                             : AssistantPanel{};
-  const int listEnd = bottom - panel.height;
+  const int listEnd = sideBySide ? bottom : bottom - panel.height;
   const int budget = listEnd - 1;
   const int cursor = std::clamp(state.configSel, 0, std::max(0, static_cast<int>(rows.size()) - 1));
   int top = 0;
@@ -500,22 +523,26 @@ void renderSettings(Frame& out, const TuiState& state) {
       }
     }
   }
-  drawAssistantPanel(out, panel, x + pad, y, available, bottom);
+  drawAssistantPanel(out, panel, left + pad, sideBySide ? 0 : y, panelWidth, bottom);
+  const int footerWidth = span - 2 * pad;
+  const auto footer = [&](int row, std::wstring_view text, Style style) {
+    drawText(out, left + pad, row, clipToWidth(text, footerWidth), style);
+  };
   if (out.height > 2) {
     if (state.promptNotice && (state.promptNotice != MsgId::PromptCopied || !panel.height)) {
-      if (textWidth(tr(*state.promptNotice)) <= static_cast<std::size_t>(available))
-        write(bottom, tr(*state.promptNotice), Style::FooterKey);
+      if (textWidth(tr(*state.promptNotice)) <= static_cast<std::size_t>(footerWidth))
+        footer(bottom, tr(*state.promptNotice), Style::FooterKey);
       else
-        write(bottom, L"ai-z --agent prompt", Style::FooterKey);
-    } else if (state.settingsSaveFailed) write(bottom, tr(MsgId::SettingsSaveError), Style::Warning);
-    else if (textWidth(tr(MsgId::SettingsKeys)) <= static_cast<std::size_t>(available))
-      write(bottom, tr(MsgId::SettingsKeys), Style::Muted);
-    else write(bottom, tr(MsgId::SettingsKeysShort), Style::Muted);
+        footer(bottom, L"ai-z --agent prompt", Style::FooterKey);
+    } else if (state.settingsSaveFailed) footer(bottom, tr(MsgId::SettingsSaveError), Style::Warning);
+    else if (textWidth(tr(MsgId::SettingsKeys)) <= static_cast<std::size_t>(footerWidth))
+      footer(bottom, tr(MsgId::SettingsKeys), Style::Muted);
+    else footer(bottom, tr(MsgId::SettingsKeysShort), Style::Muted);
   }
   if (out.height > 1) {
     auto actions = label(global ? MsgId::SettingsSaveApp : MsgId::SettingsSave) + L"   " + label(MsgId::SettingsCancel);
-    if (textWidth(actions) > static_cast<std::size_t>(available)) actions = L"S  Esc";
-    write(out.height - 1, actions, Style::FooterKey);
+    if (textWidth(actions) > static_cast<std::size_t>(footerWidth)) actions = L"S  Esc";
+    footer(out.height - 1, actions, Style::FooterKey);
   }
 }
 

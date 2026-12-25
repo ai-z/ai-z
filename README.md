@@ -14,7 +14,7 @@ Terminal app for real-time monitoring of CPU/NPU/GPU performance timelines and A
 
 \* some metrics are missing
 
-<img src="screenshots/timelines01.png" alt="Timeline screenshot" style="max-width: 100%; height: auto;">
+<img src="screenshots/ai-z.gif" alt="AI-Z cycling through GPU Fleet monitoring, benchmark results, and hardware specifications" style="max-width: 100%; height: auto;">
 
 ## Install
 

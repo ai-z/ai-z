@@ -249,6 +249,12 @@ enum class MsgId {
   BenchHidden,
   BenchEmulated,
   BenchBoth,
+
+  AssistantExamples,
+  AssistantExampleView,
+  AssistantExampleMemory,
+  AssistantExampleInference,
+  AssistantExamplePower,
 };
 
 enum class Lang {

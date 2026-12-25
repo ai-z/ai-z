@@ -5,10 +5,10 @@ Use Claude Code, Codex, GitHub Copilot or another coding assistant to inspect te
 ## Connect your assistant
 
 1. Start AI-Z on the machine you want to monitor. Press **F4** to open **Config**.
-2. In **Use AI-Z with your coding assistant**, press **P** or click **Copy AI prompt**.
-3. Paste the prompt into your assistant's chat. Append a task and send the message. Review any requests to run commands.
+2. Press **P** or click **Copy AI prompt** in the coding assistant box. It appears to the left of the settings, or below them in narrow terminals.
+3. Paste the prompt into your assistant's chat. Add one of the example prompts or describe your own task, then send the message. Review any requests to run commands.
 
-[![Config showing the Copy AI prompt button just above the keyboard shortcuts](../screenshots/config.png)](../screenshots/config.png)
+[![Config with the Copy AI prompt button and five example prompts on the left and app settings on the right](../screenshots/config.png)](../screenshots/config.png)
 
 The copied prompt identifies your executable and tells the assistant to run `--agent guide`. Copying it leaves your settings and telemetry out of the clipboard. The assistant can read local data when you allow it to run commands. Check what you share, particularly on a remote host.
 
@@ -33,6 +33,18 @@ ai-z --agent prompt
 ```
 
 If your build lacks `--agent`, follow [Build from source](installation.md#build-from-source). On Linux the app can use `wl-copy`, `xclip`, `xsel` or a terminal that accepts OSC 52 clipboard requests.
+
+## Diagnose a training slowdown
+
+Ask while the slowdown is happening. The snapshot loop keeps the CPU and disk collectors running between samples so they can measure changes.
+
+```text
+Monitor my training run with --snapshot --snapshot-loop 1000.
+Stop sampling after 30 seconds.
+When GPU usage drops, what happens to CPU load, disk reads and VRAM?
+Show the readings that support a likely bottleneck. If the evidence
+is inconclusive, tell me what to measure next. Leave settings unchanged.
+```
 
 ## Create a dashboard
 

@@ -42,7 +42,7 @@ Choose a **GEMM** row to measure dense matrix multiplication. Intel uses subgrou
 
 Press **1** to run all available tests, including those under collapsed devices. **Esc** stops the queue after the current test finishes. Benchmarks place load on the machine and can compete with training or inference. Pause other workloads when measuring a baseline.
 
-Record the AI-Z build, driver, GPU, backend and power settings. Repeat the test after the device warms up. If results vary, check the temperature, clock and power readings in [Timelines](monitoring.md#read-a-timeline).
+Record the AI-Z build, driver, GPU, backend and power settings. Repeat the test after the device warms up. If results vary, check the temperature, clock and power readings in [Timelines](monitoring.md#compare-live-bars-and-timelines).
 
 ## Export an HTML report
 

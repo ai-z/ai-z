@@ -1,6 +1,8 @@
 # CLI reference
 
-Run `ai-z` without arguments for the terminal interface. Use `ai-z --help` to check the options available in your installed build and `ai-z --version` to identify it.
+Run `ai-z` without arguments for the terminal interface. Press **F1** to see keyboard shortcuts alongside **Params**. In terminals narrower than 80 columns, press **Tab** to switch between the two lists. Use **↑**, **↓**, **Page Up** or **Page Down** to scroll.
+
+From the command line, use `ai-z --help` to list the parameters for your installed build and `ai-z --version` to identify it.
 
 ## Dashboard commands
 
