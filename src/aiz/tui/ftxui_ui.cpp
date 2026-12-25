@@ -251,7 +251,7 @@ struct FtxuiStyle {
 static FtxuiStyle styleToFtxuiStyle(Style style, ColorTheme theme) {
   using namespace ftxui;
 
-  if (style == Style::PromptButton) return {.fg = Color::Black, .bg = 0xffd166_rgb, .bold = true};
+  if (style == Style::PromptButton) return {.fg = 0x14182e_rgb, .bg = 0xffd166_rgb, .bold = true};
 
   if (theme == ColorTheme::Colorful) {
     switch (style) {
@@ -261,6 +261,7 @@ static FtxuiStyle styleToFtxuiStyle(Style style, ColorTheme theme) {
       case Style::FooterBlock: return {.fg = 0x14182e_rgb, .bg = 0xb9a3ff_rgb};
       case Style::FooterHot: return {.fg = 0x592042_rgb, .bg = 0xb9a3ff_rgb, .bold = true};
       case Style::FooterActive: return {.fg = 0x102038_rgb, .bg = 0x58ebcf_rgb, .bold = true};
+      case Style::Link:
       case Style::Section: return {.fg = 0x51ddf6_rgb};
       case Style::Gpu:
       case Style::Value: return {.fg = 0x62e6a6_rgb};
@@ -294,6 +295,7 @@ static FtxuiStyle styleToFtxuiStyle(Style style, ColorTheme theme) {
       return {.fg = Color::White, .bg = footerBgActive, .bold = true};
     case Style::Hot:
       return {.fg = Color::Yellow, .bold = true};
+    case Style::Link:
     case Style::Section:
       return {.fg = Color::Cyan};
     case Style::Value:
@@ -374,6 +376,7 @@ static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme, ftxui
       if (style.bg) elem = elem | bgcolor(*style.bg);
       if (style.bold) elem = elem | bold;
       if (cell.underline) elem = elem | underlined;
+      if (currentStyle == Style::Link) elem = elem | hyperlink(utf8) | underlined;
       if (currentStyle == Style::PromptButton) elem = elem | reflect(promptButton);
       lineElements.push_back(elem);
     }
@@ -476,6 +479,11 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
     if (event == Event::v || event == Event::V) return Command::ConfigureView;
   }
   if (currentScreen == Screen::CustomPicker && event == Event::Character('4')) return Command::ViewCustom;
+  if (currentScreen == Screen::Help) {
+    if (event == Event::Tab) return Command::NextSection;
+    if (event == Event::PageUp) return Command::HelpPageUp;
+    if (event == Event::PageDown) return Command::HelpPageDown;
+  }
   if (isCustomDashboard(currentScreen) || currentScreen == Screen::CustomPicker) {
     if (event == Event::PageUp) return Command::CustomPageUp;
     if (event == Event::PageDown) return Command::CustomPageDown;
@@ -959,7 +967,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     if (state.screen == Screen::Processes || state.editingSettings() || state.screen == Screen::CustomPicker ||
         cmd == Command::NavHelp || cmd == Command::NavHardware || cmd == Command::NavBenchmarks ||
         cmd == Command::NavConfig || cmd == Command::NavProcesses || cmd == Command::Back ||
-        state.screen == Screen::Timelines || isCustomDashboard(state.screen)) {
+        state.screen == Screen::Help || state.screen == Screen::Timelines || isCustomDashboard(state.screen)) {
       const auto size = ftxui::Terminal::Size();
       applyCommand(state, cfg, cmd, {size.dimx, size.dimy});
       if (state.screen == Screen::Hardware || state.screen == Screen::Benchmarks) ensureHardwareAndBenches();

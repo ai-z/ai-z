@@ -67,7 +67,11 @@ struct HardwareScreen {
 TEST_CASE("Hardware leads with GPU memory and peak estimates and keeps the complete report") {
   HardwareScreen ui;
   const auto report = ui.state.hardwareLines;
+  REQUIRE(ui.screen().find(L"2610 MHz") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"[D] Summary") != std::wstring::npos);
+  ui.key(Command::HardwareDetails);
   const auto text = ui.screen();
+  REQUIRE(text.find(L"[D] Details") != text.npos);
   REQUIRE(text.find(L"GPU 0") < text.find(L"CPU"));
   REQUIRE(text.find(L"CPU") < text.find(L"System"));
   REQUIRE(ui.lineWith(L"Example GPU").find(L"16 GiB") == text.npos);
@@ -118,6 +122,7 @@ TEST_CASE("GPU hardware separates native Tensor Core formats from actual emulate
   hw::appendNvidiaSpecs(ui.info.perGpuLines, 0, gpu);
   ui.info.perGpuLines.push_back(" GPU revision: A1");
   ui.refresh();
+  ui.key(Command::HardwareDetails);
   REQUIRE(ui.view.sections[1].label == L"CPU");
   REQUIRE(ui.lineWith(L"CUDA cores").find(L"4,352") != std::wstring::npos);
   REQUIRE(ui.lineWith(L"PCIe link").find(L"4.0 \u00d74 (max \u00d78)") != std::wstring::npos);
@@ -151,6 +156,7 @@ TEST_CASE("Hardware folds independent devices and preserves selection on refresh
                               " Driver: amdgpu", " PCI address: 0000:02:00.0", " Extra: retained"});
   ui.info.perNpuLines = {"NPU0: Example NPU", " Device ID: 0x1234", " Peak Performance: 40 TOPS (INT8)"};
   ui.refresh();
+  ui.key(Command::HardwareDetails);
   REQUIRE(ui.lineWith(L"Shared memory").find(L"8.0 GiB") != std::wstring::npos);
   ui.key(Command::Down);
   ui.key(Command::Left);
@@ -189,13 +195,14 @@ TEST_CASE("Hardware handles a missing GPU, fallback device names and Windows dia
   ui.state.hardwareLines.push_back("ADLX: unavailable (missing driver)");
   updateHardwareView(ui.state, ui.info);
   REQUIRE(ui.lineWith(L"VRAM").find(L"12.0 GiB") != std::wstring::npos);
-  REQUIRE(ui.screen().find(L"missing driver") == std::wstring::npos);
-  ui.key(Command::HardwareDetails);
   REQUIRE(ui.screen().find(L"missing driver") != std::wstring::npos);
+  ui.key(Command::HardwareDetails);
+  REQUIRE(ui.screen().find(L"missing driver") == std::wstring::npos);
 }
 
 TEST_CASE("Hardware paging reaches the last rows even with less than one page of overflow") {
   HardwareScreen ui;
+  ui.key(Command::HardwareDetails);
   ui.size = {80, 15};
   REQUIRE(ui.screen().find(L"virtio_net") == std::wstring::npos);
   ui.key(Command::HardwarePageDown);
@@ -246,7 +253,6 @@ TEST_CASE("Wide hardware rows use the taller column for paging and allow an unpa
   ui.info.perDiskLines.clear();
   ui.info.perNicLines.clear();
   ui.refresh();
-  ui.key(Command::HardwareDetails);
   ui.key(Command::Right);
   ui.key(Command::Down);
   REQUIRE(ui.lineWith(L"AI-Z").find(L"GPU 0") != std::wstring::npos);
@@ -277,7 +283,6 @@ TEST_CASE("Long names, instruction sets and device lists remain reachable on sma
   for (int i = 1; i <= 20; ++i)
     ui.info.perDiskLines.push_back("Disk" + std::to_string(i) + ": NVMe Unit-" + std::to_string(i));
   ui.refresh();
-  ui.key(Command::HardwareDetails);
   std::wstring all;
   for (int i = 0; i < 80; ++i) {
     all += ui.screen();

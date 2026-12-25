@@ -3,11 +3,9 @@
 #include "tui_widgets.h"
 
 #include <aiz/i18n.h>
-#include <aiz/version.h>
 
 #include <algorithm>
 #include <cmath>
-#include <cwctype>
 #include <limits>
 #include <wchar.h>
 
@@ -177,7 +175,11 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
 
   switch (cmd) {
     case Command::Quit: return;
-    case Command::NavHelp: state.screen = Screen::Help; return;
+    case Command::NavHelp:
+      state.screen = Screen::Help;
+      state.helpScroll = 0;
+      state.helpParams = false;
+      return;
     case Command::NavHardware: state.screen = Screen::Hardware; return;
     case Command::NavBenchmarks: state.screen = Screen::Benchmarks; return;
     case Command::NavProcesses: state.screen = Screen::Processes; return;
@@ -219,6 +221,11 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
   }
 
   // Screen-local actions.
+  if (state.screen == Screen::Help) {
+    handleHelpCommand(state, cmd, vp);
+    return;
+  }
+
   if (state.screen == Screen::Hardware) {
     handleHardwareCommand(state, cmd, vp);
     return;
@@ -300,23 +307,6 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     if (state.screen == Screen::Timelines) handleMonitoringCommand(state, cfg, cmd, vp);
     return;
   }
-}
-
-static void drawBodyLine(Frame& out, int y, const std::wstring& s, Style style) {
-  if (y < 0 || y >= out.height) return;
-  for (int x = 0; x < out.width; ++x) {
-    auto& c = out.at(x, y);
-    c.ch = L' ';
-    c.style = static_cast<std::uint16_t>(Style::Default);
-  }
-  drawText(out, 0, y, s, style);
-}
-
-static std::wstring widenAscii(const std::string& s) {
-  std::wstring w;
-  w.reserve(s.size());
-  for (unsigned char ch : s) w.push_back(static_cast<wchar_t>(ch));
-  return w;
 }
 
 std::string pcieLinkText(const GpuTelemetrySnapshot& gpu) {
@@ -615,93 +605,6 @@ void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, double va
   }
 }
 
-static void renderHelp(Frame& out, int bodyTop) {
-  int y = bodyTop + 1;
-  const std::vector<std::string> lines = {
-      std::string("AI-Z ") + AIZ_VERSION,
-      "",
-      "Terminal app to display performances metrics of CPU/NPU/GPU and run AI related benchmarks",
-      "",
-      "Pages:",
-      "  1 System Overview    2 Timelines    3 H. Bars    4 Custom",
-      "  Tab        All GPUs / one GPU on pages 1-3 and Processes",
-      "  2 and 3    Up/Down Select device    Enter Collapse or expand",
-      "             Left/Right Fold or expand live, inspect when paused",
-      "             T Activity / Saved / Inference / Training / Thermal    +/- Poll rate",
-      "  Timelines  Space Pause or resume    [ ] Zoom    0 Reset",
-      "  H. Bars    M All CPUs / Busiest / Compact    PgUp/PgDn CPU pages",
-      "  V Configure this view    S Save    Esc Cancel",
-      "  4 again or Enter in Custom opens the picker. I imports a dashboard.",
-      "  Hardware   Device overview. D for details, Space to fold, R to refresh",
-      "  Benchmarks Run AI and bandwidth benchmarks",
-      "  F4 Config  App settings and colors. P copies the AI prompt.",
-      "  5 Cycle    Switch to the next custom dashboard",
-      "  F5 or P    Processes    G GPU only    Tab GPU    / Search    1-5 Sort",
-      "             Enter Details    P Pin    Space Pause    Esc Back",
-      "  Help       This help screen",
-      "",
-      "Options:",
-      "  --debug      Simulate timelines, processes and inference",
-      "  --view FILE  Preview a custom JSON dashboard",
-      "  --check-view FILE  Validate a dashboard without opening it",
-      "  --agent guide      Read the local AI assistant guide",
-      "  --help, -h   Show help and exit",
-      "  --version    Print version and exit",
-      "  --lang TAG   UI language (en, zh-CN). Also reads AI_Z_LANG / LANG",
-      "",
-  };
-
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    if (y >= out.height - 2) break;
-    const auto& line = lines[i];
-    // Render the line but hide the parenthesized shortcut, then highlight the hot
-    // letter inside the label word itself (htop-style).
-    std::string shown = line;
-    const std::size_t open = shown.find('(');
-    if (open != std::string::npos) {
-      const std::size_t close = shown.find(')', open);
-      if (close != std::string::npos) {
-        shown.erase(open, (close - open) + 1);
-        while (open < shown.size() && shown[open] == ' ') shown.erase(open, 1);
-      }
-    }
-
-    Style lineStyle = Style::Default;
-    if (i == 0) {
-      lineStyle = Style::Section;
-    } else if (!line.empty()) {
-      const std::size_t first = line.find_first_not_of(' ');
-      if (first == 0 && line.back() == ':') lineStyle = Style::Section;
-    }
-    drawBodyLine(out, y, widenAscii(shown), lineStyle);
-
-    // Highlight the intended hot letter within the label.
-    // We infer it from the hidden (X) when present.
-    if (open != std::string::npos && open + 2 < line.size() && line[open + 2] == ')') {
-      const char hot = line[open + 1];
-      if ((hot >= 'A' && hot <= 'Z') || (hot >= 'a' && hot <= 'z')) {
-        const std::size_t pos = shown.find(hot);
-        if (pos != std::string::npos) {
-          drawText(out, static_cast<int>(pos), y, widenAscii(std::string(1, shown[pos])), Style::Hot);
-        } else {
-          const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(hot)));
-          const char upper = static_cast<char>(std::toupper(static_cast<unsigned char>(hot)));
-          std::size_t p2 = shown.find(lower);
-          if (p2 == std::string::npos) p2 = shown.find(upper);
-          if (p2 != std::string::npos) {
-            drawText(out, static_cast<int>(p2), y, widenAscii(std::string(1, shown[p2])), Style::Hot);
-          }
-        }
-      }
-    }
-    ++y;
-  }
-
-  if (out.height >= 3) {
-    drawBodyLine(out, out.height - 2, L"Esc: back", Style::FooterKey);
-  }
-}
-
 // Draw shortcuts from the right and return the space left for the title.
 static int renderViewActions(Frame& out, const TuiState& state) {
   using i18n::MsgId;
@@ -786,7 +689,7 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
       renderCustomViewPicker(out, 1, state, cfg);
       drawText(out, 0, out.height - 1, std::wstring(i18n::tr(i18n::MsgId::SettingsReturn)), Style::FooterKey);
       return;
-    case Screen::Help: renderHelp(out, 1); break;
+    case Screen::Help: renderHelp(out, state); return;
     case Screen::Processes: renderProcesses(out, state.processes, cfg); return;
     default: renderDashboard(out, state, cfg); break;
   }

@@ -106,6 +106,8 @@ enum class Command {
   CustomPageDown,
   CpuBarsPageUp,
   CpuBarsPageDown,
+  HelpPageUp,
+  HelpPageDown,
 };
 
 struct KeyEvent {
@@ -235,7 +237,7 @@ struct HardwareView {
   std::vector<HardwareSection> sections;
   int selected = 0;
   int scroll = 0;
-  bool details = false;
+  bool details = true;
   bool refreshing = false;
 };
 
@@ -317,6 +319,8 @@ struct TuiState : DashboardSample {
   std::size_t cursorAgo = 0;  // Polls before the newest frozen sample.
 
   // Simple per-screen cursors.
+  int helpScroll = 0;
+  bool helpParams = false;
   int configSel = 0;
   int inferenceSel = 0;
   bool inferenceEditing = false;
@@ -413,6 +417,7 @@ enum class Style : std::uint16_t {
   Inference,
   Track,
   PromptButton,
+  Link,
 };
 
 struct Viewport {

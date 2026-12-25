@@ -1,6 +1,7 @@
 #include <aiz/app.h>
 
 #include "agent.h"
+#include "cli_help.h"
 
 #include <aiz/i18n.h>
 #include <aiz/config/config.h>
@@ -17,6 +18,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <optional>
 #include <string_view>
@@ -51,25 +53,15 @@ static void printHelp(std::ostream& os) {
         "  ai-z [--debug] [--view FILE] [--help|-h] [--version] [--hardware] [--bench-report] [--lang <tag>]\n"
         "  ai-z --snapshot [--format json] [--snapshot-loop [MS]]\n"
         "\n"
-        "Options:\n"
-        "  --debug      Simulate timelines, processes and inference\n"
-        "  --view FILE  Open a custom dashboard from a JSON file without changing the saved selection\n"
-        "  --check-view FILE  Validate a dashboard and exit without opening the UI\n"
-        "  --agent guide|prompt|paths|schema|defaults  Print local assistant resources and exit\n"
-        "  --help, -h   Show this help and exit\n"
-        "  --version    Print version and exit\n"
-        "  --hardware   Print hardware info and exit (no TUI)\n"
-        "  --bench-report  Run all benchmarks and write an HTML report\n"
-        "  --snapshot   Print JSON snapshot of all device telemetry and exit\n"
-        "  --format FMT Output format for snapshot: json (default: json)\n"
-        "  --snapshot-loop [MS]  Continuous snapshot loop (default: 500ms interval)\n"
-        "  --diag-pcie  Print Windows PCIe link diagnostics and exit (Windows)\n"
-        "  --diag-adlx  Print AMD ADLX diagnostics and exit (Windows)\n"
-        "  --diag-igcl  Print Intel IGCL diagnostics and exit (Windows)\n"
-        "  --diag-igcl-full  Print detailed Intel IGCL diagnostics (Windows)\n"
-        "  --diag-d3dkmt  Print D3DKMT VRAM diagnostics (Windows)\n"
-        "  --diag-pdh-gpu  Print PDH GPU memory diagnostics (Windows)\n"
-        "  --lang TAG   UI language (en, zh-CN). Also reads AI_Z_LANG / LANG\n";
+        "Params:\n";
+  const auto print = [&](const cli::Param& param) {
+    os << "  " << std::left << std::setw(20) << param.syntax << "  " << param.description << '\n';
+  };
+  for (const auto& param : cli::params) print(param);
+  os << '\n';
+  for (const auto& param : cli::reports) print(param);
+  os << "\nWindows diagnostics:\n";
+  for (const auto& param : cli::windowsDiagnostics) print(param);
 }
 
 static void setTerminalTitle(std::string_view title) {

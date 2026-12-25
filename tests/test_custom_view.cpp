@@ -5,6 +5,7 @@
 #include "../src/aiz/agent.h"
 #include "test_framework.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -608,7 +609,114 @@ TEST_CASE("Inference auto-hides, preserves per-server rates and renders the same
   for (int w : {1, 9, 20, 50}) aiz::renderFrame(frame, {w, 5}, state, cfg, false);
 }
 
-TEST_CASE("Config explains the AI prompt after the settings and keeps the footer for save and cancel") {
+TEST_CASE("Help keeps the description, supported GPUs, languages and links in the first column") {
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  aiz::applyCommand(state, cfg, aiz::Command::NavHelp);
+  const std::wstring_view docs = L"https://www.ai-z.org/docs/";
+  const std::wstring_view github = L"https://github.com/ai-z/ai-z";
+  const auto linkCells = [&] {
+    return std::count_if(frame.cells.begin(), frame.cells.end(), [](const auto& cell) {
+      return static_cast<aiz::Style>(cell.style) == aiz::Style::Link;
+    });
+  };
+  for (int width : {32, 79, 80, 120, 160}) {
+    aiz::renderFrame(frame, {width, 24}, state, cfg, false);
+    const auto paramsX = rowText(frame, 0).find(L"Params:");
+    if (width >= 80) REQUIRE(paramsX != std::wstring::npos);
+    std::wstring first;
+    for (int y = 0; y < frame.height - 1; ++y) {
+      const auto line = rowText(frame, y);
+      if (paramsX != line.npos) REQUIRE(line.substr(paramsX - 3, 3) == L"   ");
+      first += line.substr(0, paramsX) + L"\n";
+    }
+    REQUIRE(first.find(L"Monitor CPU, GPU and NPU") != first.npos);
+    REQUIRE(first.find(L"Run AI and memory benchmarks.") != first.npos);
+    REQUIRE(first.find(L"NVIDIA, AMD and Intel") != first.npos);
+    REQUIRE(first.find(L"English, Simplified Chinese") != first.npos);
+    REQUIRE(first.find(docs) < first.find(github));
+    REQUIRE(first.find(github) < first.find(L"Pages:"));
+    REQUIRE(linkCells() == static_cast<int>(docs.size() + github.size()));
+    const auto footer = rowText(frame, frame.height - 1);
+    REQUIRE(footer.find(L"Esc: back") != footer.npos);
+    REQUIRE(footer.find(L"Q Quit") != footer.npos);
+    REQUIRE(first.find(L"Esc: back") == first.npos);
+  }
+  aiz::renderFrame(frame, {20, 12}, state, cfg, false);
+  REQUIRE(linkCells() == 0);
+}
+
+TEST_CASE("Help places the full CLI parameter list beside the page shortcuts") {
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  aiz::applyCommand(state, cfg, aiz::Command::NavHelp);
+  for (int width : {80, 120}) {
+    aiz::renderFrame(frame, {width, 24}, state, cfg, false);
+    REQUIRE(showsReading(frame, L"AI-Z ", L"Params:"));
+    REQUIRE(!shows(frame, L"Options:"));
+    REQUIRE(shows(frame, L"Windows diagnostics:"));
+    REQUIRE(shows(frame, L"Space Pause"));
+    std::size_t column = std::wstring::npos;
+    for (int y = 0; y < frame.height; ++y) {
+      const auto line = rowText(frame, y);
+      if (line.find(L"Params:") != line.npos) column = line.find(L"Params:");
+      if (line.find(L"--") != line.npos) REQUIRE(line.find(L"--") == column);
+    }
+    for (const auto* syntax : {L"--debug", L"--view FILE", L"--check-view FILE", L"--lang TAG",
+                               L"--agent guide|prompt|paths|schema|defaults", L"--help, -h", L"--version",
+                               L"--hardware", L"--bench-report", L"--snapshot", L"--format FMT",
+                               L"--snapshot-loop [MS]", L"--diag-pcie", L"--diag-adlx", L"--diag-igcl",
+                               L"--diag-igcl-full", L"--diag-d3dkmt", L"--diag-pdh-gpu"})
+      REQUIRE(shows(frame, syntax));
+    aiz::applyCommand(state, cfg, aiz::Command::HelpPageDown, {width, 24});
+    aiz::renderFrame(frame, {width, 24}, state, cfg, false);
+    REQUIRE(shows(frame, L"P Pin"));
+    REQUIRE(shows(frame, L"F2 Hardware"));
+    REQUIRE(shows(frame, L"Params:"));
+    REQUIRE(shows(frame, L"--diag-pdh-gpu"));
+    aiz::applyCommand(state, cfg, aiz::Command::HelpPageUp, {width, 24});
+  }
+}
+
+TEST_CASE("Help keeps parameters reachable on narrow and short screens") {
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  aiz::Viewport size{42, 14};
+  const auto press = [&](aiz::Command cmd) {
+    aiz::applyCommand(state, cfg, cmd, size);
+    aiz::renderFrame(frame, size, state, cfg, false);
+  };
+  press(aiz::Command::NavHelp);
+  REQUIRE(shows(frame, L"Tab Params"));
+  press(aiz::Command::NextSection);
+  REQUIRE(shows(frame, L"Params:"));
+  REQUIRE(shows(frame, L"--debug"));
+  press(aiz::Command::HelpPageDown);
+  REQUIRE(shows(frame, L"--snapshot-loop [MS]"));
+  press(aiz::Command::HelpPageDown);
+  REQUIRE(shows(frame, L"--diag-pdh-gpu"));
+  REQUIRE(shows(frame, L"Esc: back"));
+  press(aiz::Command::NextSection);
+  REQUIRE(shows(frame, L"Pages:"));
+  size = {80, 12};
+  press(aiz::Command::Down);
+  REQUIRE(showsReading(frame, L"Monitor CPU", L"--debug"));
+  press(aiz::Command::HelpPageDown);
+  press(aiz::Command::HelpPageDown);
+  REQUIRE(shows(frame, L"--diag-pdh-gpu"));
+  press(aiz::Command::HelpPageUp);
+  REQUIRE(shows(frame, L"--snapshot-loop [MS]"));
+  press(aiz::Command::HelpPageUp);
+  press(aiz::Command::Up);
+  REQUIRE(showsReading(frame, L"AI-Z ", L"Params:"));
+  press(aiz::Command::Back);
+  REQUIRE(state.screen == aiz::Screen::Overview);
+}
+
+TEST_CASE("Config places examples left of settings and stacks the assistant on narrow screens") {
   aiz::Config cfg;
   aiz::TuiState state;
   aiz::Frame frame;
@@ -621,24 +729,43 @@ TEST_CASE("Config explains the AI prompt after the settings and keeps the footer
   press(aiz::Command::NavConfig);
   aiz::renderFrame(frame, {80, 24}, state, cfg, true);
   REQUIRE(row(L"Prompt counter") > 0);
-  REQUIRE(row(L"╭") > row(L"Prompt counter"));
+  REQUIRE(row(L"╭") == 0);
+  REQUIRE(row(L"Config") == 0);
+  REQUIRE(rowText(frame, 0).find(L"╮") < rowText(frame, 0).find(L"Config"));
   REQUIRE(row(L"live telemetry") > row(L"╭"));
   REQUIRE(row(L"P Copy AI prompt") > row(L"live telemetry"));
-  REQUIRE(row(L"PASTE INTO Claude Code, Codex or Copilot") == row(L"P Copy AI prompt"));
-  REQUIRE(row(L"VRAM bar") > row(L"P Copy AI prompt"));
-  REQUIRE(row(L"╰") > row(L"VRAM bar"));
+  REQUIRE(row(L"Paste into") > row(L"P Copy AI prompt"));
+  REQUIRE(row(L"Copilot") >= row(L"Paste into"));
+  REQUIRE(row(L"Example prompts") > row(L"Copilot"));
+  REQUIRE(row(L"bottleneck?") > row(L"Example prompts"));
+  REQUIRE(row(L"custom view") > row(L"bottleneck?"));
+  REQUIRE(row(L"7B FP16") > row(L"custom view"));
+  REQUIRE(row(L"llama.cpp") > row(L"7B FP16"));
+  REQUIRE(row(L"temperature limit?") > row(L"llama.cpp"));
+  REQUIRE(row(L"╰") > row(L"temperature limit?"));
+  REQUIRE(row(L"╰") < frame.height - 2);
+  REQUIRE(row(L"Tab Section") == frame.height - 2);
   REQUIRE(row(L"S Save config") == frame.height - 1);
   REQUIRE(row(L"Esc Cancel") == frame.height - 1);
 
   state.latest.inference.push_back({.engine = "Test engine"});
   aiz::renderFrame(frame, {120, 36}, state, cfg, true);
   REQUIRE(row(L"Test engine") > row(L"Prompt counter"));
-  REQUIRE(row(L"╭") > row(L"Test engine"));
+  REQUIRE(row(L"╭") == 0);
+  REQUIRE(showsReading(frame, L"│", L"Sampling rate"));
   REQUIRE(row(L"╰") < frame.height - 3);
   state.promptNotice = aiz::i18n::MsgId::PromptCopied;
   aiz::renderFrame(frame, {120, 36}, state, cfg, true);
   REQUIRE(row(L"Prompt copied") > row(L"╭"));
-  REQUIRE(row(L"Prompt copied") == row(L"PASTE INTO"));
+  REQUIRE(row(L"Paste into") > row(L"Prompt copied"));
+  REQUIRE(row(L"Prompt counter") > 0);
+
+  aiz::renderFrame(frame, {80, 12}, state, cfg, true);
+  REQUIRE(row(L"╰") > row(L"bottleneck?"));
+  REQUIRE(row(L"╰") < frame.height - 2);
+  REQUIRE(shows(frame, L"bottleneck?"));
+  REQUIRE(!shows(frame, L"custom view"));
+  REQUIRE(shows(frame, L"> Sampling rate"));
 
   for (int i = 0; i < 16; ++i) {
     press(aiz::Command::Down);
@@ -646,7 +773,7 @@ TEST_CASE("Config explains the AI prompt after the settings and keeps the footer
     REQUIRE(row(L"> ") > 0);
     REQUIRE(row(L"> ") < row(L"╭"));
     REQUIRE(shows(frame, L"P Copy AI prompt"));
-    REQUIRE(shows(frame, L"PASTE INTO"));
+    REQUIRE(shows(frame, L"Paste into"));
     REQUIRE(shows(frame, L"Copilot"));
     REQUIRE(row(L"╰") < frame.height - 2);
   }
