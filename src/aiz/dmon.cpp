@@ -42,10 +42,13 @@ A dash means the device did not report a reading.
                          e  Correctable, uncorrectable and deferred ECC errors
                          v  Throttling flag
                          f  Fan speed
-                         b  P-state, power limit, average and instant power, total energy
+                         b  P-state or policy, power limit, average and instant power, total energy
                          r  Cumulative power and thermal throttling durations
                          l  PCIe generation, lanes, replay count and BAR1 memory
                          a  JPEG, optical flow and video clock
+                         h  AMD firmware sampling and throttling cycle counts
+                         x  Voltages, regulator temperatures, SoC, fabric and DCLK clocks,
+                            CPU-visible VRAM, GTT and PCIe capacity, load and status
   -o, --options DT     Include local date (D), time (T) or both (DT)
       --format LIST    Combine csv, noheader and nounit with commas
       --csv            Shortcut for --format csv
@@ -175,7 +178,8 @@ void metricFields(std::string_view selected, const GpuTelemetrySnapshot& gpu, co
         field(6, "rpm", "RPM", integer(gpu.fanRpm));
         break;
       case 'b':
-        field(6, "pstate", "-", gpu.source == "nvml" && !gpu.pstate.empty() ? gpu.pstate : "-");
+        // IGCL uses pstate for a textual throttle reason.
+        field(6, "pstate", "-", gpu.source != "igcl" && !gpu.pstate.empty() ? gpu.pstate : "-");
         field(8, "limit", "W", decimal(gpu.powerLimitWatts, 3));
         field(8, "avgpwr", "W", decimal(gpu.powerAverageWatts, 3));
         field(8, "instpwr", "W", decimal(gpu.powerInstantWatts, 3));
@@ -200,8 +204,26 @@ void metricFields(std::string_view selected, const GpuTelemetrySnapshot& gpu, co
         field(3, "ofa", "%", decimal(gpu.ofaUtilPct));
         field(5, "vclk", "MHz", integer(gpu.videoClockMHz));
         break;
-      case 'x': {  // Additional board and link sensors in the dashboard.
+      case 'h':
+        field(10, "samples", "cycles", integer(gpu.sampleCycles));
+        field(10, "prochot", "cycles", integer(gpu.prochotCycles));
+        field(10, "ppt", "cycles", integer(gpu.pptCycles));
+        field(10, "socketthm", "cycles", integer(gpu.socketThermalCycles));
+        field(10, "vrthm", "cycles", integer(gpu.vrThermalCycles));
+        field(10, "hbmthm", "cycles", integer(gpu.hbmThermalCycles));
+        break;
+      case 'x': {
         field(5, "volt", "mV", integer(gpu.voltageMv));
+        field(7, "socvolt", "mV", integer(gpu.socVoltageMv));
+        field(7, "memvolt", "mV", integer(gpu.memVoltageMv));
+        temperature(5, "vrgfx", gpu.vrGfxTempC);
+        temperature(5, "vrsoc", gpu.vrSocTempC);
+        temperature(5, "vrmem", gpu.vrMemTempC);
+        field(6, "socclk", "MHz", integer(gpu.socClockMHz));
+        field(5, "fclk", "MHz", integer(gpu.fabricClockMHz));
+        field(5, "dclk", "MHz", integer(gpu.dclkMHz));
+        field(7, "visused", "MiB", decimal(gpu.visibleVramUsedGiB, 0, 1024));
+        field(8, "vistotal", "MiB", decimal(gpu.visibleVramTotalGiB, 0, 1024));
         field(7, "gtt", "MiB", decimal(gpu.gttUsedGiB, 0, 1024));
         field(8, "gtttotal", "MiB", decimal(gpu.gttTotalGiB, 0, 1024));
         field(6, "cap", "GB/s", decimal(gpu.pcieCapacityGBps(), 2));
@@ -425,9 +447,9 @@ int run(int argc, char** argv) {
   const auto selected = [&](char group) { return opts.groups.find(group) != std::string::npos; };
   ncurses::GpuReader reader(inventory.nvmlCount, inventory.drm,
                             {.smActivity = selected('u'),
-                             .pcieTraffic = selected('t'),
+                             .pcieTraffic = selected('t') || selected('x'),
                              .counters = {.power = selected('b'), .durations = selected('r'),
-                                          .pcieLink = selected('l'), .media = selected('a'),
+                                          .pcieLink = selected('l') || selected('x'), .media = selected('a'),
                                           .fan = selected('f'), .throttling = selected('v')}});
   const int result = monitor(opts, inventory, [&](unsigned id) { return reader.read(id); }, std::cout, std::cerr);
   if (previous != SIG_ERR) std::signal(SIGINT, previous);

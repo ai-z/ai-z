@@ -108,6 +108,18 @@ TEST_CASE("GPU snapshots preserve idle activity, units and absent fields") {
   gpu.fanRpm = 0;
   gpu.throttled = false;
   gpu.gttUsedGiB = 1.5;
+  gpu.visibleVramUsedGiB = 0;
+  gpu.visibleVramTotalGiB = 8;
+  gpu.socVoltageMv = 814;
+  gpu.memVoltageMv = 1267;
+  gpu.socClockMHz = 417;
+  gpu.fabricClockMHz = 582;
+  gpu.dclkMHz = 25;
+  gpu.vrGfxTempC = 52;
+  gpu.vrSocTempC = 45;
+  gpu.vrMemTempC = 53;
+  gpu.sampleCycles = 9007199254740993ULL;
+  gpu.pptCycles = 0;
   gpu.eccUncorrectable = 0;
   gpu.pcieLinkGen = 4;
   gpu.pcieLinkWidth = 16;
@@ -126,6 +138,20 @@ TEST_CASE("GPU snapshots preserve idle activity, units and absent fields") {
   REQUIRE(json.find("memory_temp") == std::string::npos);
   REQUIRE(json.find("pcie_rx") == std::string::npos);
   REQUIRE(json.find("pcie_total") == std::string::npos);
+  REQUIRE(json.find(R"("visible_vram_used": "0.0GiB")") != json.npos);
+  REQUIRE(json.find(R"("visible_vram_total": "8.0GiB")") != json.npos);
+  REQUIRE(json.find(R"("soc_voltage": "814 mV")") != json.npos);
+  REQUIRE(json.find(R"("mem_voltage": "1267 mV")") != json.npos);
+  REQUIRE(json.find(R"("soc_clock": "417MHz")") != json.npos);
+  REQUIRE(json.find(R"("fabric_clock": "582MHz")") != json.npos);
+  REQUIRE(json.find(R"("dclk": "25MHz")") != json.npos);
+  REQUIRE(json.find(R"("vr_gfx_temp": "52C")") != json.npos);
+  REQUIRE(json.find(R"("vr_soc_temp": "45C")") != json.npos);
+  REQUIRE(json.find(R"("vr_mem_temp": "53C")") != json.npos);
+  REQUIRE(json.find(R"("sample_cycles": "9007199254740993")") != json.npos);
+  REQUIRE(json.find(R"("ppt_cycles": "0")") != json.npos);
+  REQUIRE(json.find("power_cap_time") == json.npos);
+  REQUIRE(json.find("bar1_used") == json.npos);
 }
 
 TEST_CASE("GPU snapshots retain full counter precision and distinguish unavailable from idle") {

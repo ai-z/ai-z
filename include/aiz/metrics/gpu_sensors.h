@@ -6,7 +6,7 @@
 
 namespace aiz {
 
-// Per-device readings shared by the NVML collector and unified GPU samples.
+// Per-device readings shared by vendor collectors and unified GPU samples.
 // Keep cumulative counters as integers so callers can take exact deltas.
 struct GpuDeviceCounters {
   std::optional<double> jpegUtilPct;
@@ -15,9 +15,9 @@ struct GpuDeviceCounters {
   std::optional<unsigned int> fanRpm;
   std::optional<double> fanPct;
   std::optional<double> powerLimitWatts;
-  std::optional<double> powerAverageWatts;  // One-second average.
+  std::optional<double> powerAverageWatts;  // Averaging window depends on the device.
   std::optional<double> powerInstantWatts;
-  std::optional<std::uint64_t> energyMilliJoules;  // Since driver load.
+  std::optional<std::uint64_t> energyMilliJoules;  // Cumulative device counter.
   std::optional<bool> throttled;
   std::optional<std::uint64_t> powerCapNs;
   std::optional<std::uint64_t> thermalThrottleNs;
@@ -47,7 +47,21 @@ struct GpuSensors : GpuDeviceCounters {
   std::optional<double> hotspotC;
   std::optional<double> memoryTempC;
   std::optional<unsigned int> voltageMv;
+  std::optional<unsigned int> socVoltageMv;
+  std::optional<unsigned int> memVoltageMv;
+  std::optional<double> vrGfxTempC;
+  std::optional<double> vrSocTempC;
+  std::optional<double> vrMemTempC;
   std::optional<double> videoActivityPct;  // Combined multimedia engine activity
+  std::optional<double> visibleVramUsedGiB;  // CPU-visible subset of VRAM
+  std::optional<double> visibleVramTotalGiB;
+  // AMD firmware sampling cycles. These have no fixed duration in ns.
+  std::optional<std::uint64_t> sampleCycles;
+  std::optional<std::uint64_t> prochotCycles;
+  std::optional<std::uint64_t> pptCycles;
+  std::optional<std::uint64_t> socketThermalCycles;
+  std::optional<std::uint64_t> vrThermalCycles;
+  std::optional<std::uint64_t> hbmThermalCycles;
   std::optional<double> gttUsedGiB;
   std::optional<double> gttTotalGiB;
   std::optional<std::uint64_t> eccCorrectable;
@@ -57,6 +71,9 @@ struct GpuSensors : GpuDeviceCounters {
   // Clocks (MHz) when available.
   std::optional<unsigned int> gpuClockMHz;
   std::optional<unsigned int> memClockMHz;
+  std::optional<unsigned int> socClockMHz;
+  std::optional<unsigned int> fabricClockMHz;
+  std::optional<unsigned int> dclkMHz;
 
   // Encoder/decoder utilization (0..100).
   std::optional<double> encoderUtilPct;

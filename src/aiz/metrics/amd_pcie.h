@@ -25,6 +25,7 @@ struct AmdPcieReading {
 };
 
 std::optional<AmdPcieLink> amdLinkFromSpeed(std::uint64_t speedTenths, std::uint64_t width);
+std::optional<AmdPcieLink> readAmdSysfsLink(const std::filesystem::path& path, bool maximum);
 std::optional<AmdPcieRates> parseAmdPcieBw(std::string_view line);
 
 // One instance per DRM device. A pcie_bw read measures a full second in the kernel.

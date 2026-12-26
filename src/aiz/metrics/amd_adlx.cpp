@@ -1,4 +1,5 @@
 #include <aiz/metrics/amd_adlx.h>
+#include "../hw/amd_specs.h"
 
 #if defined(_WIN32)
 
@@ -31,6 +32,10 @@ AdlxStatus adlxStatus() {
   return AdlxStatus::Unusable;
 }
 
+hw::AmdSpecs hw::readAdlxSpecs(const std::optional<AmdAdapterLuid>&) {
+  return {};
+}
+
 std::optional<AmdPcieLink> readAdlxPcieLinkForDxgi(const std::optional<AmdAdapterLuid>&) {
   return std::nullopt;
 }
@@ -45,9 +50,15 @@ std::optional<AdlxGpuTelemetry> readAdlxTelemetryForDxgi(const std::optional<Amd
 
 #include <ADLX.h>
 #include <IPerformanceMonitoring.h>
+#if __has_include(<IPerformanceMonitoring2.h>)
+#include <IPerformanceMonitoring2.h>
+#endif
 #include <ISystem.h>
 #include <ISystem1.h>
 #include <ISystem2.h>
+#if __has_include(<ISystem3.h>)
+#include <ISystem3.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -207,31 +218,31 @@ static adlx::IADLXSystem* adlxSystem() {
   return session.system;
 }
 
-static std::optional<AmdPcieLink> queryAdlxPcieLinkForAdapterLuid(const LUID& luid) {
+static hw::AmdSpecs queryAdlxSpecsForAdapterLuid(const LUID& luid) {
   const std::uint64_t key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(luid.HighPart)) << 32ull) |
                             static_cast<std::uint64_t>(luid.LowPart);
 
   static std::mutex cacheMutex;
-  static std::unordered_map<std::uint64_t, AmdPcieLink> cacheOk;
+  static std::unordered_map<std::uint64_t, hw::AmdSpecs> cacheOk;
   static std::unordered_set<std::uint64_t> cacheFail;
   {
     const std::lock_guard<std::mutex> lock(cacheMutex);
     if (const auto it = cacheOk.find(key); it != cacheOk.end()) return it->second;
-    if (cacheFail.find(key) != cacheFail.end()) return std::nullopt;
+    if (cacheFail.find(key) != cacheFail.end()) return {};
   }
 
   auto* system = adlxSystem();
   if (!system) {
     const std::lock_guard<std::mutex> lock(cacheMutex);
     cacheFail.insert(key);
-    return std::nullopt;
+    return {};
   }
 
   adlx::IADLXGPUList* gpus = nullptr;
   if (system->GetGPUs(&gpus) != ADLX_OK || !gpus) {
     const std::lock_guard<std::mutex> lock(cacheMutex);
     cacheFail.insert(key);
-    return std::nullopt;
+    return {};
   }
 
   auto releaseIface = [](auto*& p) {
@@ -253,39 +264,46 @@ static std::optional<AmdPcieLink> queryAdlxPcieLinkForAdapterLuid(const LUID& lu
     }
 
     ADLX_LUID adlxLuid{};
-    const bool luidOk = (gpu2->LUID(&adlxLuid) == ADLX_OK);
+    if (gpu2->LUID(&adlxLuid) != ADLX_OK || adlxLuid.highPart != luid.HighPart ||
+        adlxLuid.lowPart != luid.LowPart) {
+      releaseIface(gpu2);
+      releaseIface(gpu);
+      continue;
+    }
+
+    hw::AmdSpecs out;
+    const char* driver = nullptr;
+    if (gpu2->DriverVersion(&driver) == ADLX_OK && driver) out.driverVersion = driver;
     releaseIface(gpu2);
-    if (!luidOk) {
-      releaseIface(gpu);
-      continue;
+    const char* type = nullptr;
+    if (gpu->VRAMType(&type) == ADLX_OK && type) out.memoryType = type;
+    const char *part = nullptr, *version = nullptr, *date = nullptr;
+    if (gpu->BIOSInfo(&part, &version, &date) == ADLX_OK) {
+      if (part && *part) out.vbios = part;
+      else if (version) out.vbios = version;
     }
-
-    if (adlxLuid.highPart != luid.HighPart || adlxLuid.lowPart != luid.LowPart) {
-      releaseIface(gpu);
-      continue;
+#if __has_include(<ISystem3.h>)
+    adlx::IADLXGPU3* gpu3 = nullptr;
+    if (gpu->QueryInterface(adlx::IADLXGPU3::IID(), reinterpret_cast<void**>(&gpu3)) == ADLX_OK && gpu3) {
+      const char* arch = nullptr;
+      if (gpu3->MicroArchitecture(&arch) == ADLX_OK && arch) out.architecture = arch;
+      adlx_uint bandwidth = 0;
+      if (gpu3->HighestVRAMBandwidth(&bandwidth) == ADLX_OK && bandwidth && bandwidth < UINT32_MAX)
+        out.maxBandwidthGBps = bandwidth / 1000.0;
+      releaseIface(gpu3);
     }
-
+#endif
     adlx::IADLXGPU1* gpu1 = nullptr;
-    if (gpu->QueryInterface(adlx::IADLXGPU1::IID(), reinterpret_cast<void**>(&gpu1)) != ADLX_OK || !gpu1) {
-      releaseIface(gpu);
-      break;
+    if (gpu->QueryInterface(adlx::IADLXGPU1::IID(), reinterpret_cast<void**>(&gpu1)) == ADLX_OK && gpu1) {
+      ADLX_PCI_BUS_TYPE busType = UNDEFINED;
+      adlx_uint width = 0;
+      if (gpu1->PCIBusLaneWidth(&width) == ADLX_OK && width) {
+        const auto gen = gpu1->PCIBusType(&busType) == ADLX_OK ? pcieGenFromAdlxPciBusType(busType) : 0u;
+        out.link = AmdPcieLink{static_cast<unsigned>(width), gen};
+      }
+      releaseIface(gpu1);
     }
-
-    ADLX_PCI_BUS_TYPE busType = UNDEFINED;
-    adlx_uint laneWidth = 0;
-    const bool hasBusType = (gpu1->PCIBusType(&busType) == ADLX_OK);
-    const bool hasWidth = (gpu1->PCIBusLaneWidth(&laneWidth) == ADLX_OK);
-
-    releaseIface(gpu1);
     releaseIface(gpu);
-
-    if (!hasWidth || laneWidth == 0) break;
-
-    AmdPcieLink out;
-    out.width = static_cast<unsigned int>(laneWidth);
-    out.generation = hasBusType ? pcieGenFromAdlxPciBusType(busType) : 0u;
-    out.maxWidth = 0;
-    out.maxGeneration = 0;
 
     {
       const std::lock_guard<std::mutex> lock(cacheMutex);
@@ -301,7 +319,7 @@ static std::optional<AmdPcieLink> queryAdlxPcieLinkForAdapterLuid(const LUID& lu
     const std::lock_guard<std::mutex> lock(cacheMutex);
     cacheFail.insert(key);
   }
-  return std::nullopt;
+  return {};
 }
 
 static std::optional<std::string> queryAdlxPcieNoteForAdapterLuid(const LUID& luid) {
@@ -454,13 +472,13 @@ static std::optional<AdlxGpuTelemetry> queryAdlxTelemetryForAdapterLuid(const LU
         }
 
         adlx_int gpuClock = 0;
-        if (metrics->GPUClockSpeed(&gpuClock) == ADLX_OK && gpuClock > 0) {
+        if (metrics->GPUClockSpeed(&gpuClock) == ADLX_OK && gpuClock >= 0) {
           out.gpuClockMHz = static_cast<unsigned int>(gpuClock);
           any = true;
         }
 
         adlx_int memClock = 0;
-        if (metrics->GPUVRAMClockSpeed(&memClock) == ADLX_OK && memClock > 0) {
+        if (metrics->GPUVRAMClockSpeed(&memClock) == ADLX_OK && memClock >= 0) {
           out.memClockMHz = static_cast<unsigned int>(memClock);
           any = true;
         }
@@ -471,8 +489,36 @@ static std::optional<AdlxGpuTelemetry> queryAdlxTelemetryForAdapterLuid(const LU
           any = true;
         }
 
+        if (metrics->GPUHotspotTemperature(&temp) == ADLX_OK && std::isfinite(temp)) {
+          out.hotspotC = temp;
+          any = true;
+        }
+#if __has_include(<IPerformanceMonitoring2.h>)
+        adlx::IADLXGPUMetrics1* extended = nullptr;
+        if (metrics->QueryInterface(adlx::IADLXGPUMetrics1::IID(), reinterpret_cast<void**>(&extended)) == ADLX_OK &&
+            extended) {
+          if (extended->GPUMemoryTemperature(&temp) == ADLX_OK && std::isfinite(temp)) {
+            out.memoryTempC = temp;
+            any = true;
+          }
+          releaseIface(extended);
+        }
+#endif
+        adlx_int rpm = 0;
+        if (metrics->GPUFanSpeed(&rpm) == ADLX_OK && rpm >= 0) {
+          out.fanRpm = static_cast<unsigned>(rpm);
+          any = true;
+        }
+        adlx_int mv = 0;
+        if (metrics->GPUVoltage(&mv) == ADLX_OK && mv >= 0) {
+          out.voltageMv = static_cast<unsigned>(mv);
+          any = true;
+        }
+
+        // Prefer whole-board power (including memory) where ADLX supports it.
         adlx_double power = 0.0;
-        if (metrics->GPUPower(&power) == ADLX_OK && std::isfinite(power)) {
+        if ((metrics->GPUTotalBoardPower(&power) == ADLX_OK || metrics->GPUPower(&power) == ADLX_OK) &&
+            std::isfinite(power) && power >= 0.0) {
           out.powerW = static_cast<double>(power);
           any = true;
         }
@@ -527,12 +573,16 @@ AdlxStatus adlxStatus() {
   return AdlxStatus::Available;
 }
 
-std::optional<AmdPcieLink> readAdlxPcieLinkForDxgi(const std::optional<AmdAdapterLuid>& adapterLuid) {
-  if (!adapterLuid) return std::nullopt;
+hw::AmdSpecs hw::readAdlxSpecs(const std::optional<AmdAdapterLuid>& adapterLuid) {
+  if (!adapterLuid) return {};
   LUID luid{};
   luid.LowPart = adapterLuid->lowPart;
   luid.HighPart = adapterLuid->highPart;
-  return queryAdlxPcieLinkForAdapterLuid(luid);
+  return queryAdlxSpecsForAdapterLuid(luid);
+}
+
+std::optional<AmdPcieLink> readAdlxPcieLinkForDxgi(const std::optional<AmdAdapterLuid>& adapterLuid) {
+  return hw::readAdlxSpecs(adapterLuid).link;
 }
 
 std::optional<AdlxGpuTelemetry> readAdlxTelemetryForDxgi(const std::optional<AmdAdapterLuid>& adapterLuid) {
@@ -598,7 +648,7 @@ std::string pcieDiagnostics() {
         oss << "  dxgi luid: " << static_cast<unsigned int>(desc.AdapterLuid.HighPart) << ":" << static_cast<unsigned int>(desc.AdapterLuid.LowPart) << "\n";
 
         if (desc.VendorId == 0x1002 || desc.VendorId == 0x1022) {
-          if (const auto link = queryAdlxPcieLinkForAdapterLuid(desc.AdapterLuid)) {
+          if (const auto link = queryAdlxSpecsForAdapterLuid(desc.AdapterLuid).link) {
             oss << "  adlx pcie: " << link->width << "x";
             if (link->generation) oss << "@Gen" << link->generation;
             oss << "\n";

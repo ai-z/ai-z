@@ -8,7 +8,7 @@
 namespace aiz {
 
 /// Unified GPU telemetry structure for Python bindings.
-/// Aggregates data from NVML, AMD SMI, ROCm SMI, and sysfs sources.
+/// Aggregates data from NVML and platform-specific sources.
 struct GpuTelemetry : GpuSensors {
   unsigned int index = 0;
   std::string name;
@@ -19,11 +19,11 @@ struct GpuTelemetry : GpuSensors {
   std::string pciSlotName;
 };
 
-/// Returns total GPU count across all backends (NVML + Linux sysfs).
+/// Returns total GPU count across all backends (NVML + DRM or DXGI).
 unsigned int gpuCount();
 
 /// Sample telemetry for a specific GPU by index.
-/// NVML devices first, then other Linux GPUs. AMD uses AMD SMI, ROCm SMI and sysfs.
+/// NVML devices first, then other DRM or DXGI adapters. AMD uses AMD SMI, ROCm SMI and sysfs.
 /// Returns nullopt if the index is invalid or no data available.
 std::optional<GpuTelemetry> sampleGpuTelemetry(unsigned int index);
 

@@ -894,6 +894,10 @@ std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::opt
     if (const auto adlx = readAdlxTelemetryForDxgi(luid)) {
       if (adlx->gpuUtilPct) t.utilPct = *adlx->gpuUtilPct;
       if (adlx->tempC) t.tempC = *adlx->tempC;
+      t.hotspotC = adlx->hotspotC;
+      t.memoryTempC = adlx->memoryTempC;
+      t.voltageMv = adlx->voltageMv;
+      t.fanRpm = adlx->fanRpm;
       if (adlx->powerW) t.watts = *adlx->powerW;
       if (adlx->gpuClockMHz) t.gpuClockMHz = *adlx->gpuClockMHz;
       if (adlx->memClockMHz) t.memClockMHz = *adlx->memClockMHz;
@@ -922,8 +926,10 @@ std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::opt
 
   // D3DKMT fallback for performance data (temp, power, fan, memory clock) - works for any vendor.
   if (memInfo) {
-    if (!t.tempC || !t.watts || !t.memClockMHz) {
+    if (!t.tempC || !t.watts || !t.memClockMHz || (isAmd && !t.fanRpm)) {
       if (const auto perf = queryD3dkmtAdapterPerfData(memInfo->luid)) {
+        if (isAmd && !t.fanRpm && perf->fanRpm > 0 && perf->fanRpm != UINT32_MAX)
+          t.fanRpm = perf->fanRpm;
         if (!t.tempC && perf->temperatureC > 0.0) {
           t.tempC = perf->temperatureC;
         }

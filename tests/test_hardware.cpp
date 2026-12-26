@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "../src/aiz/tui/tui_widgets.h"
+#include "../src/aiz/hw/amd_specs.h"
 #include "../src/aiz/hw/nvidia_specs.h"
 
 #include <aiz/hw/hardware_info.h>
@@ -106,6 +107,43 @@ TEST_CASE("Hardware leads with GPU memory and peak estimates and keeps the compl
   REQUIRE(ui.state.hardwareLines == report);
   ui.key(Command::Back);
   REQUIRE(ui.state.screen == Screen::Overview);
+}
+
+TEST_CASE("Hardware shows AMD compute, cache and memory specs in Summary and board details in Details") {
+  HardwareScreen ui;
+  ui.size.height = 45;
+  ui.info.perGpuLines = {"GPU0: Radeon", " Memory: 31.9 GiB"};
+  hw::AmdSpecs gpu;
+  gpu.architecture = "gfx1201";
+  gpu.computeUnits = 64;
+  gpu.memoryType = "GDDR6";
+  gpu.memoryVendor = "Samsung";
+  gpu.memoryBusBits = 256;
+  gpu.maxBandwidthGBps = 640;
+  gpu.l2KiB = 8192;
+  gpu.l3KiB = 65536;
+  gpu.link = AmdPcieLink{16, 4};
+  gpu.maxLink = AmdPcieLink{16, 5};
+  gpu.graphicsMaxMHz = 2350;
+  gpu.vbios = "113-EXAMPLE";
+  gpu.av1 = "Encode + decode";
+  hw::appendAmdSpecs(ui.info.perGpuLines, gpu);
+  ui.refresh();
+  REQUIRE(ui.lineWith(L"Memory vendor").find(L"Samsung") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"2350 MHz") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"113-EXAMPLE") != std::wstring::npos);
+  REQUIRE(ui.lineWith(L"AV1").find(L"Encode + decode") != std::wstring::npos);
+  REQUIRE(ui.lineWith(L"Peak bandwidth").find(L"640 GB/s") != std::wstring::npos);
+  REQUIRE(ui.lineWith(L"Peak bandwidth").find(L"est.") == std::wstring::npos);
+  ui.key(Command::HardwareDetails);
+  REQUIRE(ui.lineWith(L"Architecture").find(L"gfx1201") != std::wstring::npos);
+  REQUIRE(ui.lineWith(L"Compute units").find(L"64") != std::wstring::npos);
+  REQUIRE(ui.lineWith(L"Memory type").find(L"GDDR6") != std::wstring::npos);
+  REQUIRE(ui.lineWith(L"L2 cache").find(L"8 MiB") != std::wstring::npos);
+  REQUIRE(ui.lineWith(L"L3 cache").find(L"64 MiB") != std::wstring::npos);
+  REQUIRE(ui.lineWith(L"PCIe link").find(L"4.0 \u00d716 (max 5.0 \u00d716)") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"CUDA cores") == std::wstring::npos);
+  REQUIRE(ui.screen().find(L"Samsung") == std::wstring::npos);
 }
 
 TEST_CASE("GPU hardware separates native Tensor Core formats from actual emulated tests") {

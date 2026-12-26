@@ -22,9 +22,14 @@ struct GpuInventory {
   }
 };
 
+#if defined(AI_Z_PLATFORM_WINDOWS)
+// DXGI adapters also carry their LUID for per-device telemetry.
+GpuInventory detectGpus();
+#else
 inline GpuInventory detectGpus() {
   return {nvmlGpuCount().value_or(0), enumerateLinuxGpus()};
 }
+#endif
 
 // Static adapter information shared by the hardware report and dmon.
 struct GpuDetails {
@@ -38,12 +43,6 @@ struct GpuDetails {
 GpuDetails readDrmGpuDetails(const GpuInventory& inventory, unsigned index);
 #endif
 
-// Windows telemetry has its own DXGI ordering. Build one LUID-based
-// benchmark inventory for both the TUI and headless report.
-#if defined(AI_Z_PLATFORM_WINDOWS)
-GpuInventory detectBenchmarkGpus();
-#else
 inline GpuInventory detectBenchmarkGpus() { return detectGpus(); }
-#endif
 
 }  // namespace aiz

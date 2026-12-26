@@ -2,6 +2,9 @@
 #include <aiz/metrics/gpu_sampler.h>
 
 #include "gpu_inventory.h"
+#if defined(AI_Z_PLATFORM_WINDOWS)
+#include "../tui/ncurses_telemetry.h"
+#endif
 
 namespace aiz {
 namespace {
@@ -13,6 +16,18 @@ GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
     t.vendor = dev->vendor;
     t.name = dev->name.empty() ? dev->driver + " (" + dev->drmCard + ")" : dev->name;
     t.pciSlotName = dev->pciSlotName;
+#if defined(AI_Z_PLATFORM_WINDOWS)
+    t.source = "dxgi";
+    if (dev->luid) {
+      if (const auto reading = ncurses::readWindowsGpuTelemetry(index, dev->luid)) {
+        static_cast<GpuSensors&>(t) = *reading;
+        t.powerWatts = reading->watts;
+        t.source = reading->source;
+      }
+    }
+    if (!t.vramTotalGiB && dev->dedicatedBytes)
+      t.vramTotalGiB = static_cast<double>(dev->dedicatedBytes) / (1ULL << 30);
+#else
     t.source = "sysfs";
     if (const auto reading = readLinuxGpuTelemetry(inventory.drm, index - inventory.nvmlCount)) {
       static_cast<GpuSensors&>(t) = *reading;
@@ -20,6 +35,7 @@ GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
       t.source = reading->source;
       if (!reading->name.empty()) t.name = reading->name;
     }
+#endif
     return t;
   }
 

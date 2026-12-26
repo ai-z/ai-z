@@ -62,9 +62,11 @@ Stop after N samples per selected GPU.
 .BI "\-s, \-\-select " GROUPS
 Combine p (power and temperatures), u (utilization), c (clocks),
 m (VRAM), t (PCIe traffic), e (ECC errors), v (throttling), f (fan),
-b (P-state, power and cumulative energy), r (throttling durations),
-l (PCIe link, replays and BAR1 memory) and a (JPEG, optical flow and video clock).
-Energy is in millijoules and throttling times are in nanoseconds.
+b (P-state or policy, power and cumulative energy), r (throttling durations),
+l (PCIe link, replays and BAR1 memory), a (JPEG, optical flow and video clock),
+h (AMD firmware sampling and throttling cycles) and x (voltages, regulator temperatures,
+SoC, fabric and DCLK frequencies, CPU-visible VRAM, GTT and PCIe details).
+Energy is in millijoules. Group r reports nanoseconds. Group h reports cycle counts.
 The default is puc. Use all for every group.
 .TP
 .BI "\-o, \-\-options " DT

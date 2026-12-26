@@ -45,10 +45,16 @@ Combine metric groups with `-s`. The default is `puc`. Use `-s all` for every gr
 | `e` | Correctable, uncorrectable and deferred ECC error counts |
 | `v` | Throttling status (1 means active) |
 | `f` | Fan speed in percent and RPM |
-| `b` | NVIDIA P-state, power limit, one-second average and instantaneous power in W, and cumulative energy in mJ |
+| `b` | Performance state or policy, power limit, average and instantaneous power in W, and cumulative energy in mJ |
 | `r` | Cumulative time in ns under power and thermal limits, software and hardware thermal slowdown, and external power braking |
 | `l` | Negotiated PCIe generation and lane count, PCIe replays since reset, and used and total BAR1 memory in MiB |
-| `a` | JPEG decoder and optical flow utilization in percent, and video clock in MHz |
+| `a` | JPEG and optical flow utilization in percent, and video clock in MHz |
+| `h` | AMD firmware sample count and cycles under power and thermal limits |
+| `x` | Graphics, SoC and memory voltages, regulator temperatures, SoC, fabric and DCLK clocks, CPU-visible VRAM and GTT, PCIe capacity, load and status |
+
+On AMD Linux systems, try `ai-z dmon -s ubalhx -c 2 --csv`. The `pstate` column can show a policy such as `auto`. For the units and interpretation of `h` and `x`, see [AMD GPUs on Linux](amd-linux.md).
+
+On Windows, builds with ADLX support can report AMD fan RPM, voltage, hotspot and memory temperatures. Board power includes memory when the driver provides total board power.
 
 On supported NVIDIA GPUs, use `ai-z dmon -s brlafv -c 2 --csv` to include fan speed and current throttling status alongside these counters. Subtract successive `energy` values for the same GPU and divide by 1000 to get joules. Discard intervals across a counter reset. The `thermal` policy counter can overlap with `swtherm` and `hwtherm`, so avoid adding them together.
 

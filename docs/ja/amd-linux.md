@@ -8,6 +8,10 @@ Linux DRM カードを列挙し、PCI アドレスで AMD デバイスを照合�
 
 まず [AMD SMI](https://rocm.docs.amd.com/projects/amdsmi/en/latest/reference/amdsmi-cpp-api/functions.html) を試し、不足する使用率、VRAM、電力、温度を旧 ROCm SMI で補えます。残りは Linux `amdgpu` の sysfs、hwmon、認識可能なファームウェアテーブルから補います。ソース文字列は主コレクターを示します。1 サンプルに複数の情報源が含まれる場合があり、ゼロも有効です。
 
+`ai-z dmon -s ubalhx -c 2 --csv` で 2 回のサンプルを比較できます。電力の平均期間はデバイスによって異なります。クロックが複数ある場合は最初に取得できた値を使います。ドライバーがエンジン別の稼働率だけを返す場合、JPEG と VCN ではそれぞれ最も稼働率の高いエンジンの値を使います。動画全体の稼働率とエンコーダーおよびデコーダーの個別の値は区別します。
+
+ファームウェアのサイクル数を取得できる GPU では、`ppt` の増分を `samples` の増分で割り、100 を掛けるとパッケージ電力制限が作動したサンプルの割合をパーセントで求められます。同じ GPU で比較し、カウンターがリセットされた区間や `samples` の増分が正でない区間は除いてください。1 サイクルの長さは一定ではありません。取得できる項目は GPU のドライバーとファームウェアに依存します。
+
 ### ビルドオプション {#build-options}
 
 Linux の新規ビルドでは両方とも既定で有効です。既存のビルドで有効にするにはリポジトリのルートで次を実行します。
@@ -42,6 +46,14 @@ GPU 稼働率には有効なサンプルが 2 つ必要です。グラフィッ�
 | `fan_rpm`, `fan_speed` | 回転数（RPM）と PWM デューティ比（%） |
 | `throttled` | ファームウェアのスロットリングマスクが非ゼロかどうか。この値だけでは過熱の診断は不可 |
 | `video_activity`, `encoder_util`, `decoder_util` | 動画処理全体と個別に報告される各エンジンの稼働率 |
+| `soc_clock`, `fabric_clock`, `dclk` | SoC、ファブリック、DCLK の周波数（MHz） |
+| `soc_voltage`, `mem_voltage` | SoC とメモリの電圧（mV） |
+| `vr_gfx_temp`, `vr_soc_temp`, `vr_mem_temp` | グラフィックス、SoC、メモリの電圧レギュレーターの温度（°C） |
+| `visible_vram_used`, `visible_vram_total` | VRAM のうち CPU から見える領域の使用量と総容量（GiB） |
+| `sample_cycles`, `prochot_cycles`, `ppt_cycles`, `socket_thermal_cycles`, `vr_thermal_cycles`, `hbm_thermal_cycles` | AMD ファームウェアの総サンプル数と、PROCHOT、パッケージ電力、ソケット温度、電圧レギュレーター温度、HBM 温度による制限が作動したサイクル数 |
+| `power_average`, `power_instant`, `energy` | 平均と瞬時の消費電力（W）、累積消費エネルギー（mJ） |
+| `jpeg_util`, `video_clock` | JPEG エンジンの稼働率（パーセント）とビデオ VCLK の周波数（MHz） |
+| `pcie_replay_count` | PCIe の累積再送回数 |
 | `gtt_used`, `gtt_total` | グラフィックス変換テーブル（GTT）メモリ（GiB） |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | AMD SMI または利用可能なメモリコントローラーの RAS カウンターの値 |
 | `pcie_gen`, `pcie_width`, `pcie_capacity` | 現在のリンクと片方向の理論帯域幅（GB/s） |
@@ -60,6 +72,14 @@ GPU 稼働率には有効なサンプルが 2 つ必要です。グラフィッ�
 | `fan_rpm`, `fan_pct` | ファン回転数と PWM デューティ比 |
 | `throttled` | スロットリングマスクが非ゼロかを示す真偽値 |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | マルチメディア全体と取得可能なエンジン別の稼働率 |
+| `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC、ファブリック、DCLK の周波数（MHz） |
+| `soc_voltage_mv`, `mem_voltage_mv` | SoC とメモリの電圧（mV） |
+| `vr_gfx_temp_c`, `vr_soc_temp_c`, `vr_mem_temp_c` | グラフィックス、SoC、メモリの電圧レギュレーターの温度（°C） |
+| `visible_vram_used_gib`, `visible_vram_total_gib` | VRAM のうち CPU から見える領域の使用量と総容量（GiB） |
+| `sample_cycles`, `prochot_cycles`, `ppt_cycles`, `socket_thermal_cycles`, `vr_thermal_cycles`, `hbm_thermal_cycles` | AMD ファームウェアの総サンプル数と、PROCHOT、パッケージ電力、ソケット温度、電圧レギュレーター温度、HBM 温度による制限が作動したサイクル数 |
+| `power_average_watts`, `power_instant_watts`, `energy_mj` | 平均と瞬時の消費電力（W）、累積消費エネルギー（mJ） |
+| `jpeg_util_pct`, `video_clock_mhz` | JPEG エンジンの稼働率（パーセント）とビデオ VCLK の周波数（MHz） |
+| `pcie_replay_count` | PCIe の累積再送回数 |
 | `gtt_used_gib`, `gtt_total_gib` | GPU にマップしたシステムメモリ（GiB） |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | デバイスまたはメモリコントローラーのエラー数 |
 | `pcie_link_gen`, `pcie_link_width`, `pcie_capacity_gbps` | 確立したリンクと方向別の理論帯域幅（10 進 GB/s） |

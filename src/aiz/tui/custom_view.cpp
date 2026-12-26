@@ -222,8 +222,8 @@ ViewNode parseNode(const Json& object, const std::string& path, ViewDefinition& 
     if (scope != ViewRepeat::None) invalid(path, "dmon already includes all GPUs");
     node.type = ViewWidget::Dmon;
     const auto groups = object.contains("groups") ? textField(object, path, "groups") : "all";
-    for (char group : groups == "all" ? dmon::dashboardGroups : std::string_view(groups)) {
-      if (dmon::dashboardGroups.find(group) == std::string_view::npos)
+    for (char group : groups == "all" ? dmon::groups : std::string_view(groups)) {
+      if (dmon::groups.find(group) == std::string_view::npos)
         invalid(path + ".groups", "unknown DMON metric group");
       if (node.dmonGroups.find(group) == std::string::npos) node.dmonGroups += group;
     }

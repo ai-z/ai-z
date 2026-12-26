@@ -153,7 +153,16 @@ TEST_CASE("AMD firmware fills missing sensors even when SMI already supplied the
   put<std::uint16_t>(table, 8, 58);
   put<std::uint16_t>(table, 18, 83);
   put<std::uint16_t>(table, 20, 0);
+  put<std::uint16_t>(table, 10, 51);
+  put<std::uint16_t>(table, 12, 49);
+  put<std::uint16_t>(table, 14, 62);
+  put<std::uint64_t>(table, 24, 98304);
   put<std::uint16_t>(table, 54, 2380);
+  put<std::uint16_t>(table, 56, 417);
+  put<std::uint16_t>(table, 60, 25);
+  put<std::uint16_t>(table, 62, 26);
+  put<std::uint16_t>(table, 104, 801);
+  put<std::uint16_t>(table, 108, 1267);
   put<std::uint16_t>(table, 58, 1260);
   put<std::uint32_t>(table, 68, 0);
   put<std::uint16_t>(table, 72, 1300);
@@ -174,6 +183,17 @@ TEST_CASE("AMD firmware fills missing sensors even when SMI already supplied the
   REQUIRE(sensors.tempC == 45);
   REQUIRE(sensors.utilPct == 17);
   REQUIRE(sensors.watts == 48);
+  REQUIRE(sensors.powerAverageWatts == 48);
+  REQUIRE(!sensors.powerInstantWatts);
+  REQUIRE(sensors.energyMilliJoules == 1500);
+  REQUIRE(sensors.vrGfxTempC == 51);
+  REQUIRE(sensors.vrSocTempC == 49);
+  REQUIRE(sensors.vrMemTempC == 62);
+  REQUIRE(sensors.socVoltageMv == 801);
+  REQUIRE(sensors.memVoltageMv == 1267);
+  REQUIRE(sensors.socClockMHz == 417);
+  REQUIRE(sensors.videoClockMHz == 25);
+  REQUIRE(sensors.dclkMHz == 26);
   REQUIRE(sensors.hotspotC == 63);
   REQUIRE(sensors.memoryTempC == 58);
   REQUIRE(sensors.memActivityPct == 0);
@@ -189,6 +209,8 @@ TEST_CASE("AMD firmware fills missing sensors even when SMI already supplied the
   sensors.metricsRevision = 4;
   REQUIRE(sensors.needsFirmwareRead());
   sensors.pcieCombinedGBps = 0;
+  sensors.powerInstantWatts = 0;
+  sensors.pcieReplayCount = 0;
   REQUIRE(!sensors.needsFirmwareRead());
 
   gpu.write(metrics(120, 3));
@@ -198,4 +220,141 @@ TEST_CASE("AMD firmware fills missing sensors even when SMI already supplied the
   REQUIRE(!missing.fanRpm);
   REQUIRE(!missing.videoActivityPct);
   REQUIRE(!missing.voltageMv);
+  REQUIRE(!missing.energyMilliJoules);
+  REQUIRE(!missing.videoClockMHz);
+  REQUIRE(!missing.powerAverageWatts);
+}
+
+TEST_CASE("AMD legacy metrics use a narrower energy counter and the first available video clock") {
+  FakeGpu gpu;
+  auto table = metrics(80, 0);
+  put<std::uint16_t>(table, 16, 44);
+  put<std::uint16_t>(table, 28, 15);
+  put<std::uint16_t>(table, 34, 0);
+  put<std::uint32_t>(table, 36, 65536);
+  put<std::uint16_t>(table, 64, 401);
+  put<std::uint16_t>(table, 66, 0);
+  gpu.write(table);
+  aiz::AmdPcieSampler sampler;
+  aiz::AmdSmiTelemetry t;
+  sampler.sample(gpu.path, &t);
+  REQUIRE(t.tempC == 44);
+  REQUIRE(t.utilPct == 15);
+  REQUIRE(t.powerAverageWatts == 0);
+  REQUIRE(t.energyMilliJoules == 1000);
+  REQUIRE(t.videoClockMHz == 401);
+  REQUIRE(t.dclkMHz == 0);
+  REQUIRE(!t.jpegUtilPct);
+}
+
+TEST_CASE("AMD multi-instance firmware separates power, video, JPEG and cumulative replays") {
+  FakeGpu gpu;
+  auto table = metrics(360, 5);
+  put<std::uint16_t>(table, 10, 51);
+  put<std::uint16_t>(table, 12, 0);
+  put<std::uint16_t>(table, 14, 31);
+  put<std::uint16_t>(table, 16, 0);
+  put<std::uint16_t>(table, 20, 64);
+  put<std::uint16_t>(table, 24, 101);
+  put<std::uint16_t>(table, 26, 0);
+  put<std::uint16_t>(table, 86, 38);
+  put<std::uint64_t>(table, 88, UINT64_MAX - 1);
+  put<std::uint32_t>(table, 104, 0);
+  put<std::uint64_t>(table, 144, 13);  // recovery
+  put<std::uint64_t>(table, 152, 9007199254740993ULL);
+  put<std::uint64_t>(table, 160, 14);  // rollover
+  put<std::uint16_t>(table, 314, 1675);
+  put<std::uint16_t>(table, 336, 0);
+  put<std::uint16_t>(table, 338, 1580);
+  put<std::uint16_t>(table, 352, 1250);
+  gpu.write(table);
+  aiz::AmdPcieSampler sampler;
+  aiz::AmdSmiTelemetry t;
+  sampler.sample(gpu.path, &t, aiz::AmdPcieSampler::Traffic::Skip);
+  REQUIRE(t.watts == 51);
+  REQUIRE(t.powerInstantWatts == 51);
+  REQUIRE(!t.powerAverageWatts);
+  REQUIRE(t.energyMilliJoules == 281474976710655999ULL);
+  REQUIRE(t.utilPct == 0);
+  REQUIRE(t.memActivityPct == 31);
+  REQUIRE(t.videoActivityPct == 64);
+  REQUIRE(t.jpegUtilPct == 38);
+  REQUIRE(!t.encoderUtilPct);
+  REQUIRE(!t.decoderUtilPct);
+  REQUIRE(!t.ofaUtilPct);
+  REQUIRE(t.gpuClockMHz == 1675);
+  REQUIRE(t.videoClockMHz == 0);
+  REQUIRE(t.memClockMHz == 1250);
+  REQUIRE(t.throttled == false);
+  REQUIRE(t.pcieReplayCount == 9007199254740993ULL);
+
+  // Firmware must only fill gaps in higher priority readings.
+  t.jpegUtilPct = 0;
+  t.pcieReplayCount = 0;
+  t.powerInstantWatts = 0;
+  sampler.sample(gpu.path, &t);
+  REQUIRE(t.jpegUtilPct == 0);
+  REQUIRE(t.pcieReplayCount == 0);
+  REQUIRE(t.powerInstantWatts == 0);
+}
+
+TEST_CASE("AMD partition metrics keep throttle cycles separate from durations and media engines") {
+  FakeGpu gpu;
+  aiz::AmdPcieSampler sampler;
+  struct Layout { unsigned size, rev, counter, partitions, stride, engines; };
+  for (const auto& l : {Layout{1664, 6, 32, 306, 168, 32}, Layout{2208, 7, 40, 338, 232, 32},
+                        Layout{3872, 8, 40, 338, 440, 40}}) {
+    auto table = metrics(l.size, l.rev);
+    put<std::uint32_t>(table, l.counter, 7000);
+    put<std::uint32_t>(table, l.counter + 8, 0);
+    put<std::uint32_t>(table, l.counter + 12, 543);
+    put<std::uint16_t>(table, l.partitions, 2);
+    const unsigned jpeg = l.partitions + 6 + 32;
+    put<std::uint16_t>(table, jpeg, 3);
+    put<std::uint16_t>(table, jpeg + l.stride + (l.engines - 1) * 2, 57);
+    put<std::uint16_t>(table, jpeg + l.engines * 2, 0);
+    put<std::uint16_t>(table, jpeg + 2 * l.stride, 90);  // outside partition count
+    gpu.write(table);
+    aiz::AmdSmiTelemetry t;
+    sampler.sample(gpu.path, &t);
+    REQUIRE(t.jpegUtilPct == 57);
+    REQUIRE(t.videoActivityPct == 0);
+    REQUIRE(t.sampleCycles == 7000);
+    REQUIRE(t.pptCycles == 0);
+    REQUIRE(t.socketThermalCycles == 543);
+    REQUIRE(!t.prochotCycles);
+    REQUIRE(!t.powerCapNs);
+    REQUIRE(!t.thermalThrottleNs);
+    REQUIRE(!t.throttled);
+    REQUIRE(!t.pcieReplayCount);
+  }
+}
+
+TEST_CASE("AMD v1.9 typed attributes reject invalid units, sentinels and partial data") {
+  FakeGpu gpu;
+  aiz::AmdPcieSampler sampler;
+  auto table = metrics(58, 9);
+  put<std::uint32_t>(table, 4, 4);
+  put<std::uint64_t>(table, 8, (6u << 20) | (25u << 10) | 1);
+  put<std::uint64_t>(table, 16, 0);
+  put<std::uint64_t>(table, 24, (10u << 24) | (2u << 20) | (41u << 10) | 3);
+  put<std::uint16_t>(table, 32, 0);
+  put<std::uint16_t>(table, 36, 82);
+  put<std::uint64_t>(table, 38, (1u << 24) | (2u << 20) | (35u << 10) | 1);
+  put<std::uint16_t>(table, 46, 1100);
+  put<std::uint64_t>(table, 48, (2u << 20) | (3u << 10) | 1);  // wrong power unit
+  put<std::uint16_t>(table, 56, 150);
+  gpu.write(table);
+  aiz::AmdSmiTelemetry t;
+  sampler.sample(gpu.path, &t);
+  REQUIRE(t.pcieReplayCount == 0);
+  REQUIRE(t.jpegUtilPct == 82);
+  REQUIRE(t.videoClockMHz == 1100);
+  REQUIRE(!t.powerInstantWatts);
+  put<std::uint32_t>(table, 4, 5);
+  gpu.write(table);
+  aiz::AmdSmiTelemetry invalid;
+  sampler.sample(gpu.path, &invalid);
+  REQUIRE(!invalid.pcieReplayCount);
+  REQUIRE(!invalid.jpegUtilPct);
 }
