@@ -1,1 +1,2 @@
-@AI_Z_EMBEDDED_VIEWS@
+constexpr std::string_view kOverviewJson = R"AIZVIEW(@AI_Z_SYSTEM_OVERVIEW@)AIZVIEW";
+constexpr std::string_view kDmonJson = R"AIZVIEW(@AI_Z_DMON_VIEW@)AIZVIEW";

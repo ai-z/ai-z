@@ -1,9 +1,11 @@
 #include "dmon.h"
+#include "dmon_columns.h"
 #include "hw/nvidia_specs.h"
 #include "tui/ncurses_sampler.h"
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <csignal>
 #include <cstdio>
@@ -22,7 +24,6 @@
 namespace aiz::dmon {
 namespace {
 
-constexpr std::string_view groups = "pucmtevf";
 constexpr auto help = R"(Usage: ai-z dmon [options]
 
 List all GPUs, then stream one row per selected GPU. Press Ctrl+C to stop.
@@ -41,6 +42,10 @@ A dash means the device did not report a reading.
                          e  Correctable, uncorrectable and deferred ECC errors
                          v  Throttling flag
                          f  Fan speed
+                         b  P-state, power limit, average and instant power, total energy
+                         r  Cumulative power and thermal throttling durations
+                         l  PCIe generation, lanes, replay count and BAR1 memory
+                         a  JPEG, optical flow and video clock
   -o, --options DT     Include local date (D), time (T) or both (DT)
       --format LIST    Combine csv, noheader and nounit with commas
       --csv            Shortcut for --format csv
@@ -114,44 +119,21 @@ std::string integer(std::optional<T> value) {
   return value ? std::to_string(*value) : "-";
 }
 
-enum class Line { Headings, Units, Sample };
-
-// Each column defines its heading, unit and value together so metric selection
-// cannot put the data and headings in different orders.
-std::string row(const Options& opts, Line line, const std::tm& stamp = {}, unsigned index = 0,
-                const ncurses::GpuTelemetry& gpu = {}) {
-  std::ostringstream out;
-  const bool header = line != Line::Sample;
-  if (!opts.csv) out << (header ? "# " : "  ");
-  bool first = true;
-  auto field = [&](int width, std::string_view name, std::string_view unit, std::string_view value) {
-    if (!first) out << (opts.csv ? ',' : ' ');
-    first = false;
-    if (!opts.csv) out << std::setw(width);
-    if (line == Line::Headings) {
-      out << name;
-      if (opts.csv && opts.units && unit != "-" && unit != "Idx") out << '[' << unit << ']';
-    } else {
-      out << (header ? unit : value);
-    }
+// Keep both output paths on the same field definitions. The CLI streams
+// each field directly. The dashboard measures its columns across all GPUs.
+void metricFields(std::string_view selected, const GpuTelemetrySnapshot& gpu, const auto& field,
+                  bool fahrenheit = false) {
+  const auto temperature = [&](int width, std::string_view name, std::optional<double> value) {
+    if (value && fahrenheit) *value = *value * 1.8 + 32;
+    field(width, name, fahrenheit ? "F" : "C", decimal(value));
   };
-  char date[9]{}, time[9]{};
-  if (opts.date) {
-    if (!header) std::strftime(date, sizeof(date), "%Y%m%d", &stamp);
-    field(8, "date", "YYYYMMDD", date);
-  }
-  if (opts.time) {
-    if (!header) std::strftime(time, sizeof(time), "%H:%M:%S", &stamp);
-    field(8, "time", "HH:MM:SS", time);
-  }
-  field(3, "gpu", "Idx", std::to_string(index));
-  for (char group : opts.groups) {
+  for (char group : selected) {
     switch (group) {
       case 'p':
         field(6, "pwr", "W", decimal(gpu.watts, 1));
-        field(5, "gtemp", "C", decimal(gpu.tempC));
-        field(5, "mtemp", "C", decimal(gpu.memoryTempC));
-        field(4, "hot", "C", decimal(gpu.hotspotC));
+        temperature(5, "gtemp", gpu.tempC);
+        temperature(5, "mtemp", gpu.memoryTempC);
+        temperature(4, "hot", gpu.hotspotC);
         break;
       case 'u':
         field(4, "util", "%", decimal(gpu.utilPct));
@@ -192,15 +174,117 @@ std::string row(const Options& opts, Line line, const std::tm& stamp = {}, unsig
         field(4, "fan", "%", decimal(gpu.fanPct));
         field(6, "rpm", "RPM", integer(gpu.fanRpm));
         break;
+      case 'b':
+        field(6, "pstate", "-", gpu.source == "nvml" && !gpu.pstate.empty() ? gpu.pstate : "-");
+        field(8, "limit", "W", decimal(gpu.powerLimitWatts, 3));
+        field(8, "avgpwr", "W", decimal(gpu.powerAverageWatts, 3));
+        field(8, "instpwr", "W", decimal(gpu.powerInstantWatts, 3));
+        field(14, "energy", "mJ", integer(gpu.energyMilliJoules));
+        break;
+      case 'r':
+        field(14, "pwrcap", "ns", integer(gpu.powerCapNs));
+        field(14, "thermal", "ns", integer(gpu.thermalThrottleNs));
+        field(14, "swtherm", "ns", integer(gpu.swThermalSlowdownNs));
+        field(14, "hwtherm", "ns", integer(gpu.hwThermalSlowdownNs));
+        field(14, "hwbrake", "ns", integer(gpu.hwPowerBrakeNs));
+        break;
+      case 'l':
+        field(3, "gen", "-", integer(gpu.pcieLinkGen));
+        field(5, "lanes", "-", integer(gpu.pcieLinkWidth));
+        field(10, "replays", "count", integer(gpu.pcieReplayCount));
+        field(10, "bar1", "MiB", decimal(gpu.bar1UsedBytes, 2, 1.0 / (1 << 20)));
+        field(10, "bar1total", "MiB", decimal(gpu.bar1TotalBytes, 2, 1.0 / (1 << 20)));
+        break;
+      case 'a':
+        field(4, "jpeg", "%", decimal(gpu.jpegUtilPct));
+        field(3, "ofa", "%", decimal(gpu.ofaUtilPct));
+        field(5, "vclk", "MHz", integer(gpu.videoClockMHz));
+        break;
+      case 'x': {  // Additional board and link sensors in the dashboard.
+        field(5, "volt", "mV", integer(gpu.voltageMv));
+        field(7, "gtt", "MiB", decimal(gpu.gttUsedGiB, 0, 1024));
+        field(8, "gtttotal", "MiB", decimal(gpu.gttTotalGiB, 0, 1024));
+        field(6, "cap", "GB/s", decimal(gpu.pcieCapacityGBps(), 2));
+        const auto load = pcieLoadPct(gpu);
+        field(6, "link", "%", (load && estimatedPcieLoad(gpu) ? "~" : "") + decimal(load, 1));
+        const auto status = gpu.pcieStatus();
+        field(9, "pcie_mode", "-", status.empty() ? "-" : status);
+        break;
+      }
     }
   }
+}
+
+enum class Line { Headings, Units, Sample };
+
+// Each column defines its heading, unit and value together so metric selection
+// cannot put the data and headings in different orders.
+std::string row(const Options& opts, Line line, const std::tm& stamp = {}, unsigned index = 0,
+                const ncurses::GpuTelemetry& gpu = {}) {
+  std::ostringstream out;
+  const bool header = line != Line::Sample;
+  if (!opts.csv) out << (header ? "# " : "  ");
+  bool first = true;
+  auto field = [&](int width, std::string_view name, std::string_view unit, std::string_view value) {
+    if (!first) out << (opts.csv ? ',' : ' ');
+    first = false;
+    if (!opts.csv) out << std::setw(width);
+    if (line == Line::Headings) {
+      out << name;
+      if (opts.csv && opts.units && unit != "-" && unit != "Idx") out << '[' << unit << ']';
+    } else {
+      out << (header ? unit : value);
+    }
+  };
+  char date[9]{}, time[9]{};
+  if (opts.date) {
+    if (!header) std::strftime(date, sizeof(date), "%Y%m%d", &stamp);
+    field(8, "date", "YYYYMMDD", date);
+  }
+  if (opts.time) {
+    if (!header) std::strftime(time, sizeof(time), "%H:%M:%S", &stamp);
+    field(8, "time", "HH:MM:SS", time);
+  }
+  field(3, "gpu", "Idx", std::to_string(index));
+  metricFields(opts.groups, gpu, field);
   return out.str() + '\n';
 }
 
 volatile std::sig_atomic_t interrupted = 0;
 void stop(int) { interrupted = 1; }
 
+std::tm localTime(std::time_t now) {
+  std::tm stamp{};
+#if defined(AI_Z_PLATFORM_WINDOWS)
+  localtime_s(&stamp, &now);
+#else
+  localtime_r(&now, &stamp);
+#endif
+  return stamp;
+}
+
 }  // namespace
+
+std::string sampleTime() {
+  using namespace std::chrono;
+  const auto now = system_clock::now();
+  const auto secondsPart = floor<seconds>(now);
+  const auto stamp = localTime(system_clock::to_time_t(secondsPart));
+  const auto ms = duration_cast<milliseconds>(now - secondsPart).count();
+  char text[32]{};
+  std::snprintf(text, sizeof(text), "%02d:%02d:%02d.%03d", stamp.tm_hour, stamp.tm_min, stamp.tm_sec,
+                static_cast<int>(ms));
+  return text;
+}
+
+std::vector<Column> dashboardColumns(std::string_view selected, const GpuTelemetrySnapshot& gpu, bool fahrenheit) {
+  std::vector<Column> result;
+  const auto append = [&](int width, std::string_view name, std::string_view unit, std::string value) {
+    result.push_back({width, name, unit, std::move(value)});
+  };
+  metricFields(selected, gpu, append, fahrenheit);
+  return result;
+}
 
 std::string parse(std::span<const std::string_view> args, Options& opts) {
   for (std::size_t i = 0; i < args.size(); ++i) {
@@ -295,15 +379,7 @@ int monitor(const Options& opts, const GpuInventory& inventory, const ReadGpu& r
       if (!out.flush()) return 1;
       rows = 0;
     }
-    std::tm stamp{};
-    if (opts.date || opts.time) {
-      const auto now = std::time(nullptr);
-#if defined(AI_Z_PLATFORM_WINDOWS)
-      localtime_s(&stamp, &now);
-#else
-      localtime_r(&now, &stamp);
-#endif
-    }
+    const auto stamp = opts.date || opts.time ? localTime(std::time(nullptr)) : std::tm{};
     for (auto id : ids) {
       if (interrupted) break;
       const auto gpu = read(id);
@@ -346,10 +422,13 @@ int run(int argc, char** argv) {
   interrupted = 0;
   const auto previous = std::signal(SIGINT, stop);
   const auto inventory = detectBenchmarkGpus();
+  const auto selected = [&](char group) { return opts.groups.find(group) != std::string::npos; };
   ncurses::GpuReader reader(inventory.nvmlCount, inventory.drm,
-                            {.smActivity = opts.groups.find('u') != std::string::npos,
-                             .pcieTraffic = opts.groups.find('t') != std::string::npos,
-                             .pcieLink = false});
+                            {.smActivity = selected('u'),
+                             .pcieTraffic = selected('t'),
+                             .counters = {.power = selected('b'), .durations = selected('r'),
+                                          .pcieLink = selected('l'), .media = selected('a'),
+                                          .fan = selected('f'), .throttling = selected('v')}});
   const int result = monitor(opts, inventory, [&](unsigned id) { return reader.read(id); }, std::cout, std::cerr);
   if (previous != SIG_ERR) std::signal(SIGINT, previous);
   return result;

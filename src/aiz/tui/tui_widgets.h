@@ -16,14 +16,13 @@ Command processKey(char key);
 void updateProcesses(TuiState& state, std::vector<ProcessEntry> rows);
 void filterProcesses(ProcessView& view);
 void cycleGpu(ProcessView& view, std::size_t count);
-void drawGpuSummary(Frame& out, int y, std::size_t index, const TuiState& state, const Config& cfg);
 std::string ramAmount(double usedGiB, double totalGiB, int width, std::optional<double> pct = {});
-int drawOverviewCores(Frame& out, int bottom, int budget, const TuiState& state, const Config& cfg);
 void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::time_point now = SampleClock::now());
 double dashboardRateScale(double peak);
 std::wstring sparkline(const Timeline& history, int space, double scale);
 void drawOverviewHistory(Frame& chart, const CustomViewHistory& history, const Config& cfg,
-                         const Timeline& series, double maximum, TimelineGraphStyle style, Style accent);
+                         const Timeline& series, double maximum, TimelineGraphStyle style, Style accent,
+                         ViewMetric metric, std::size_t gpu);
 void handleMonitoringCommand(TuiState& state, const Config& cfg, Command cmd, const Viewport& vp);
 void renderMonitoring(Frame& frame, int headerWidth, const TuiState& state, const Config& cfg);
 std::wstring busiestCpu(const TelemetrySnapshot& latest);
@@ -51,9 +50,12 @@ void drawHorizontalBarNoClear(Frame& frame, int y, int leftX, int width, double 
                               Style accent, bool segmented = false);
 
 std::optional<std::size_t> selectedCustomView(const TuiState& state, const Config& cfg);
-std::optional<std::size_t> configuredCustomView(const TuiState& state, const Config& cfg);
+std::wstring customDefaultName(const TuiState& state, std::optional<std::size_t> index);
+std::optional<std::size_t> customViewIndex(const TuiState& state, std::string_view id);
 const ViewEntry* highlightedCustomView(const TuiState& state);
 const ViewEntry* currentCustomEntry(const TuiState& state, const Config& cfg);
+bool isBarsView(const TuiState& state, const Config& cfg);
+std::wstring customPreviewTitle(const TuiState& state);
 std::optional<ViewDefinition> activeCustomView(const TuiState& state, const Config& cfg);
 void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd);
 void renderSettings(Frame& frame, const TuiState& state);
@@ -64,9 +66,12 @@ inline double displayTemperature(double celsius, const Config& cfg) {
   return cfg.fahrenheit ? celsius * 1.8 + 32.0 : celsius;
 }
 int maxCustomScroll(const TuiState& state, const Config& cfg, const Viewport& vp);
+void scrollCustomView(TuiState& state, const Config& cfg, Command cmd, const Viewport& vp);
 void renderInferenceEditor(Frame& frame, int top, const TuiState& state);
 std::string& inferenceSetting(InferenceConfig& cfg, int row);
 void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg, int headerWidth);
-void renderCustomViewPicker(Frame& frame, int bodyTop, const TuiState& state, const Config& cfg);
+int customMenuPageSize(const Viewport& vp);
+void renderCustomViewPicker(Frame& frame, const TuiState& state, const Config& cfg);
+void renderCustomAssistant(Frame& frame, const TuiState& state, int x, int y, int width, int bottom);
 
 }  // namespace aiz

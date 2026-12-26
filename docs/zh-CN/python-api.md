@@ -49,6 +49,11 @@
 | `gpu_clock_mhz`, `mem_clock_mhz` | 图形和显存频率（MHz） |
 | `temp_c`, `hotspot_c`, `memory_temp_c` | GPU、结点和显存温度（°C） |
 | `power_watts`, `power_limit_watts`, `voltage_mv` | 功耗、功耗上限和电压 |
+| `power_average_watts`, `power_instant_watts`, `energy_mj` | 一秒平均功耗、瞬时功耗和驱动加载以来的累计能耗（毫焦耳） |
+| `power_cap_ns`, `thermal_throttle_ns` | 功耗和温度限制策略的累计生效时长（纳秒） |
+| `sw_thermal_slowdown_ns`, `hw_thermal_slowdown_ns`, `hw_power_brake_ns` | 软件和硬件热降频以及外部电源制动的累计时长（纳秒） |
+| `jpeg_util_pct`, `ofa_util_pct`, `video_clock_mhz` | JPEG 解码器和光流引擎利用率（百分比）以及视频时钟频率（MHz） |
+| `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | 复位以来的 PCIe 重传次数以及 BAR1 占用量和总容量（字节） |
 | `fan_rpm`, `fan_pct`, `throttled` | 风扇转速、占空比和降频标志 |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | 合并或独立的多媒体活动率 |
 | `gtt_used_gib`, `gtt_total_gib` | 映射给 GPU 的系统内存（GiB） |
@@ -83,5 +88,7 @@ for line in hw.per_gpu_lines:
 `aiz.nvml_gpu_count()` 和 `aiz.rocm_gpu_count()` 返回对应厂商的设备数，库不可用时返回 `None`。`aiz.nvml_read_gpu_name(index)` 返回名称或 `None`。`aiz.nvml_read_telemetry(index)` 返回 `NvmlTelemetry` 或 `None`。两个读取函数均使用 NVML 索引。
 
 `NvmlTelemetry` 提供 `gpu_util_pct`、`mem_util_pct`、`mem_used_gib`、`mem_total_gib`、`power_watts`、`temp_c`、`pstate`、`encoder_util_pct`、`decoder_util_pct`、`gpu_clock_mhz` 和 `mem_clock_mhz`。这里的 `mem_util_pct` 表示显存活动率。容量占用率请用已用和总 GiB 数计算。
+
+`NvmlTelemetry` 和 `GpuTelemetry` 均提供上表中的可选 NVIDIA 计数器。不支持的读数返回 `None`。累计计数器的解读方法见 [GPU 监控](cli.md#gpu-monitoring)。
 
 绑定还提供包含 `value`、`unit` 和 `label` 的 `Sample`，以及带 Linux 传感器字段的 `LinuxGpuTelemetry`。统一 GPU 函数返回 `GpuTelemetry`。

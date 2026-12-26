@@ -10,13 +10,13 @@ Linux と Windows のターミナルで CPU、GPU、メモリの使用状況を�
 ai-z --debug
 ```
 
-**2** で時系列グラフ（Timelines）、**3** で横棒グラフ（H. Bars）、**F5** でプロセス一覧（Processes）を表示します。ダッシュボードで **1** を押すとシステム概要（System Overview）に戻ります。ヘルプは **F1**、終了は **Q** です。
+**2** で時系列グラフ（Timelines）、**3** で DMON、**F5** でプロセス一覧（Processes）を表示します。ダッシュボードで **1** を押すとシステム概要（System Overview）に戻ります。ヘルプは **F1**、終了は **Q** です。
 
 ## ワークロードを監視する {#monitor-a-workload}
 
 モデルを起動し、[時系列グラフ](monitoring.md)で生成速度と GPU の稼働状況を見比べます。VRAM がいっぱいになったら、[プロセス一覧](processes.md)でメモリを確保したプロセスの PID を調べます。デバイスとドライバーは[ハードウェア](hardware.md)で確認できます。
 
-[カスタムビュー](custom-views/index.md)を使うと必要な指標を 1 画面にまとめられます。複数の GPU がある場合は GPU Fleet、小さなターミナルでは Compact Meters が便利です。
+**3** で [DMON](custom-views/index.md#preview-and-import) を開くと GPU の測定値が表で更新されます。**4** で H. Bars やインストール済みのビューを選んだり、独自のビューを作るためのプロンプト例を確認したりできます。
 
 ## ベンチマークを実行する {#run-benchmarks}
 

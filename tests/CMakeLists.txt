@@ -69,6 +69,7 @@ add_executable(ai-z-tests
   test_snapshot.cpp
   test_gpu_compute.cpp
   test_nvidia_specs.cpp
+  test_nvidia_counters.cpp
 )
 target_link_libraries(ai-z-tests PRIVATE aiz-core)
 

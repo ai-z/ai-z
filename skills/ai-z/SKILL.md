@@ -27,25 +27,14 @@ For a benchmark request, run `ai-z --benchmark` to execute all available tests a
 ```json
 {
   "version": 1,
-  "title": "Training monitor",
-  "layout": {
-    "type": "column",
-    "children": [
-      {"type":"timeline","label":"CPU","metric":"cpu.usage","height":3},
-      {"type":"bar","label":"RAM","metric":"ram.usage"},
-      {"type":"repeat","source":"gpus","item":{"type":"column","children":[
-        {"type":"value","label":"GPU","metric":"gpu.name"},
-        {"type":"bar","label":"Compute","metric":"gpu.usage"},
-        {"type":"bar","label":"VRAM","metric":"gpu.vram.usage"}
-      ]}}
-    ]
-  }
+  "title": "DMON",
+  "layout": { "type": "dmon", "groups": "all" }
 }
 ```
 
-3. Use `value` for a reading, `bar` for a percentage and `timeline` for a metric with history. A `row` stacks below its `stackBelow` width. A GPU metric outside a repeat uses the first GPU. Use `cpu.core.*` inside a `cpu.cores` repeat. Keep repeats separate.
+3. Use `value` for a reading, `bar` for a percentage and `timeline` for a metric with history. A `row` stacks below its `stackBelow` width. A GPU metric outside a repeat uses the first GPU. Use `cpu.core.*` inside a `cpu.cores` repeat. Keep repeats separate. For a timestamped row per GPU at each poll, use `{"type":"dmon","groups":"all"}` outside repeats. To select columns, use the group letters from `ai-z dmon --help` and optionally `x` for voltage, GTT and PCIe details. In DMON, Left and Right scroll through metrics, Up and Down browse history, and `V` lets you toggle individual columns.
 4. Run `ai-z --check-view FILE` and address validation errors before installing. The check uses AI-Z's dashboard parser without launching the UI. Optional interactive previews use `ai-z --debug --view FILE` for simulated data and `ai-z --view FILE` for live readings.
-5. To install, put the validated file directly in `views`, creating the folder if needed. To select it for Custom when requested, set `customView=user:filename.json` in the config. AI-Z starts on System Overview. Press `4` for Custom and `4` again for the picker.
+5. To install, put the validated file directly in `views`, creating the folder if needed. AI-Z starts on System Overview. Press `3` for DMON or `4` for Custom. The Custom menu lists H. Bars and installed JSON files. Press `R` to refresh and `Enter` to open a view. Change the default only on request. Under `F4` → Appearance → Default custom view, choose Menu (`customView=builtin:menu`), H. Bars (`customView=builtin:h-bars`) or an installed view (`customView=user:filename.json`).
 
 ## Change preferences
 

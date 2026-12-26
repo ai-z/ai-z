@@ -1,12 +1,15 @@
 #pragma once
 
+#include <aiz/metrics/gpu_sensors.h>
+
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace aiz {
 
-struct NvmlTelemetry {
+// Device counters are populated for individual GPUs only.
+struct NvmlTelemetry : GpuDeviceCounters {
   double gpuUtilPct = 0.0;     // 0..100
   double memUtilPct = 0.0;     // 0..100 (memory controller utilization)
   double memUsedGiB = 0.0;

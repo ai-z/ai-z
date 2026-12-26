@@ -27,6 +27,7 @@ GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
   t.source = "nvml";
   t.name = readNvmlGpuNameForGpu(index).value_or("NVIDIA GPU");
   if (auto nvml = readNvmlTelemetryForGpu(index)) {
+    static_cast<GpuDeviceCounters&>(t) = *nvml;
     t.utilPct = nvml->gpuUtilPct;
     t.memActivityPct = nvml->memUtilPct;
     t.vramUsedGiB = nvml->memUsedGiB;
@@ -38,8 +39,7 @@ GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
     if (nvml->memClockMHz) t.memClockMHz = nvml->memClockMHz;
     if (nvml->encoderUtilPct >= 0) t.encoderUtilPct = nvml->encoderUtilPct;
     if (nvml->decoderUtilPct >= 0) t.decoderUtilPct = nvml->decoderUtilPct;
-  }
-  if (auto link = readNvmlPcieLinkForGpu(index)) {
+  } else if (auto link = readNvmlPcieLinkForGpu(index)) {
     t.pcieLinkGen = link->generation;
     t.pcieLinkWidth = link->width;
   }

@@ -4,13 +4,38 @@
 #include <aiz/metrics/gpu_sensors.h>
 #include <aiz/metrics/ram_usage.h>
 
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace aiz {
 
+// PCIe is full duplex. Compare the busier direction with the negotiated
+// one-way capacity at this poll, before zoom or aggregation can mix link speeds.
+inline std::optional<double> pcieLoadPct(const GpuSensors& gpu) {
+  const auto capacity = gpu.pcieCapacityGBps();
+  if (!capacity || *capacity <= 0) return std::nullopt;
+  double rate = -1;
+  for (const auto value : {gpu.pcieRxMBps, gpu.pcieTxMBps}) {
+    if (value && std::isfinite(*value) && *value >= 0)
+      rate = std::max(rate, *value * (1024.0 * 1024.0 / 1e9));
+  }
+  // With only a combined reading, half the total is a lower bound on
+  // the busier direction. Mark the resulting percentage as an estimate.
+  if (rate < 0 && gpu.pcieCombinedGBps && std::isfinite(*gpu.pcieCombinedGBps))
+    rate = *gpu.pcieCombinedGBps / 2;
+  if (rate < 0) return std::nullopt;
+  return std::min(100.0, 100 * rate / *capacity);
+}
+
+inline bool estimatedPcieLoad(const GpuSensors& gpu) {
+  return gpu.pcieEstimated || (gpu.pcieCombinedGBps && !gpu.pcieRxMBps && !gpu.pcieTxMBps);
+}
+
 struct GpuTelemetrySnapshot : GpuSensors {
+  std::string source;
   std::optional<double> memUtilPct;
   std::optional<double> watts;
   std::optional<double> smActivePct;  // Busy streaming multiprocessors, 0–100%.

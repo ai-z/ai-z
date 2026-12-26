@@ -52,6 +52,20 @@ struct DeviceSnapshot {
   std::optional<std::string> pcie_total;
   std::optional<std::string> pcie_status;
   std::optional<std::string> pstate;
+  std::optional<std::string> jpeg_util;
+  std::optional<std::string> ofa_util;
+  std::optional<std::string> video_clock;
+  std::optional<std::string> power_average;
+  std::optional<std::string> power_instant;
+  std::optional<std::string> energy;
+  std::optional<std::string> power_cap_time;
+  std::optional<std::string> thermal_throttle_time;
+  std::optional<std::string> sw_thermal_slowdown_time;
+  std::optional<std::string> hw_thermal_slowdown_time;
+  std::optional<std::string> hw_power_brake_time;
+  std::optional<std::string> pcie_replay_count;
+  std::optional<std::string> bar1_used;
+  std::optional<std::string> bar1_total;
 
   // CPU-specific
   std::optional<std::string> cpu_util;

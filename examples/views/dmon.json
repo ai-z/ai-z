@@ -1,0 +1,9 @@
+{
+  "$schema": "./view.schema.json",
+  "version": 1,
+  "title": "DMON",
+  "layout": {
+    "type": "dmon",
+    "groups": "all"
+  }
+}

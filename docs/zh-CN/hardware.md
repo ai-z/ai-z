@@ -28,6 +28,6 @@ Hardware 默认打开 **Details**，包括标为不可用的字段。按 **D** �
 
 ## 缺少读数 {#missing-readings}
 
-传感器不可用可能与驱动、权限或构建选项有关。对照 `ai-z --snapshot`、[GPU Fleet 传感器](custom-views/index.md#gpu-board-sensors)和 [AMD Linux 指南](amd-linux.md)。Windows 显卡诊断见[命令行参考](cli.md#windows-diagnostics)。
+传感器不可用可能与驱动、权限或构建选项有关。对照 `ai-z --snapshot`、[DMON 传感器](custom-views/index.md#gpu-board-sensors)和 [AMD Linux 指南](amd-linux.md)。Windows 显卡诊断见[命令行参考](cli.md#windows-diagnostics)。
 
 检测到的 NPU 即使没有对应的基准测试也能出现在报告中。基准测试仅比较 CPU 和 GPU。

@@ -1,6 +1,6 @@
 # Linux 上的 AMD GPU
 
-运行 `ai-z --snapshot` 查看当前驱动提供的传感器。交互式监控见 [GPU Fleet 指南](custom-views/index.md#gpu-board-sensors)。
+运行 `ai-z --snapshot` 查看当前驱动提供的传感器。交互式监控见 [DMON 指南](custom-views/index.md#gpu-board-sensors)。
 
 ## AI-Z 如何获取读数 {#how-ai-z-gets-a-reading}
 

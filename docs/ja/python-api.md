@@ -49,6 +49,11 @@
 | `gpu_clock_mhz`, `mem_clock_mhz` | グラフィックスとメモリのクロック（MHz） |
 | `temp_c`, `hotspot_c`, `memory_temp_c` | GPU、ジャンクション、メモリの温度（°C） |
 | `power_watts`, `power_limit_watts`, `voltage_mv` | 消費電力、電力上限、電圧 |
+| `power_average_watts`, `power_instant_watts`, `energy_mj` | 1 秒平均と瞬時の消費電力、ドライバーの読み込み以降の累積消費エネルギー（ミリジュール） |
+| `power_cap_ns`, `thermal_throttle_ns` | 電力と温度の制限が適用された累積時間（ナノ秒） |
+| `sw_thermal_slowdown_ns`, `hw_thermal_slowdown_ns`, `hw_power_brake_ns` | ソフトウェアとハードウェアによる熱スロットリング、外部電源による制限の累積時間（ナノ秒） |
+| `jpeg_util_pct`, `ofa_util_pct`, `video_clock_mhz` | JPEG デコーダーとオプティカルフローエンジンの稼働率（パーセント）、ビデオクロック周波数（MHz） |
+| `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | リセット以降の PCIe 再送回数と BAR1 の使用量、総容量（バイト） |
 | `fan_rpm`, `fan_pct`, `throttled` | ファン回転数、デューティ比、スロットリングフラグ |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | 統合または個別のマルチメディア稼働率 |
 | `gtt_used_gib`, `gtt_total_gib` | GPU にマップしたシステムメモリ（GiB） |
@@ -83,5 +88,7 @@ for line in hw.per_gpu_lines:
 `aiz.nvml_gpu_count()` と `aiz.rocm_gpu_count()` はベンダーごとのデバイス数を返し、ライブラリが使えない場合は `None` を返します。`aiz.nvml_read_gpu_name(index)` は名前または `None`、`aiz.nvml_read_telemetry(index)` は `NvmlTelemetry` または `None` を返します。両方の読み取り関数に NVML インデックスを渡します。
 
 `NvmlTelemetry` は `gpu_util_pct`、`mem_util_pct`、`mem_used_gib`、`mem_total_gib`、`power_watts`、`temp_c`、`pstate`、`encoder_util_pct`、`decoder_util_pct`、`gpu_clock_mhz`、`mem_clock_mhz` を持ちます。ここで `mem_util_pct` はメモリの稼働率です。占有率は GiB 単位の使用量と総容量から計算します。
+
+`NvmlTelemetry` と `GpuTelemetry` の両方で上表の NVIDIA カウンターを取得できます。未対応の項目は `None` になります。累積カウンターの読み方は [GPU の監視](cli.md#gpu-monitoring)を参照してください。
 
 バインディングには `value`、`unit`、`label` を持つ `Sample` と、Linux センサーのフィールドを持つ `LinuxGpuTelemetry` もあります。統合 GPU 関数は `GpuTelemetry` を返します。

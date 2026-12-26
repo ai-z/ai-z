@@ -42,7 +42,8 @@ TEST_CASE("CPU bars page through a narrow terminal without hiding the other metr
 
   aiz::Frame frame;
   const aiz::Viewport narrow{24, 12};
-  aiz::applyCommand(state, cfg, aiz::Command::ViewBars);
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
+  aiz::applyCommand(state, cfg, aiz::Command::Activate);
   aiz::renderFrame(frame, narrow, state, cfg, false);
   REQUIRE(hasText(frame, L"0 ["));
   REQUIRE(hasText(frame, L"--]"));
@@ -105,7 +106,8 @@ TEST_CASE("CPU bars distinguish processors with the same index in different grou
   aiz::Config cfg;
   aiz::TuiState state;
   state.latest.cpuCores = {{0, 0, 10.0}, {1, 0, 100.0}};
-  aiz::applyCommand(state, cfg, aiz::Command::ViewBars);
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
+  aiz::applyCommand(state, cfg, aiz::Command::Activate);
 
   aiz::Frame frame;
   aiz::renderFrame(frame, {40, 8}, state, cfg, false);

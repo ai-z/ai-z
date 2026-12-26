@@ -28,6 +28,6 @@ Supported NVIDIA drivers can expose architecture, maximum clocks, memory bus wid
 
 ## Missing readings
 
-An unavailable sensor can reflect the driver, permissions or the build. Compare `ai-z --snapshot` with the [GPU Fleet sensors](custom-views/index.md#gpu-board-sensors) and the [AMD Linux guide](amd-linux.md). For Windows graphics diagnostics, see the [CLI reference](cli.md#windows-diagnostics).
+An unavailable sensor can reflect the driver, permissions or the build. Compare `ai-z --snapshot` with the [DMON sensors](custom-views/index.md#gpu-board-sensors) and the [AMD Linux guide](amd-linux.md). For Windows graphics diagnostics, see the [CLI reference](cli.md#windows-diagnostics).
 
 A detected NPU can appear in the hardware report even when there is no corresponding benchmark. The benchmark comparison covers CPUs and GPUs.

@@ -1,16 +1,17 @@
 # 自定义视图
 
-AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timelines，`3` 打开 H. Bars，`4` 打开 Custom。通过 `--view` 传入的文件会直接打开。
+AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timelines，`3` 打开 DMON，`4` 打开 Custom。通过 `--view` 传入的文件会直接打开。
 
 ## 跟踪单块 GPU {#follow-one-gpu}
 
-多 GPU 系统中，按 `Tab` 从 **All GPUs** 依次切换到各设备，再回到 **All GPUs**。本次会话的三个内置仪表盘和 **Processes** 共用该选择。至少有两块 GPU 时才显示选择器。自定义 JSON 仪表盘保留各自的设备绑定。
+多 GPU 系统中，按 `Tab` 从 **All GPUs** 依次切换到各设备，再回到 **All GPUs**。本次会话的概览、Timelines、DMON、H. Bars和 **Processes** 共用该选择。至少有两块 GPU 时才显示选择器。自定义 JSON 仪表盘保留各自的设备绑定。
 
 | 视图 | 选中 GPU 后的变化 |
 | --- | --- |
-| `1` System Overview | 标记指向该行。可对比各设备的负载、已用和可用显存、功耗与温度。 |
+| `1` System Overview | 时间线、DMON 采样记录和进程列表会同时切换到所选 GPU。CPU 和磁盘图表仍然可见。 |
 | `2` Timelines | GPU 图表使用所选设备的样本。主机指标和模型服务器仍各自显示。 |
-| `3` H. Bars | 在 **All GPUs** 下对照各卡实时条形图，或选一块卡单独查看。只有一块卡时自动展开。 |
+| `3` DMON | 设备列表和采样历史仅显示所选 GPU，编号保持不变。 |
+| `4` H. Bars | 在 Custom 中选择 H. Bars，查看全部 GPU 或单个设备的实时条形图。 |
 | `F5` Processes | 列表只显示该 GPU 的进程。按 `G` 取消设备选择并加入 CPU 进程。 |
 
 在 **All GPUs** 中，**Total PCIe** 只汇总提供分方向流量的设备。合并的 RX+TX 单独成行，系统级计数器标为 **System PCIe**。
@@ -21,6 +22,10 @@ AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timeli
 
 左列显示各 GPU 当前 PCIe 代际和通道数。**RX** 表示 GPU 接收流量，**TX** 表示发送流量。波浪号（～）标记估算值。驱动只报告合计速率时显示 **RX+TX**。暂停并移动光标可查看选定时刻的链路和流量。空间允许时还显示显存、温度、功耗和频率。
 
+在每个 GPU 的 **Usage** 时间线上，如果 **PCIe** 负载较高，红色部分会延伸到该百分比。例如 GPU 使用率为 25%、PCIe 负载为 80% 时，红段从 25% 延伸到 80%。**Avg** 和 **Peak** 仍表示 GPU 使用率的平均值和峰值。设备框较小时，PCIe 百分比显示在图表上方。
+
+每次采样时，AI-Z 取 RX 和 TX 中较高的速率，除以当时链路在该方向上的理论带宽。如果只有 **RX+TX**，则用合计速率除以单向理论带宽的两倍，得到以 `~` 标记的负载下限。叠加显示需要该 GPU 的链路带宽和流量数据。在 Timelines 按 **V**，关闭**图表 → 在 GPU 使用率上叠加 PCIe**，再按 **S** 即可隐藏。单独的 RX 和 TX 图表各有独立开关。
+
 **Usage** 表示 GPU 的繁忙程度。支持 [SM 利用率](https://docs.nvidia.com/deploy/nvml-api/620/api/group__nvmlGpmEnums.html)的 NVIDIA 设备上，**SM** 表示忙碌的流式多处理器占比。每个 SM 包含一组着色器核心。即使只用少数组，GPU 也可能很忙。没有计数器时显示 **SM N/A**，使用率图占满高度。
 
 **CPU** 框中 **Usage** 和 **Hottest Core** 共用时间线。常规颜色显示总使用率，红色延伸到最忙逻辑 CPU 的使用率。例如总使用率 25%、最忙核心 80% 时，红段从 25% 到 80%，分界按终端行取整。暂停并移动光标可读取同一时刻的两个百分比。下方 **RAM** 行显示该时刻的已用和总内存。空间允许时，**Avg** 和 **Peak** 显示 CPU 总使用率统计。
@@ -29,11 +34,11 @@ AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timeli
 
 **I/O** 中 **Disk Read** 位于 **Disk Write** 上方，两图共用刻度。点表示零，空白表示缺样。按 `V` 启用 **Net RX** 和 **Net TX**，再按 `S` 添加网络历史。在 **Activity** 按一次 `T` 返回 **Saved** 图表。
 
-按 `3` 切换到 **H. Bars**，在相同的设备框中查看当前值。条形图共用百分比刻度。速率、温度和频率的满格值见 **Scale**。未填充的点线表示零，缺失值仅显示 **N/A**。暂停 Timelines 时 H. Bars 仍实时更新。
+在 Custom（`4`）中选择 **H. Bars**，在相同的设备框中查看当前值。条形图共用百分比刻度。速率、温度和频率的满格值见 **Scale**。未填充的点线表示零，缺失值仅显示 **N/A**。暂停 Timelines 时 H. Bars 仍实时更新。
 
 在 **Activity** 预设下，驱动提供数据且空间足够时，GPU 框会增加内存控制器（**MCtrl**）、编码器（**Enc**）和解码器（**Dec**）活动条。只报告视频总活动率的设备显示一条 **Video**。
 
-**CPU** 框汇总总使用率、最忙核心、内存和各核心仪表。RAM 条显示占用率。三个内置仪表盘按操作系统报告的容量，以十进制 GB 显示已用及总内存。**I/O** 框将磁盘读写、网络接收（**Net RX**）与发送（**Net TX**）各配成一组。每组共用按历史最高速率确定的刻度，便于比较方向。小速率用 KB/s。80×24 有四块 GPU 时按 `Page Down` 查看 CPU 和 I/O。
+**CPU** 框汇总总使用率、最忙核心、内存和各核心仪表。RAM 条显示占用率。System Overview、Timelines 和 H. Bars 按操作系统报告的容量，以十进制 GB 显示已用及总内存。**I/O** 框将磁盘读写、网络接收（**Net RX**）与发送（**Net TX**）各配成一组。每组共用按历史最高速率确定的刻度，便于比较方向。小速率用 KB/s。80×24 有四块 GPU 时按 `Page Down` 查看 CPU 和 I/O。
 
 在任一视图用 `↑` 和 `↓` 选择设备，按 `Enter` 折叠或展开。实时模式下 `←` 折叠，`→` 展开。会话中各设备独立保留状态，切换预设或筛选 GPU 也不变。设备框高于屏幕时，方向键先滚动框内指标再移到下一设备。Page Up 和 Page Down 翻页。
 
@@ -64,9 +69,9 @@ AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timeli
 
 在仪表盘顶部按 `V`。用方向键移动并改值，空格切换选项，Tab 切换区域。宽终端在设置旁显示实时预览。按 `S` 保存，`Esc` 放弃修改。按 `D` 恢复当前视图默认值，再按 `S` 保存。
 
-System Overview 随终端大小调整。多出的行显示 GPU 负载历史、较大的 CPU 和 I/O 图，能放下完整网格时还显示各核心仪表。屏幕较矮时网络图简化为实时速率。概览按时间分组，沿用 Timelines 的 Max 或 Avg 设置及速率刻度。图越窄，每列可能包含越多读数。暂停或缩放 Timelines 时，概览仍按 **F4** 设置的时长实时更新。
+**System Overview** 左侧显示 GPU、CPU 和磁盘时间线。右侧的 DMON 每次采样为每个 GPU 追加一行，显示 GPU 和显存使用率、PCIe 接收和发送速率（或合计速率）、功耗、温度和核心频率。按 **←** 和 **→** 可查看其余列。终端宽度不足 72 列时，面板上下排列。按 **Page Down** 可查看下方的面板。暂停或缩放 Timelines 时，概览仍会实时更新。
 
-在 **System Overview** 设置中可隐藏面板，按 CPU 或 RAM 排列进程。**Top processes → Rows** 设为 **Automatic** 最多显示 32 个进程，也可指定固定数量。调整窗口大小不影响保存的设置。Timelines 和 H. Bars 各有独立的指标列表。Timelines 另有图表和峰值设置。
+**Top GPU processes** 最多显示 4 个进程，终端较矮时显示 3 个。按 GPU 使用率从高到低排序，使用率相同时优先显示显存占用较多的进程。无法获取各进程的 GPU 使用率时，按显存占用排序。按 `V` 可单独开关面板和 DMON 指标或设置行数。在自定义 JSON 中，将 `"sortBy": "gpu"` 添加到 `processTable` 即可使用相同的排序方式。
 
 自定义视图按 JSON 布局生成控件。给行或列加标题即可成组隐藏组件。重复布局的各设备共享设置。列数是上限，窄终端可纵向堆叠。AI-Z 将偏好写入 `config.ini`，保留 JSON 文件原样。每次导入的副本各有设置，同名也互不影响。
 
@@ -78,11 +83,11 @@ System Overview 随终端大小调整。多出的行显示 GPU 负载历史、�
 
 [编程助手指南](../assistants.md)提供可复制的请求示例，用于检查监控数据、起草仪表盘或更改偏好设置。
 
-按 `F4` 打开 **Config**。在设置下方的 **Use AI-Z with your coding assistant** 区域点击 **P Copy AI prompt** 或按 `P`。将文本粘贴到能访问同一机器的 Claude Code、Codex、Copilot 等助手中，附上类似下面的请求。
+在 **Custom** 菜单或 **Config**（`F4`）中，点击 **P 复制 AI 提示词** 或按 `P`。Custom 菜单提供设计仪表盘的示例。将提示词粘贴到可以访问同一台机器的 Codex、Claude Code、Copilot 等助手中，再添加具体需求，例如
 
 > 创建名为 Training 的仪表盘，包含 CPU 历史和每块 GPU 的显存条。验证后将其设为当前 Custom 视图。
 
-提示词会指明正在运行的可执行文件和读取内置指南的方法。剪贴板中不含设置或监控数据。助手需要执行本地命令的权限，修改时还需写文件的权限。外部编辑后重启 AI-Z，按 `4` 打开所选仪表盘。
+提示词包含运行中的程序路径和读取内置指南的方法，不包含设置或监控数据。助手需要执行本地命令的权限，修改时还需写文件的权限。安装仪表盘后，按 `4` 打开 Custom，按 `R` 刷新列表。从外部修改配置文件后请重启 AI-Z。
 
 剪贴板不可用时，使用监控时的同一可执行文件运行 `ai-z --agent prompt`，复制输出。Linux 支持 `wl-copy`、`xclip`、`xsel` 或接受 OSC 52 剪贴板请求的终端。
 
@@ -97,11 +102,21 @@ System Overview 随终端大小调整。多出的行显示 GPU 负载历史、�
 
 ## 预览和导入 {#preview-and-import}
 
-1. 按 `4` 打开 Custom。再按 `4` 或 `Enter` 打开选择器。
-2. 高亮视图后按 `4` 预览。用 `Left` 和 `Right` 浏览，按 `Enter` 保存并打开，或按 `Esc` 直接返回。
+按 `3` 打开 **DMON**。表格顶部列出 GPU 编号和名称，每次采样时为每块 GPU 追加一行带时间戳的读数。最新读数显示在底部。按 `F4`，通过**历史采样数**设置保留的采样次数。
+
+- 按 `←` 或 `→` 横向滚动指标列，时间和 GPU 编号保持固定。列范围旁的箭头表示该方向还有更多指标。
+- 按 `↑` 或 `↓` 逐行查看历史记录，或按 `Page Up` 和 `Page Down` 翻页。回到底部后，表格会继续自动跟随最新读数。
+- 按 `V` 单独选择指标。`Tab` 跳到下一组，按 `Space` 切换当前指标的显示状态，`S` 保存。选择会应用到全部历史记录。
+
+DMON 默认显示 [`ai-z dmon -s all`](../cli.md#gpu-monitoring) 的所有列，以及电压、GTT 内存、PCIe 容量、负载和计数器状态。不可用的读数显示为 `-`。在 JSON 的重复块外使用 `{"type":"dmon","groups":"all"}`。可按显示顺序用组字母替换 `all`，例如 `pucmt`。仪表盘专用的 `x` 组包含额外的传感器读数。
+
+[![自定义视图菜单，左侧为 H. Bars 和三个用户仪表盘，右侧为编程助手提示词示例](../../../screenshots/custom-menu.png)](../../../screenshots/custom-menu.png)
+
+1. 按 `4` 打开 **Custom** 菜单。用方向键选择 H. Bars 或已安装的视图，按 `Enter` 打开。如果直接打开了某个视图，再按 `4` 返回菜单。
+2. 按 `4` 预览选中的视图。用 `Left` 和 `Right` 浏览，按 `Enter` 打开，或按 `Esc` 返回菜单。
 3. 在 Custom 或选择器按 `I`，粘贴本地 JSON 路径或 HTTPS 直链（如 GitHub **Raw** 链接）。AI-Z 验证文件并保存本地副本。按 `Enter` 选中导入的仪表盘，之后可离线使用。
 
-按 `5` 循环切换自定义仪表盘。本次会话中 `4` 返回上次浏览的仪表盘。选择器会跨重启记住明确选中的视图。
+按 `5` 循环切换仪表盘。打开或预览视图不会更改默认设置。要指定按 `4` 时打开的页面，请前往 **F4 → 外观 → 默认自定义视图**，用 **←** 或 **→** 选择**菜单**（默认）、**H. Bars** 或已安装的视图。按 **S** 保存。如果保存的视图丢失或无效，AI-Z 会打开菜单。
 
 ## 制作仪表盘 {#make-a-dashboard}
 
@@ -123,7 +138,7 @@ System Overview 随终端大小调整。多出的行显示 GPU 负载历史、�
 
 运行 `ai-z --view dashboard.json` 即可预览，无需导入。加 `--debug` 可使用模拟数据。分享时可发送 JSON 文件或提供 HTTPS 直链。
 
-GPU Fleet 分开显示内存控制器活动率（`gpu.memory.activity`）和显存占用率，还提供显存频率（`gpu.memory.clock`，MHz）和 PCIe 吞吐量（`gpu.pcie.rx`、`gpu.pcie.tx`，MB/s）。这些指标都支持 `value` 和 `timeline`，内存活动率还支持 `bar`。
+自定义视图可分开显示内存控制器活动率（`gpu.memory.activity`）和显存占用率，还提供显存频率（`gpu.memory.clock`，MHz）和 PCIe 吞吐量（`gpu.pcie.rx`、`gpu.pcie.tx`，MB/s）。这些指标都支持 `value` 和 `timeline`，内存活动率还支持 `bar`。
 
 ## LLM 推理 {#llm-inference}
 
@@ -189,7 +204,7 @@ Linux 上，AI-Z 每五秒检查一次当前用户的进程，将监听套接字
 
 ## 视频活动 {#video-activity}
 
-添加 `{ "type": "gpuVideoBars" }` 获得与 GPU Fleet 相同的视频条。在 `gpus` 重复块内，各卡独立选择显示方式。块外使用第一块 GPU。
+添加 `{ "type": "gpuVideoBars" }` 按设备显示视频条。在 `gpus` 重复块内，各卡独立选择显示方式。块外使用第一块 GPU。
 
 - 只提供视频总活动率的 Radeon 显示一条 **Video (VCN)**，空闲为 0% 时也显示。
 - 支持独立利用率的 GPU（如部分 NVIDIA 显卡）分别显示 **Encoder** 和 **Decoder**。不可用时显示 `N/A`。
@@ -198,7 +213,7 @@ Linux 上，AI-Z 每五秒检查一次当前用户的进程，将监听套接字
 
 ## GPU 板载传感器 {#gpu-board-sensors}
 
-打开 **GPU Fleet**，或在仓库根目录运行 `./build/ai-z --view examples/views/gpu-fleet.json`。向下滚动到 **Board sensors**。以下指标均可在 `gpus` 重复块中使用。缺失样本在时间线上留空，空闲时的零值仍会绘制。
+按 `3` 打开 **DMON**，或在仓库根目录运行 `./build/ai-z --view examples/views/dmon.json`。要在自己的布局中显示单项读数，可在 `gpus` 重复块中使用以下指标 ID。时间线会区分缺失样本和实测零值。
 
 | 指标 | 组件 | 含义 |
 | --- | --- | --- |
@@ -218,7 +233,7 @@ Linux 上 AMD SMI 可用时提供设备 ECC 错误总数，回退到 sysfs 时�
 
 ## PCIe 读数 {#pcie-readings}
 
-GPU Fleet 显示各卡协商的链路和实际流量。例如 Gen4 x16 每方向理论带宽为 31.5 GB/s。即使 GPU 没有传输数据，链路也可能保持该速度。
+DMON 显示各卡协商的链路和实际流量。例如 Gen4 x16 每方向理论带宽为 31.5 GB/s。即使 GPU 没有传输数据，链路也可能保持该速度。
 
 | 指标 | 组件 | 含义 |
 | --- | --- | --- |
@@ -241,16 +256,13 @@ RX 和 TX 组件沿用 AI-Z 的 MB/s 定义，每 MB 为 1,048,576 字节。容�
 支持的 NVIDIA GPU 使用 NVML，Linux 上支持的 Intel GPU 使用 Level Zero Sysman。Intel 需要构建时具备 Level Zero 头文件（Ubuntu 上不用 vcpkg 时为 `libze-dev`），并安装 Intel Level Zero 驱动。若 Intel 计数器仅限 root 读取（如使用 Xe 驱动的 Arc Pro B60），请明确使用 `sudo` 运行可信的 AI-Z 构建。例如，在仓库根目录执行以下命令。
 
 ```sh
-sudo ./build/ai-z --view examples/views/gpu-fleet.json
+sudo ./build/ai-z --view examples/views/dmon.json
 ```
 
-无需额外服务或安装 `xpu-smi`。AI-Z 不会自行提权，读不到计数器时组件显示 `N/A`。
+无需额外服务或安装 `xpu-smi`。计数器不可读时，DMON 显示 `-`，单个数值组件显示 `N/A`。
 
 ## 预设和架构定义 {#presets-and-schema}
 
-- [Compute Grid](../../../examples/views/compute-grid.json) 显示 CPU、RAM、GPU 和功耗时间线。
-- [GPU Fleet](../../../examples/views/gpu-fleet.json) 为每块 GPU 显示一张卡片。
-- [System Overview](../../../examples/views/system-overview.json) 包括 LLM 推理、CPU、内存、I/O 和主要进程。
-- [Compact Meters](../../../examples/views/compact-meters.json) 显示各核心条形图和简短的 GPU 摘要。
+下载 [DMON 示例](../../../examples/views/dmon.json)，修改指标组或添加其他组件。按 `1` 仍可打开 System Overview。
 
 将 [JSON 架构文件](../../../examples/views/view.schema.json)与下载的预设放在同一目录，可在编辑器中进行验证。请大模型起草视图时，提供该架构文件和 [AI-Z 自定义视图技能](https://github.com/ai-z/ai-z/blob/master/.github/skills/ai-z-custom-views/SKILL.md)。

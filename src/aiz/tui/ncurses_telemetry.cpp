@@ -804,11 +804,12 @@ std::vector<double> readCpuTemperatures() {
   return temperatures;
 }
 
-std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, bool includeLink) {
+std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, nvml::CounterSelection selected) {
   GpuTelemetry t;
   bool any = false;
 
-  if (const auto nv = readNvmlTelemetryForGpu(index)) {
+  if (const auto nv = nvml::readTelemetry(index, selected)) {
+    static_cast<GpuDeviceCounters&>(t) = *nv;
     t.utilPct = nv->gpuUtilPct;
     t.memUtilPct = nv->memUtilPct;
     t.memActivityPct = nv->memUtilPct;
@@ -826,7 +827,7 @@ std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, bool includ
   }
 
   // Query PCIe link info independently: telemetry calls can fail while link queries still work.
-  if (includeLink) {
+  if (!any && selected.pcieLink) {
     if (const auto link = readNvmlPcieLinkForGpu(index)) {
       t.pcieLinkWidth = link->width;
       t.pcieLinkGen = link->generation;

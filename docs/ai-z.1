@@ -61,7 +61,10 @@ Stop after N samples per selected GPU.
 .TP
 .BI "\-s, \-\-select " GROUPS
 Combine p (power and temperatures), u (utilization), c (clocks),
-m (VRAM), t (PCIe traffic), e (ECC errors), v (throttling) and f (fan).
+m (VRAM), t (PCIe traffic), e (ECC errors), v (throttling), f (fan),
+b (P-state, power and cumulative energy), r (throttling durations),
+l (PCIe link, replays and BAR1 memory) and a (JPEG, optical flow and video clock).
+Energy is in millijoules and throttling times are in nanoseconds.
 The default is puc. Use all for every group.
 .TP
 .BI "\-o, \-\-options " DT
@@ -117,15 +120,21 @@ System Overview, the default home screen.
 Timelines.
 .TP
 .B 3
-H. Bars.
+DMON. A timestamped row is added for each GPU at every poll.
+Use Left and Right to scroll columns, Up and Down to review history,
+and V to toggle metrics. Return to the bottom to follow new samples.
 .TP
 .B 4
-Open Custom. Press 4 again or Enter to choose a dashboard.
-In the picker, press 4 to preview, then use Left/Right to browse, Enter to save and open, or Esc to return.
-Press I in Custom or the picker to import a local JSON file or a direct HTTPS link to one.
+Open Custom. The menu lists H. Bars and installed dashboards.
+Use Up and Down to select a view and Enter to open it. Press 4 to preview,
+Left and Right to browse previews, or Esc to return.
+In the menu, P copies the coding assistant prompt and R refreshes the list.
+Press I to import a local JSON file or a direct HTTPS link to one.
+Under F4, Appearance, Default custom view, select Menu or a dashboard
+and press S to save. From an open dashboard, press 4 to return to the menu.
 .TP
 .B 5
-Cycle through custom dashboards. Key 4 returns to the last one visited in this session.
+Cycle through custom dashboards without changing the default.
 .TP
 .B V
 Configure the current dashboard. Wide terminals show a live preview.
@@ -133,8 +142,8 @@ Use arrows and Space to edit, Tab to change sections, D to reset this view,
 S to save or Esc to cancel. Custom view preferences are stored separately from the JSON file.
 .SH MONITORING
 On systems with multiple GPUs, Tab cycles through all GPUs and individual
-devices. System Overview highlights the selection, Timelines shows its
-history, H. Bars shows its live meters and Processes filters the list.
+devices. System Overview, Timelines, DMON, H. Bars and Processes
+follow the selected GPU. DMON keeps its original GPU index.
 The selection lasts for the current session.
 .PP
 Timelines opens on Activity with GPU usage and, on supported NVIDIA

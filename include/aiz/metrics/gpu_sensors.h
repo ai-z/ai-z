@@ -6,8 +6,33 @@
 
 namespace aiz {
 
+// Per-device readings shared by the NVML collector and unified GPU samples.
+// Keep cumulative counters as integers so callers can take exact deltas.
+struct GpuDeviceCounters {
+  std::optional<double> jpegUtilPct;
+  std::optional<double> ofaUtilPct;
+  std::optional<unsigned int> videoClockMHz;
+  std::optional<unsigned int> fanRpm;
+  std::optional<double> fanPct;
+  std::optional<double> powerLimitWatts;
+  std::optional<double> powerAverageWatts;  // One-second average.
+  std::optional<double> powerInstantWatts;
+  std::optional<std::uint64_t> energyMilliJoules;  // Since driver load.
+  std::optional<bool> throttled;
+  std::optional<std::uint64_t> powerCapNs;
+  std::optional<std::uint64_t> thermalThrottleNs;
+  std::optional<std::uint64_t> swThermalSlowdownNs;
+  std::optional<std::uint64_t> hwThermalSlowdownNs;
+  std::optional<std::uint64_t> hwPowerBrakeNs;
+  std::optional<unsigned int> pcieLinkWidth;
+  std::optional<unsigned int> pcieLinkGen;
+  std::optional<std::uint64_t> pcieReplayCount;
+  std::optional<std::uint64_t> bar1UsedBytes;
+  std::optional<std::uint64_t> bar1TotalBytes;
+};
+
 // Shared by the Linux collectors, single-shot API and TUI. Missing samples stay optional.
-struct GpuSensors {
+struct GpuSensors : GpuDeviceCounters {
   // Percent (0..100).
   std::optional<double> utilPct;
   std::optional<double> memActivityPct;
@@ -21,11 +46,7 @@ struct GpuSensors {
 
   std::optional<double> hotspotC;
   std::optional<double> memoryTempC;
-  std::optional<double> powerLimitWatts;
-  std::optional<unsigned int> fanRpm;
-  std::optional<double> fanPct;
   std::optional<unsigned int> voltageMv;
-  std::optional<bool> throttled;
   std::optional<double> videoActivityPct;  // Combined multimedia engine activity
   std::optional<double> gttUsedGiB;
   std::optional<double> gttTotalGiB;
@@ -43,10 +64,6 @@ struct GpuSensors {
 
   // Best-effort textual state.
   std::string pstate;
-
-  // PCIe link info (if known).
-  std::optional<unsigned int> pcieLinkWidth;
-  std::optional<unsigned int> pcieLinkGen;
 
   std::optional<double> pcieRxMBps;
   std::optional<double> pcieTxMBps;

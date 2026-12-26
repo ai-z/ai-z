@@ -239,6 +239,19 @@ def test_rocm_functions():
     assert count is None or isinstance(count, int)
 
 
+def test_optional_device_counters():
+    import aiz
+
+    for sample in (aiz.GpuTelemetry(), aiz.NvmlTelemetry()):
+        for key in ("jpeg_util_pct", "ofa_util_pct", "video_clock_mhz", "fan_pct",
+                    "fan_rpm", "power_limit_watts", "power_average_watts",
+                    "power_instant_watts", "energy_mj", "throttled", "power_cap_ns",
+                    "thermal_throttle_ns", "sw_thermal_slowdown_ns",
+                    "hw_thermal_slowdown_ns", "hw_power_brake_ns", "pcie_link_gen",
+                    "pcie_link_width", "pcie_replay_count", "bar1_used_bytes", "bar1_total_bytes"):
+            assert getattr(sample, key) is None
+
+
 def test_gpu_sensor_fields():
     import aiz
 

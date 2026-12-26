@@ -4,7 +4,7 @@
 
 ## 查找任务 {#find-a-workload}
 
-1. 在多 GPU 系统上，按 **Tab** 在全部 GPU 和单个设备间切换。选择与 System Overview、Timelines 和 H. Bars 共享。按 **G** 取消设备选择并显示 CPU 进程，方便查找刚启动、尚未分配显存的任务。
+1. 在多 GPU 系统上，按 **Tab** 在全部 GPU 和单个设备间切换。选择与 System Overview、Timelines、DMON 和 H. Bars 共享。按 **G** 取消设备选择并显示 CPU 进程，方便查找刚启动、尚未分配显存的任务。
 2. 按 **/** 后输入 PID、进程名、部分命令、推理引擎或模型名。按 **Enter** 保留筛选条件。
 3. 用方向键或 Page Up、Page Down 选中一行。按 **P** 将该 PID 固定在匹配行顶部，再按 **P** 取消固定。
 

@@ -1,7 +1,11 @@
 #include "test_framework.h"
 #include "../src/aiz/hw/nvidia_specs.h"
+#include "../src/aiz/metrics/nvidia_gpm.h"
+#include <aiz/metrics/nvidia_nvml.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <thread>
 
 namespace {
 
@@ -14,6 +18,38 @@ std::string specsText(const NvidiaSpecs& specs) {
   for (const auto& line : lines) result += line + "\n";
   return result;
 }
+
+#if defined(AI_Z_PLATFORM_LINUX)
+TEST_CASE("NVIDIA hardware probes retain GPU details while the dashboard starts SM sampling") {
+  const char* run = std::getenv("AI_Z_TEST_NVML");
+  if (!run || std::string_view(run) != "1") return;
+  const auto count = aiz::nvmlGpuCount();
+  REQUIRE(count.value_or(0) > 0);
+  const auto name = aiz::readNvmlGpuNameForGpuNoFork(0);
+  REQUIRE(name.has_value());
+  const auto baseline = aiz::hw::readNvmlSpecs(0);
+  REQUIRE(baseline.has_value());
+
+  // Exercise the short-lived in-process NVML sessions that overlap the
+  // forked inventory and spec calls at startup, even on GPUs without GPM.
+  std::jthread sampler([](std::stop_token stop) {
+    while (!stop.stop_requested()) {
+      auto sm = aiz::makeNvmlSmSampler(0);
+      if (sm) sm();
+      aiz::readNvmlGpuNameForGpuNoFork(0);
+    }
+  });
+  for (int i = 0; i < 5; ++i) {
+    REQUIRE(aiz::nvmlGpuCount() == count);
+    const auto specs = aiz::hw::readNvmlSpecs(0);
+    REQUIRE(specs.has_value());
+    REQUIRE(specs->name == *name);
+    REQUIRE(specs->architecture == baseline->architecture);
+    REQUIRE(specs->cores == baseline->cores);
+    REQUIRE(specs->memoryBytes == baseline->memoryBytes);
+  }
+}
+#endif
 
 TEST_CASE("NVML performance modes report peak transfer rates across all memory states") {
   using aiz::hw::maxTransferRateMTs;

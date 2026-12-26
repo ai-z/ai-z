@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "title": "System Overview",
+  "layout": {
+    "type": "row",
+    "stackBelow": 72,
+    "children": [
+      {
+        "type": "column",
+        "children": [
+          {
+            "type": "repeat",
+            "source": "gpus",
+            "item": { "type": "timeline", "label": "GPU usage", "metric": "gpu.usage" }
+          },
+          { "type": "timeline", "label": "CPU history", "metric": "cpu.usage" },
+          { "type": "value", "label": "RAM used / total", "metric": "ram.summary" },
+          { "type": "timeline", "label": "Disk read", "metric": "disk.read" },
+          { "type": "timeline", "label": "Disk write", "metric": "disk.write" },
+          { "type": "inferencePanel" }
+        ]
+      },
+      {
+        "type": "column",
+        "children": [
+          { "type": "dmon", "groups": "umtpc" },
+          { "type": "processTable", "label": "Top GPU processes", "sortBy": "gpu", "rows": 4 }
+        ]
+      }
+    ]
+  }
+}

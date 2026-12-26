@@ -199,7 +199,7 @@ GpuReader::~GpuReader() {
 
 std::optional<GpuTelemetry> GpuReader::read(unsigned int index) {
   if (index < smCounters_.size()) {
-    auto gpu = readNvmlGpuTelemetry(index, options_.pcieLink);
+    auto gpu = readNvmlGpuTelemetry(index, options_.counters);
     if (options_.smActivity && gpu) {
       auto& counter = smCounters_[index];
       if (!counter) counter = makeNvmlSmSampler(index);

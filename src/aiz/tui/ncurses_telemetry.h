@@ -1,7 +1,8 @@
 #pragma once
 
+#include "../metrics/nvidia_counters.h"
 #include <aiz/metrics/ram_usage.h>
-#include <aiz/metrics/gpu_sensors.h>
+#include <aiz/tui/telemetry.h>
 
 #include <cstdint>
 #include <optional>
@@ -23,15 +24,11 @@ struct WindowsGpuProcessInfo {
 std::vector<WindowsGpuProcessInfo> readWindowsGpuProcessList();
 #endif
 
-struct GpuTelemetry : GpuSensors {
-  std::optional<double> memUtilPct;
-  std::optional<double> watts;
+struct GpuTelemetry : GpuTelemetrySnapshot {
   std::string name;
-  std::string source;
-  std::optional<double> smActivePct;  // Busy streaming multiprocessors, 0–100%.
 };
 
-std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, bool includeLink);
+std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, nvml::CounterSelection selected);
 #if defined(AI_Z_PLATFORM_WINDOWS)
 std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::optional<std::uint64_t> luid);
 #endif

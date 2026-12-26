@@ -388,7 +388,7 @@ static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme, ftxui
 }
 
 // Map FTXUI events to our Command enum
-static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
+static Command eventToCommand(const ftxui::Event& event, Screen currentScreen, bool bars) {
   using namespace ftxui;
   
   // Q always quits outside text entry.
@@ -427,7 +427,7 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
   }
   
   if (event == Event::Tab && (currentScreen == Screen::Overview || currentScreen == Screen::Timelines ||
-                              currentScreen == Screen::Processes)) return Command::CycleGpu;
+                              currentScreen == Screen::Dmon || bars || currentScreen == Screen::Processes)) return Command::CycleGpu;
   if (currentScreen == Screen::Processes) {
     if (event == Event::PageUp) return Command::ProcessPageUp;
     if (event == Event::PageDown) return Command::ProcessPageDown;
@@ -469,26 +469,25 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen) {
     if (event == Event::Character('2')) {
       return Command::BenchReport;
     }
-  } else if (currentScreen == Screen::Timelines || isCustomDashboard(currentScreen)) {
+  } else if (currentScreen == Screen::Timelines || isCustomDashboard(currentScreen) || currentScreen == Screen::CustomPicker) {
     if (event == Event::Character('1')) return Command::ViewOverview;
     if (event == Event::Character('2')) return Command::ViewTimelines;
-    if (event == Event::Character('3')) return Command::ViewBars;
+    if (event == Event::Character('3')) return Command::ViewDmon;
     if (event == Event::Character('4'))
       return currentScreen == Screen::Custom ? Command::ChooseCustomView : Command::ViewCustom;
     if (event == Event::Character('5')) return Command::CycleCustomViews;
     if (event == Event::v || event == Event::V) return Command::ConfigureView;
   }
-  if (currentScreen == Screen::CustomPicker && event == Event::Character('4')) return Command::ViewCustom;
   if (currentScreen == Screen::Help) {
     if (event == Event::Tab) return Command::NextSection;
     if (event == Event::PageUp) return Command::HelpPageUp;
     if (event == Event::PageDown) return Command::HelpPageDown;
   }
-  if (isCustomDashboard(currentScreen) || currentScreen == Screen::CustomPicker) {
+  if ((!bars && isCustomDashboard(currentScreen)) || currentScreen == Screen::CustomPicker) {
     if (event == Event::PageUp) return Command::CustomPageUp;
     if (event == Event::PageDown) return Command::CustomPageDown;
   }
-  if (currentScreen == Screen::Timelines) {
+  if (currentScreen == Screen::Timelines || bars) {
     if (event == Event::Character('[')) return Command::ZoomOut;
     if (event == Event::Character(']')) return Command::ZoomIn;
     if (event == Event::Character('0')) return Command::ResetZoom;
@@ -873,7 +872,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       return true;
     }
 
-    if (state.screen == Screen::Config) {
+    if (state.screen == Screen::Config || (inViewPicker() && !state.customImportEditing)) {
       bool copy = event == ftxui::Event::p || event == ftxui::Event::P;
       if (event.is_mouse()) {
         const auto& mouse = event.mouse();
@@ -929,6 +928,16 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       }
       return true;
     }
+    if (inViewPicker() && (event == ftxui::Event::r || event == ftxui::Event::R)) {
+      const auto* selected = highlightedCustomView(state);
+      const auto id = selected ? selected->id : std::string{};
+      state.customViews = loadCustomViews(viewsDir);
+      state.customViewSel = static_cast<int>(customViewIndex(state, id).value_or(0));
+      state.promptNotice.reset();
+      state.customImportDone = false;
+      state.customImportError.clear();
+      return true;
+    }
     if ((inViewPicker() || state.screen == Screen::Custom) &&
         (event == ftxui::Event::i || event == ftxui::Event::I)) {
       if (!inViewPicker()) applyCommand(state, cfg, Command::ChooseCustomView);
@@ -950,7 +959,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       return true;
     }
     
-    Command cmd = eventToCommand(event, state.screen);
+    const bool bars = state.screen == Screen::Custom && isBarsView(state, cfg);
+    Command cmd = eventToCommand(event, state.screen, bars);
     
     if (cmd == Command::None) {
       return false;
@@ -962,8 +972,11 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       return true;
     }
     
-    if (state.screen == Screen::Custom && cmd == Command::Activate) cmd = Command::ChooseCustomView;
-    if (cmd == Command::ChooseCustomView) state.customViews = loadCustomViews(viewsDir);
+    if (state.screen == Screen::Custom && !bars && cmd == Command::Activate) cmd = Command::ChooseCustomView;
+    // Pick up files added by a coding assistant without requiring a restart.
+    if (cmd == Command::ChooseCustomView || cmd == Command::NavConfig ||
+        (cmd == Command::ViewCustom && !inViewPicker()))
+      state.customViews = loadCustomViews(viewsDir);
     if (state.screen == Screen::Processes || state.editingSettings() || state.screen == Screen::CustomPicker ||
         cmd == Command::NavHelp || cmd == Command::NavHardware || cmd == Command::NavBenchmarks ||
         cmd == Command::NavConfig || cmd == Command::NavProcesses || cmd == Command::Back ||
@@ -1040,6 +1053,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       
       ++uiTick;
       bool showProcesses = false;
+      bool gpuProcessTable = false;
       int cpuProcessRows = 0;
       int ramProcessRows = 0;
       {
@@ -1049,6 +1063,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           if (const auto view = activeCustomView(state, state.editingSettings() ? state.draft : cfg)) {
             cpuProcessRows = view->cpuProcessRows;
             ramProcessRows = view->ramProcessRows;
+            gpuProcessTable = view->gpuProcesses && state.customGpuCount > 0;
           }
         }
       }
@@ -1110,6 +1125,19 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         gt.pcieLinkWidth = 16;
         gt.pcieRxMBps = pcieRx->value;
         gt.pcieTxMBps = pcieTx->value;
+        gt.source = "nvml";
+        gt.pstate = util > 10 ? "P2" : "P8";
+        gt.jpegUtilPct = util * 0.05;
+        gt.ofaUtilPct = util * 0.08;
+        gt.videoClockMHz = 1200 + static_cast<unsigned>(util * 5);
+        gt.powerAverageWatts = gt.watts;
+        gt.powerInstantWatts = *gt.watts * (1 + 0.04 * std::sin(uiTick * 0.3));
+        gt.energyMilliJoules = uiTick * 75000ULL;
+        gt.powerCapNs = uiTick * 1000ULL;
+        gt.thermalThrottleNs = gt.swThermalSlowdownNs = gt.hwThermalSlowdownNs = gt.hwPowerBrakeNs = 0;
+        gt.pcieReplayCount = 0;
+        gt.bar1UsedBytes = 96ULL << 20;
+        gt.bar1TotalBytes = 24ULL << 30;
         gpuTel[0] = gt;
         for (unsigned int i = 1; i < gpuCount; ++i) {
           auto device = gt;
@@ -1125,7 +1153,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           device.hotspotC = *device.tempC + 8;
           device.throttled = *device.tempC > 88;
           device.memoryTempC = *device.tempC + 4;
-          // Exercise both video layouts in the simulated GPU Fleet.
+          // Exercise both video layouts in simulated GPUs.
           if (i == 1) {
             device.encoderUtilPct.reset();
             device.decoderUtilPct.reset();
@@ -1156,31 +1184,21 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         }
       }
       
-      std::vector<CpuProcessInfo> cpuProcesses, ramProcesses;
-      if (cpuProcessRows || ramProcessRows) {
-        const auto limit = ramProcessRows ? std::numeric_limits<std::size_t>::max()
-                                          : static_cast<std::size_t>(cpuProcessRows);
-        auto processes = debugMode ? demoProcesses() : procSampler.sampleTop(limit);
-        const auto cpuCount = std::min(processes.size(), static_cast<std::size_t>(cpuProcessRows));
-        cpuProcesses.assign(processes.begin(), processes.begin() + cpuCount);
-        if (ramProcessRows) {
-          const auto ramCount = std::min(processes.size(), static_cast<std::size_t>(ramProcessRows));
-          const auto end = processes.begin() + ramCount;
-          std::partial_sort(processes.begin(), end, processes.end(), [](const auto& a, const auto& b) {
-            return a.ramBytes == b.ramBytes ? a.pid < b.pid : a.ramBytes > b.ramBytes;
-          });
-          ramProcesses.assign(processes.begin(), end);
-        }
+      // Share one CPU process snapshot across the GPU, CPU and RAM tables.
+      const bool readGpuProcesses = showProcesses || gpuProcessTable;
+      std::vector<CpuProcessInfo> processes, cpuProcesses, ramProcesses;
+      if (cpuProcessRows || ramProcessRows || readGpuProcesses) {
+        const auto limit = ramProcessRows || readGpuProcesses ? std::numeric_limits<std::size_t>::max()
+                                                              : static_cast<std::size_t>(cpuProcessRows);
+        processes = debugMode ? demoProcesses() : procSampler.sampleTop(limit);
       }
 
       // Read /proc outside the render lock. Keep a separate row per (PID, GPU).
       std::vector<ProcessEntry> procRows;
 #if defined(AI_Z_PLATFORM_LINUX)
-      if (!showProcesses) amdProcesses.reset();
+      if (!readGpuProcesses) amdProcesses.reset();
 #endif
-      if (showProcesses) {
-        const auto processes = debugMode ? demoProcesses() :
-            procSampler.sampleTop(std::numeric_limits<std::size_t>::max());
+      if (readGpuProcesses) {
         std::unordered_map<int, std::size_t> cpuRows;
         for (const auto& p : processes) {
           cpuRows.emplace(p.pid, procRows.size());
@@ -1226,6 +1244,22 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         }
       }
 
+      if (gpuProcessTable) {
+        std::erase_if(procRows, [](const auto& row) { return !row.gpuIndex; });
+      }
+      if (cpuProcessRows || ramProcessRows) {
+        const auto cpuCount = std::min(processes.size(), static_cast<std::size_t>(cpuProcessRows));
+        cpuProcesses.assign(processes.begin(), processes.begin() + cpuCount);
+        if (ramProcessRows) {
+          const auto ramCount = std::min(processes.size(), static_cast<std::size_t>(ramProcessRows));
+          const auto end = processes.begin() + ramCount;
+          std::partial_sort(processes.begin(), end, processes.end(), [](const auto& a, const auto& b) {
+            return a.ramBytes == b.ramBytes ? a.pid < b.pid : a.ramBytes > b.ramBytes;
+          });
+          ramProcesses.assign(processes.begin(), end);
+        }
+      }
+
       // Publish telemetry and histories together so rendering sees one sample.
       std::unique_lock stateLock(stateMutex);
       state.tick = uiTick;
@@ -1255,10 +1289,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         if (gpuTel[i]) {
           state.customGpuCount = gpuCount;
           const auto& gt = *gpuTel[i];
-          static_cast<GpuSensors&>(gs) = gt;
-          gs.watts = gt.watts;
-          gs.smActivePct = gt.smActivePct;
-          gs.memUtilPct = gt.memUtilPct;
+          gs = gt;
           if (debugMode || gt.source == "nvml") gs.memActivityPct = gt.memUtilPct;
           if (!gt.name.empty()) {
             if (state.gpuDeviceNames.size() <= i) state.gpuDeviceNames.resize(i + 1);
@@ -1291,6 +1322,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       state.customCpuProcesses = std::move(cpuProcesses);
       state.customRamProcesses = std::move(ramProcesses);
       
+      if (gpuProcessTable) state.customGpuProcesses = std::move(procRows);
       if (showProcesses && state.screen == Screen::Processes)
         updateProcesses(state, std::move(procRows));
 

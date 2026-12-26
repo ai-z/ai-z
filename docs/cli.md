@@ -14,11 +14,11 @@ From the command line, use `ai-z --help` to list the parameters for your install
 | `ai-z --lang zh-CN` | Select Simplified Chinese. Use `en` for English. |
 | `ai-z --agent prompt` | Print the setup prompt for a [coding assistant](assistants.md). Other resources are `guide`, `paths`, `schema` and `defaults`. |
 
-From a checkout, try the GPU Fleet preset.
+From a checkout, try the DMON preset.
 
 ```sh
-ai-z --check-view examples/views/gpu-fleet.json
-ai-z --debug --view examples/views/gpu-fleet.json
+ai-z --check-view examples/views/dmon.json
+ai-z --debug --view examples/views/dmon.json
 ```
 
 ## GPU monitoring
@@ -45,6 +45,12 @@ Combine metric groups with `-s`. The default is `puc`. Use `-s all` for every gr
 | `e` | Correctable, uncorrectable and deferred ECC error counts |
 | `v` | Throttling status (1 means active) |
 | `f` | Fan speed in percent and RPM |
+| `b` | NVIDIA P-state, power limit, one-second average and instantaneous power in W, and cumulative energy in mJ |
+| `r` | Cumulative time in ns under power and thermal limits, software and hardware thermal slowdown, and external power braking |
+| `l` | Negotiated PCIe generation and lane count, PCIe replays since reset, and used and total BAR1 memory in MiB |
+| `a` | JPEG decoder and optical flow utilization in percent, and video clock in MHz |
+
+On supported NVIDIA GPUs, use `ai-z dmon -s brlafv -c 2 --csv` to include fan speed and current throttling status alongside these counters. Subtract successive `energy` values for the same GPU and divide by 1000 to get joules. Discard intervals across a counter reset. The `thermal` policy counter can overlap with `swtherm` and `hwtherm`, so avoid adding them together.
 
 A dash (`-`) means the reading is unavailable. Some rates need two samples. Use `-o D` for the local date, `-o T` for local time or `-o DT` for both. CSV includes units in the column names. Use `--format csv,nounit` for plain names or `--format csv,noheader` for data rows only. See `ai-z dmon --help` for all options.
 
@@ -57,6 +63,8 @@ ai-z --snapshot > snapshot.json
 ```
 
 The JSON object contains a UTC `timestamp` and a `devices` array. Select entries by `device_type`. Readings include unit strings and absent fields mean unavailable data. For GPUs, `vram_util` and the legacy `mem_util` describe occupied capacity. `memory_activity` describes memory controller activity.
+
+On supported GPUs, `energy` is in mJ, throttling durations such as `power_cap_time` are in ns, and `bar1_used` and `bar1_total` are in bytes.
 
 ```python
 import json

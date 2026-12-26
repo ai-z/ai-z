@@ -11,11 +11,12 @@ Check the [collectors](../../../src/aiz/metrics/) for an existing reading before
 
 - The TUI and `dmon` share [`GpuReader::read`](../../../src/aiz/tui/ncurses_sampler.cpp). Reuse the reader across rounds so each GPU keeps its counter baselines. The dashboard worker polls in the background and `dmon` polls at the requested interval.
 - For the TUI, [`ftxui_ui.cpp`](../../../src/aiz/tui/ftxui_ui.cpp) publishes live and simulated readings into [`TelemetrySnapshot`](../../../include/aiz/tui/telemetry.h) and updates history. Follow the metric to the requested renderer or timeline.
+- On Linux with an NVIDIA GPU, run `AI_Z_TEST_NVML=1 ctest --test-dir build -C Release --output-on-failure` to check hardware detection during live sampling. Guard direct NVML calls with `inProcessNvmlCall()` so Linux cannot fork a probe while the driver holds a lock. The child already runs in isolation.
 - Trace [JSON snapshots](../../../src/aiz/snapshot/) and the [GPU sampler](../../../include/aiz/metrics/gpu_sampler.h) used by [Python](../../../python/src/bindings.cpp) separately. Update their tests and docs when their public output changes.
 
 ## Expose a metric in dmon
 
-- In [`dmon.cpp`](../../../src/aiz/dmon.cpp), add a `field` to the relevant `row()` group. It defines the heading, unit and value for both text and CSV. Check `GpuReadOptions` in `run()` if the counter needs an optional probe. For a new group, update `groups`, help and the [CLI guide](../../../docs/cli.md#gpu-monitoring).
+- In [`dmon.cpp`](../../../src/aiz/dmon.cpp), add a `field` to the relevant `metricFields()` group. The CLI, CSV, DMON history and individual `V` toggles share these definitions. Keep column names unique and stable because they identify saved preferences. Check `GpuReadOptions` in `run()` if the counter needs an optional probe. For a new group, update `groups`, help and the [CLI guide](../../../docs/cli.md#gpu-monitoring).
 - Use [`test_dmon.cpp`](../../../tests/test_dmon.cpp) to check column order, units, missing readings and zero across GPUs. Verify that the device list appears once in text and stays out of CSV and `noheader` output.
 
 ## Keep metric semantics intact
