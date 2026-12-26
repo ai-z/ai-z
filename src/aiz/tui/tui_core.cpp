@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <wchar.h>
 
 #if defined(_WIN32)
@@ -156,7 +155,7 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
 
   const bool monitoring = state.screen == Screen::Timelines || isBarsView(state, cfg);
   if (cmd == Command::CycleGpu && (state.screen == Screen::Overview || state.screen == Screen::Dmon ||
-      monitoring || state.screen == Screen::Processes)) {
+      state.screen == Screen::Llm || monitoring || state.screen == Screen::Processes)) {
     const auto count = state.screen == Screen::Processes && state.processes.sampled
         ? state.processes.devices.size() : state.latest.gpus.size();
     if (count < 2) return;
@@ -179,9 +178,13 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     case Command::NavHardware: state.screen = Screen::Hardware; return;
     case Command::NavBenchmarks: state.screen = Screen::Benchmarks; return;
     case Command::NavProcesses: state.screen = Screen::Processes; return;
+    case Command::ViewLlm:
+      state.screen = Screen::Llm;
+      state.llmScroll = 0;
+      return;
     case Command::ConfigureView:
     case Command::NavConfig:
-      if (cmd == Command::ConfigureView && state.screen != Screen::Timelines &&
+      if (cmd == Command::ConfigureView && state.screen != Screen::Llm && state.screen != Screen::Timelines &&
           state.screen != Screen::Overview && state.screen != Screen::Dmon && state.screen != Screen::Custom) return;
       state.draft = cfg;
       state.settingsFrom = state.screen;
@@ -278,7 +281,8 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     return;
   }
 
-  if (state.screen == Screen::Timelines || isCustomDashboard(state.screen) || state.screen == Screen::CustomPicker) {
+  if (state.screen == Screen::Timelines || state.screen == Screen::Llm ||
+      isCustomDashboard(state.screen) || state.screen == Screen::CustomPicker) {
     if (cmd == Command::CycleCustomViews) {
       auto next = selectedCustomView(state, cfg);
       if (state.screen == Screen::Custom && next && (!state.overrideView || !state.activeCustomId.empty()))
@@ -296,7 +300,8 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
       state.metricOffset = 0;
       return;
     }
-    if (monitoring) handleMonitoringCommand(state, cfg, cmd, vp);
+    if (state.screen == Screen::Llm) handleLlmCommand(state, cmd, vp);
+    else if (monitoring) handleMonitoringCommand(state, cfg, cmd, vp);
     return;
   }
 }
@@ -368,32 +373,18 @@ Style metricNameStyle(const Config& cfg) {
   }
 }
 
-void drawScrollingBars(
-    Frame& out,
-    int topY,
-    int leftX,
-    int height,
-    int width,
-    const Timeline& tl,
-    double maxV,
-    int sampleWindow,
-    TimelineAgg agg,
-    TimelineGraphStyle graphStyle,
-    Style accent,
-    bool preserveGaps) {
-  if (height <= 0 || width <= 0) return;
-
-  auto vals = tl.values();
-  const auto window = static_cast<std::size_t>(std::max(sampleWindow, 1));
-  if (vals.size() > window) vals.erase(vals.begin(), vals.end() - static_cast<std::ptrdiff_t>(window));
-  const int colsToDraw = width;
-  const int available = static_cast<int>(vals.size());
+// History is already projected onto the terminal grid, one value or gap per column.
+void drawHistoryBars(Frame& out, int topY, int leftX, int height, const Timeline& graph,
+                     double maxV, TimelineGraphStyle graphStyle, Style accent) {
+  if (height <= 0 || maxV <= 0.0) return;
+  const auto values = graph.values();
+  const int cols = static_cast<int>(values.size());
 
   // Clear region.
   for (int r = 0; r < height; ++r) {
     const int y = topY + r;
     if (y < 0 || y >= out.height) continue;
-    for (int x = 0; x < colsToDraw; ++x) {
+    for (int x = 0; x < cols; ++x) {
       const int xx = leftX + x;
       if (xx < 0 || xx >= out.width) continue;
       auto& c = out.at(xx, y);
@@ -402,85 +393,15 @@ void drawScrollingBars(
     }
   }
 
-  if (available <= 0 || maxV <= 0.0) return;
-
-  const double gap = preserveGaps ? std::numeric_limits<double>::quiet_NaN() : 0.0;
-  // Helper to compute value for a column, handling bucketing and aggregation.
-  auto computeColumnValue = [&](int col, int cols, int totalSamples) -> double {
-    const int missing = totalSamples - available;
-    const bool needsBucketing = totalSamples > cols;
-
-    if (!needsBucketing) {
-      // 1:1 mapping for the most recent samples, right-aligned.
-      const int count = std::min(cols, available);
-      const int xOffset = cols - count;
-      const int idx = col - xOffset;
-      if (idx < 0 || idx >= available) return gap;
-      const int sampleIdx = std::max(0, available - count) + idx;
-      if (sampleIdx < 0 || sampleIdx >= available) return gap;
-      double v = vals[static_cast<std::size_t>(sampleIdx)];
-      if (!std::isfinite(v)) return gap;
-      return std::clamp(v, 0.0, maxV);
-    }
-
-    const int start = static_cast<int>((static_cast<long long>(col) * totalSamples) / cols);
-    const int end = static_cast<int>((static_cast<long long>(col + 1) * totalSamples) / cols);
-    if (start >= end) return gap;
-
-    int dataStart = start - missing;
-    int dataEnd = end - missing;
-    if (dataEnd <= 0 || dataStart >= available) return gap;
-    dataStart = std::max(0, dataStart);
-    dataEnd = std::min(available, dataEnd);
-    if (dataStart >= dataEnd) return gap;
-
-    double v = 0.0;
-    if (agg == TimelineAgg::Avg) {
-      double sum = 0.0;
-      int n = 0;
-      for (int j = dataStart; j < dataEnd; ++j) {
-        double s = vals[static_cast<std::size_t>(j)];
-        if (!std::isfinite(s)) continue;
-        sum += s;
-        ++n;
-      }
-      v = (n > 0) ? (sum / static_cast<double>(n)) : gap;
-    } else {
-      double maxBucket = -std::numeric_limits<double>::infinity();
-      for (int j = dataStart; j < dataEnd; ++j) {
-        double s = vals[static_cast<std::size_t>(j)];
-        if (!std::isfinite(s)) continue;
-        maxBucket = std::max(maxBucket, s);
-      }
-      if (!std::isfinite(maxBucket)) maxBucket = gap;
-      v = maxBucket;
-    }
-    if (!std::isfinite(v)) return gap;
-    return std::clamp(v, 0.0, maxV);
-  };
-
-  const int cols = colsToDraw;
-  const int totalSamples = std::max(available, std::max(sampleWindow, width));
-  const auto drawBaseline = [&](int x, double value) {
+  const auto drawBaseline = [&](int x) {
     const int y = topY + height - 1;
-    if (preserveGaps && value >= 0.0 && y >= 0 && y < out.height) {
+    if (y >= 0 && y < out.height) {
       out.at(x, y) = Cell{L'\u00B7', static_cast<std::uint16_t>(Style::Section)};
     }
   };
 
   if (graphStyle == TimelineGraphStyle::Braille) {
-    // Braille characters give 2x4 resolution per cell (2 columns × 4 rows of dots).
-    // Each cell represents 2 horizontal samples and 4 vertical dots.
-    // Unicode braille: 0x2800 + dot pattern bits.
-    // Dot numbering: 
-    //   1 4
-    //   2 5
-    //   3 6
-    //   7 8
-    // Bits: 1=0x01, 2=0x02, 3=0x04, 4=0x08, 5=0x10, 6=0x20, 7=0x40, 8=0x80
-
-    // We use 1 sample per column (not 2) for simplicity and better time resolution.
-    // Each cell height represents 4 vertical dots.
+    // Each cell uses the four dots in the left half of a Braille character.
     const int dotsPerCellV = 4;
     const int totalDotsV = height * dotsPerCellV;
 
@@ -488,11 +409,11 @@ void drawScrollingBars(
       const int x = leftX + i;
       if (x < 0 || x >= out.width) continue;
 
-      double v = computeColumnValue(i, cols, totalSamples);
-      if (!std::isfinite(v)) continue;
+      if (!std::isfinite(values[i])) continue;
+      const double v = std::clamp(values[i], 0.0, maxV);
       const int dotHeight = static_cast<int>(std::round((v / maxV) * static_cast<double>(totalDotsV)));
-      const int clampedDotH = std::clamp(dotHeight, preserveGaps && v > 0 ? 1 : 0, totalDotsV);
-      if (clampedDotH == 0) drawBaseline(x, v);
+      const int clampedDotH = std::clamp(dotHeight, v > 0 ? 1 : 0, totalDotsV);
+      if (clampedDotH == 0) drawBaseline(x);
 
       // Fill from bottom up.
       for (int cellY = 0; cellY < height; ++cellY) {
@@ -533,11 +454,11 @@ void drawScrollingBars(
       const int x = leftX + i;
       if (x < 0 || x >= out.width) continue;
 
-      double v = computeColumnValue(i, cols, totalSamples);
-      if (!std::isfinite(v)) continue;
+      if (!std::isfinite(values[i])) continue;
+      const double v = std::clamp(values[i], 0.0, maxV);
       const int halfH = static_cast<int>(std::round((v / maxV) * static_cast<double>(halfRows)));
-      const int clampedHalfH = std::clamp(halfH, preserveGaps && v > 0 ? 1 : 0, halfRows);
-      if (clampedHalfH == 0) drawBaseline(x, v);
+      const int clampedHalfH = std::clamp(halfH, v > 0 ? 1 : 0, halfRows);
+      if (clampedHalfH == 0) drawBaseline(x);
 
       // Fill from bottom up in half-cell increments.
       int remainingHalves = clampedHalfH;
@@ -564,11 +485,11 @@ void drawScrollingBars(
     const int x = leftX + i;
     if (x < 0 || x >= out.width) continue;
 
-    double v = computeColumnValue(i, cols, totalSamples);
-    if (!std::isfinite(v)) continue;
+    if (!std::isfinite(values[i])) continue;
+    const double v = std::clamp(values[i], 0.0, maxV);
     const int barH = static_cast<int>(std::round((v / maxV) * static_cast<double>(height)));
-    const int clampedH = std::clamp(barH, preserveGaps && v > 0 ? 1 : 0, height);
-    if (clampedH == 0) drawBaseline(x, v);
+    const int clampedH = std::clamp(barH, v > 0 ? 1 : 0, height);
+    if (clampedH == 0) drawBaseline(x);
 
     for (int r = 0; r < clampedH; ++r) {
       const int y = topY + (height - 1 - r);
@@ -631,6 +552,10 @@ static int renderViewActions(Frame& out, const TuiState& state, bool bars) {
 }
 
 void renderDashboard(Frame& out, const TuiState& state, const Config& cfg) {
+  if (state.dashboard() == Screen::Llm) {
+    renderLlm(out, state, cfg);
+    return;
+  }
   const bool actions = !state.editingSettings() && state.screen != Screen::CustomPreview;
   const bool bars = isBarsView(state, cfg);
   const int width = actions ? renderViewActions(out, state, bars) : out.width;
@@ -652,7 +577,7 @@ static void renderFooter(Frame& out, const TuiState& state) {
     x = end + 1;
   };
   if (out.width < 45) {
-    drawText(out, 0, y, L"ESC 1 2 3 4 F4 F5", Style::FooterBlock);
+    drawText(out, 0, y, L"ESC 1 2 3 4 6 F4 F5", Style::FooterBlock);
     return;
   }
   const bool shortNames = out.width < 65;
@@ -660,6 +585,7 @@ static void renderFooter(Frame& out, const TuiState& state) {
   item(L"2", tr(MsgId::FooterViewTimelines), state.screen == Screen::Timelines);
   item(L"3", L"DMON", state.screen == Screen::Dmon);
   item(L"4", tr(MsgId::FooterViewCustom), state.screen == Screen::Custom || state.screen == Screen::CustomPicker);
+  item(L"6", L"LLM", state.screen == Screen::Llm);
   item(L"F5", tr(MsgId::ScreenProcessesTitle), state.screen == Screen::Processes);
   item(L"F4", tr(MsgId::ConfigTitle));
   item(L"F1", tr(MsgId::ScreenHelpTitle), state.screen == Screen::Help);

@@ -12,6 +12,7 @@ Run `ai-z` alongside a workload. Start with **System Overview** to see what is b
 | **2** | Timelines | Compare GPU usage and shader activity over time. Press **T** for saved charts. |
 | **3** | DMON | Follow GPU samples over time. Use **←** and **→** for columns and **↑** and **↓** for history. |
 | **4** | Custom | Choose H. Bars or an installed [custom view](custom-views/index.md). Set the default under **F4 → Appearance**. |
+| **6** | LLM | Follow generation and prefill rates, KV cache usage, queue depth and latency for one server. |
 
 **F2** opens [Hardware](hardware.md), **F3** opens [Benchmarks](benchmarks.md), **F4** opens Config and **F5** opens [Processes](processes.md). Use **Esc** to back out of a panel.
 
@@ -37,9 +38,15 @@ For GPUs, enable VRAM and memory activity in **V**. A model can keep most VRAM a
 
 ## Monitor LLM inference
 
-1. Start a local llama.cpp, vLLM or Ollama server under your Linux account. AI-Z checks for servers approximately every five seconds. To try a simulated llama.cpp server, run `ai-z --debug`.
-2. Open System Overview or Timelines. Send a request long enough to span several samples. **Generation** shows total output tokens per second across active requests. **Last** can still show the speed of a short completed request when timing data is available.
-3. Compare the generation rate with GPU activity. Check queued requests and KV cache usage when the server exposes them. Open Processes and search for the model to inspect a matched local PID.
+1. Start Radiance, vLLM, llama.cpp or Ollama under your Linux account. AI-Z looks for servers about every five seconds. Run `ai-z --debug` for simulated readings.
+2. Press **6** or uppercase **L** to open **LLM**. Use **←** and **→** to switch servers, **Space** to pause the display and **↑** or **↓** to scroll. Press **V** to edit inference sources and **S** to save.
+3. Send a request that takes several seconds. **Prefill** shows prompt processing and **Generation** shows output tokens per second across requests on the selected server. Compare both with the local GPU readings. **Tab** changes the GPU selection independently. For a remote server, the GPU readings still describe the machine running AI-Z.
+
+Each chart scrolls one whole column at a time. The newest column can still change as readings arrive. **Peak** covers the time shown under **History**. The throughput scale grows in steps and stays put when an old peak scrolls away.
+
+**KV cache** shows how much of the engine's cache is occupied. Radiance also reports maximum cache capacity in tokens and GiB per GPU. **Context limit** is the model's maximum sequence length. **Prefix hits** measures how often the server reuses cached work. **Draft accepted** shows the fraction of proposed speculative tokens that the model accepted.
+
+**Latency** shows the server's cumulative means for time to first token, inter-token delay, queue wait and end-to-end request duration. Compare a growing queue with cache usage and the preemption count. The totals and means cover the server's reporting period, including requests before AI-Z started. A dash means the source has no reading.
 
 Ollama provides loaded model information only. On Windows, for containers with published ports or for a remote server, enter a trusted base URL under **F4 → Inference** and save with **S**. See [inference sources and logs](custom-views/index.md#llm-inference) for endpoints and counters.
 

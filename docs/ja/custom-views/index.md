@@ -154,6 +154,7 @@ Linux では 5 秒ごとにユーザーのプロセスを調べ、待ち受け�
 | --- | --- |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) | `llama-server` の `/slots` から生成速度、稼働スロット、取得可能ならプロンプト処理とコンテキストを収集します。`--metrics` を有効にすると `/metrics` から保留リクエストと直近のスループットも得られます。 |
 | [vLLM](https://docs.vllm.ai/en/stable/usage/metrics/) | `/metrics` でトークン速度、実行中と待機中のリクエスト、KV キャッシュ使用率、各期間の新しい観測の平均初回トークン時間（TTFT）を読みます。 |
+| Radiance | `/metrics` からデコードとプリフィルの累積トークン数を取得し、初回はスケジューラーの直近の速度を使います。**6** で [LLM](../monitoring.md#monitor-llm-inference) を開くと、キャッシュ容量、プレフィックスの再利用率、ドラフトの採用率、レイテンシを確認できます。 |
 | [Ollama](https://docs.ollama.com/api/ps) | `ollama serve` は `/api/ps` で読み込み済みのモデルを公開します。ライブのトークンカウンターがないためモデル情報だけを表示します。 |
 | その他の Prometheus エクスポーター | サーバー URL と生成、プロンプトの一方または両方の正確なカウンター名を入力します。ラベル集合ごとの差分の合計を経過時間で割ります。累積トークン数を使ってください。 |
 

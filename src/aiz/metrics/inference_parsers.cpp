@@ -63,6 +63,43 @@ void add(std::optional<double>& total, double value) {
   total = total.value_or(0) + value;
 }
 
+std::optional<double> total(const Counters& values) {
+  std::optional<double> result;
+  for (const auto& [_, value] : values) add(result, value);
+  return result;
+}
+
+// Pool sums and counts across matching engine series. Averaging engine
+// averages gives a lightly used engine as much weight as a busy one.
+std::optional<double> ratio(const Counters& sums, const Counters& counts, double scale) {
+  if (sums.size() != counts.size()) return {};
+  for (const auto& [key, _] : sums) if (!counts.contains(key)) return {};
+  const auto count = total(counts);
+  if (!count || *count <= 0) return {};
+  const double value = *total(sums) / *count * scale;
+  return std::isfinite(value) ? std::optional{value} : std::nullopt;
+}
+
+struct Histogram {
+  Counters sums, counts;
+  std::optional<double> meanMs() const { return ratio(sums, counts, 1000); }
+};
+
+// Only keep a short data type from cache_config_info. Other labels can
+// contain private model paths or request-specific metadata.
+std::string cacheType(std::string_view labels) {
+  constexpr std::string_view key = "cache_dtype=\"";
+  const auto pos = labels.find(key);
+  if (pos == labels.npos || !pos || (labels[pos - 1] != ',' && labels[pos - 1] != '{')) return {};
+  labels.remove_prefix(pos + key.size());
+  const auto end = labels.find('"');
+  if (end > 24) return {};
+  const auto type = labels.substr(0, end);
+  if (type.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.") != type.npos)
+    return {};
+  return std::string(type);
+}
+
 std::string displayName(std::string name) {
   // llama.cpp can return an absolute model path.
   const auto slash = name.find_last_of("/\\");
@@ -73,13 +110,17 @@ std::string displayName(std::string name) {
 }
 }  // namespace
 
-std::string modelName(std::string_view body, bool ollama) {
+std::string modelName(std::string_view body, bool ollama, std::optional<double>* limit) {
+  if (limit) limit->reset();
   auto json = parseJson(body);
   const auto& models = field(json, ollama ? "models" : "data");
   if (!models.is_array()) return {};
   if (models.empty()) return ollama ? "No loaded models" : "";
   const auto& id = field(models.front(), ollama ? "name" : "id");
   if (!id.is_string()) return {};
+  if (limit && models.size() == 1) {
+    if (auto n = count(models.front(), "max_model_len"); n && *n > 0) *limit = n;
+  }
   auto name = displayName(id.get<std::string>());
   if (models.size() > 1) name += " +" + std::to_string(models.size() - 1);
   return name;
@@ -141,8 +182,13 @@ bool readMetrics(std::string_view body, double now, Samples& previous, Inference
   Samples current;
   current.time = now;
   bool recognized = false;
-  std::optional<double> kv;
-  int kvCount = 0;
+  Counters kv, legacyKv, prefixHits, prefixQueries, proposed, accepted;
+  Histogram token, legacyToken, queue, request;
+  std::optional<double> decodeGauge, prefillGauge;
+  Counters draftGauges, prefixGauges;
+  bool radiance = false, vllm = false, llama = false;
+  unsigned capacities = 0, bytes = 0;
+  bool mixedTypes = false;
   while (!body.empty()) {
     auto end = body.find('\n');
     auto line = body.substr(0, end);
@@ -178,25 +224,93 @@ bool readMetrics(std::string_view body, double now, Samples& previous, Inference
       add(out.queued, *value);
     else if (name == "vllm:kv_cache_usage_perc" || name == "vllm:gpu_cache_usage_perc") {
       if (*value > 1) continue;
-      add(kv, *value * 100);
-      ++kvCount;
+      (name == "vllm:kv_cache_usage_perc" ? kv : legacyKv)[std::string(labels)] = *value;
+    } else if (name == "vllm:cache_config_info") {
+      auto type = cacheType(labels);
+      if (!out.kvType.empty() && !type.empty() && out.kvType != type) mixedTypes = true;
+      if (!type.empty()) out.kvType = type;
     } else if (name == "vllm:time_to_first_token_seconds_sum")
       current.firstSeconds[std::string(labels)] = *value;
     else if (name == "vllm:time_to_first_token_seconds_count")
       current.firstCount[std::string(labels)] = *value;
+    else if (name == "vllm:inter_token_latency_seconds_sum") token.sums[std::string(labels)] = *value;
+    else if (name == "vllm:inter_token_latency_seconds_count") token.counts[std::string(labels)] = *value;
+    else if (name == "vllm:time_per_output_token_seconds_sum") legacyToken.sums[std::string(labels)] = *value;
+    else if (name == "vllm:time_per_output_token_seconds_count") legacyToken.counts[std::string(labels)] = *value;
+    else if (name == "vllm:request_queue_time_seconds_sum") queue.sums[std::string(labels)] = *value;
+    else if (name == "vllm:request_queue_time_seconds_count") queue.counts[std::string(labels)] = *value;
+    else if (name == "vllm:e2e_request_latency_seconds_sum") request.sums[std::string(labels)] = *value;
+    else if (name == "vllm:e2e_request_latency_seconds_count") request.counts[std::string(labels)] = *value;
+    else if (name == "vllm:request_success_total" || name == "vllm:request_success") add(out.requests, *value);
+    else if (name == "vllm:num_preemptions_total" || name == "vllm:num_preemptions") add(out.preemptions, *value);
+    else if (name == "vllm:prefix_cache_hits_total" || name == "vllm:prefix_cache_hits")
+      prefixHits[std::string(labels)] = *value;
+    else if (name == "vllm:prefix_cache_queries_total" || name == "vllm:prefix_cache_queries")
+      prefixQueries[std::string(labels)] = *value;
+    else if (name == "vllm:gpu_prefix_cache_hit_rate" && *value <= 1)
+      prefixGauges[std::string(labels)] = *value * 100;
+    else if (name == "radiance:decode_tokens_total") current.decode[std::string(labels)] = *value;
+    else if (name == "radiance:prefill_tokens_total") current.prefill[std::string(labels)] = *value;
+    else if (name == "radiance:decode_tokens_per_second") add(decodeGauge, *value);
+    else if (name == "radiance:prefill_tokens_per_second") add(prefillGauge, *value);
+    else if (name == "radiance:kv_cache_max_tokens" && *value > 0) {
+      ++capacities;
+      out.kvMaxTokens = value;
+    } else if (name == "radiance:kv_cache_max_bytes" && *value > 0) {
+      ++bytes;
+      out.kvMaxGiB = *value / (1ull << 30);
+    } else if (name == "radiance:draft_tokens_total" || name == "vllm:spec_decode_num_draft_tokens_total")
+      proposed[std::string(labels)] = *value;
+    else if (name == "radiance:draft_accepted_total" || name == "vllm:spec_decode_num_accepted_tokens_total")
+      accepted[std::string(labels)] = *value;
+    else if (name == "radiance:draft_acceptance_ratio" && *value <= 1)
+      draftGauges[std::string(labels)] = *value * 100;
     else if (name == "llamacpp:predicted_tokens_seconds") out.lastGeneration = value;
     else if (name == "llamacpp:prompt_tokens_seconds") out.lastPrompt = value;
     else continue;
     recognized = true;
-    if (name.starts_with("vllm:")) out.engine = "vLLM";
-    else if (name.starts_with("llamacpp:")) out.engine = "llama.cpp";
-    else out.engine = "Prometheus";
+    radiance |= name.starts_with("radiance:");
+    vllm |= name.starts_with("vllm:");
+    llama |= name.starts_with("llamacpp:");
   }
+  if (recognized) out.engine = radiance ? "Radiance" : vllm ? "vLLM" : llama ? "llama.cpp" : "Prometheus";
   if (current.start != previous.start) previous = {};
-  if (kv) out.kvPct = *kv / kvCount;
-  if (!current.generation.empty())
-    out.generation = rate(current.generation, previous.generation, now - previous.time);
-  out.prompt = rate(current.prompt, previous.prompt, now - previous.time);
+  // Both spellings can be exported for the same engine.
+  kv.merge(legacyKv);
+  if (!kv.empty()) out.kvPct = *total(kv) * 100 / kv.size();
+  if (mixedTypes) out.kvType.clear();
+  // Per-card limits cannot be inferred from a fleet-wide sum.
+  if (capacities != 1) out.kvMaxTokens.reset();
+  if (bytes != 1) out.kvMaxGiB.reset();
+  // A lone gauge is usable on its own. Across engines we need the token
+  // counts to weight the ratios correctly.
+  const auto percent = [](const Counters& hits, const Counters& attempts, const Counters& gauges) {
+    if (attempts.empty() && gauges.size() == 1) return std::optional{gauges.begin()->second};
+    auto pct = ratio(hits, attempts, 100);
+    if (pct && *pct > 100) pct.reset();
+    return pct;
+  };
+  out.prefixHitPct = percent(prefixHits, prefixQueries, prefixGauges);
+  out.draftAcceptedPct = percent(accepted, proposed, draftGauges);
+  out.meanFirstMs = ratio(current.firstSeconds, current.firstCount, 1000);
+  out.meanTokenMs = token.counts.empty() ? legacyToken.meanMs() : token.meanMs();
+  out.meanQueueMs = queue.meanMs();
+  out.meanRequestMs = request.meanMs();
+  if (!out.requests) out.requests = total(request.counts);
+  out.promptTokens = total(current.prompt);
+  out.outputTokens = total(current.decode.empty() ? current.generation : current.decode);
+
+  // Radiance's compatibility counters can advance only when the request
+  // finishes. Prefer tokens committed by the scheduler during this poll.
+  const double elapsed = now - previous.time;
+  const auto liveRate = [elapsed](const Counters& steps, const Counters& oldSteps, std::optional<double> gauge,
+                                  const Counters& compatible, const Counters& oldCompatible) {
+    if (auto live = rate(steps, oldSteps, elapsed)) return live;
+    if (gauge || !steps.empty() || !oldSteps.empty()) return gauge;
+    return rate(compatible, oldCompatible, elapsed);
+  };
+  out.generation = liveRate(current.decode, previous.decode, decodeGauge, current.generation, previous.generation);
+  out.prompt = liveRate(current.prefill, previous.prefill, prefillGauge, current.prompt, previous.prompt);
   auto seconds = delta(current.firstSeconds, previous.firstSeconds);
   auto requests = delta(current.firstCount, previous.firstCount);
   if (seconds && requests && *requests > 0) out.ttftMs = 1000 * *seconds / *requests;

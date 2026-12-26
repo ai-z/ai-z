@@ -95,7 +95,7 @@ struct Column {
     keys(20, {L"1 System Overview", L"2 Timelines"});
     keys(20, {L"3 DMON", L"4 Custom"});
     keys(20, {L"Enter Open view", L"I Import"});
-    keys(20, {L"5 Cycle views", L"Tab GPU / all"});
+    keys(0, {L"5 Cycle views", L"6 LLM", L"Tab GPU/all"});
     keys(0, {L"V Edit view", L"S Save", L"Esc Cancel"});
     heading(L"Timelines & H. Bars (Custom)");
     keys(14, {L"↑↓ Device", L"Enter Fold / expand"});
@@ -108,6 +108,8 @@ struct Column {
     keys(14, {L"M CPU mode", L"PgUp/PgDn CPU pages"});
     heading(L"DMON");
     keys(14, {L"←→ Columns", L"↑↓ History", L"PgUp/PgDn Page"});
+    heading(L"LLM");
+    keys(0, {L"←→ Server", L"Space Pause", L"V Sources"});
     heading(L"Tools");
     keys(16, {L"F2 Hardware", L"D Details/summary"});
     keys(16, {L"Space Fold", L"R Refresh"});

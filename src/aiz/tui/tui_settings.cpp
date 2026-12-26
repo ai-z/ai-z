@@ -37,10 +37,27 @@ T cycle(T value, int direction, std::initializer_list<T> choices) {
   return pos == choices.end() || ++pos == choices.end() ? *choices.begin() : *pos;
 }
 
+void inferenceRows(Rows& rows, const Config& cfg) {
+  const auto inference = label(MsgId::SettingsInference);
+  const auto add = [&](MsgId id, bool InferenceConfig::*field) {
+    rows.push_back({inference, label(id), toggle(cfg.inference.*field),
+      [field](Config& c, int) { c.inference.*field = !(c.inference.*field); }});
+  };
+  add(MsgId::SettingsMonitoring, &InferenceConfig::enabled);
+  add(MsgId::SettingsDiscover, &InferenceConfig::discover);
+  add(MsgId::SettingsLogs, &InferenceConfig::logs);
+  const auto text = [&](MsgId id, const std::string& value, int field) {
+    rows.push_back({inference, label(id), value.empty() ? L"—" : wideText(value), {}, field});
+  };
+  text(MsgId::SettingsEndpoint, cfg.inference.endpoint, 3);
+  text(MsgId::SettingsLogPath, cfg.inference.logFile, 4);
+  text(MsgId::SettingsGen, cfg.inference.generationCounter, 5);
+  text(MsgId::SettingsPrompt, cfg.inference.promptCounter, 6);
+}
+
 void appRows(Rows& rows, const Config& cfg, const TuiState& state) {
   const auto sample = label(MsgId::SettingsSampling);
   const auto display = label(MsgId::SettingsAppearance);
-  const auto inference = label(MsgId::SettingsInference);
   rows.push_back({sample, label(MsgId::ConfigReadonlySamplingRate), std::to_wstring(cfg.refreshMs) + L" ms",
     [](Config& c, int d) { c.refreshMs = cycle(c.refreshMs, d, {250u, 500u, 1000u, 2000u, 5000u}); }});
   rows.push_back({sample, label(MsgId::SettingsHistory), std::to_wstring(cfg.timelineSamples),
@@ -75,20 +92,7 @@ void appRows(Rows& rows, const Config& cfg, const TuiState& state) {
       c.customView = i < 0 ? kDefaultCustomView : state.customViews[i].id;
     }});
 
-  const auto add = [&](MsgId id, bool InferenceConfig::*field) {
-    rows.push_back({inference, label(id), toggle(cfg.inference.*field),
-      [field](Config& c, int) { c.inference.*field = !(c.inference.*field); }});
-  };
-  add(MsgId::SettingsMonitoring, &InferenceConfig::enabled);
-  add(MsgId::SettingsDiscover, &InferenceConfig::discover);
-  add(MsgId::SettingsLogs, &InferenceConfig::logs);
-  const auto text = [&](MsgId id, const std::string& value, int field) {
-    rows.push_back({inference, label(id), value.empty() ? L"—" : wideText(value), {}, field});
-  };
-  text(MsgId::SettingsEndpoint, cfg.inference.endpoint, 3);
-  text(MsgId::SettingsLogPath, cfg.inference.logFile, 4);
-  text(MsgId::SettingsGen, cfg.inference.generationCounter, 5);
-  text(MsgId::SettingsPrompt, cfg.inference.promptCounter, 6);
+  inferenceRows(rows, cfg);
 }
 
 struct Metric {
@@ -319,6 +323,7 @@ std::optional<ViewDefinition> configuredDashboard(const TuiState& state, const C
 Rows settingsRows(const TuiState& state) {
   Rows rows;
   if (state.screen == Screen::Config) appRows(rows, state.draft, state);
+  else if (state.settingsFrom == Screen::Llm) inferenceRows(rows, state.draft);
   else if (state.settingsFrom == Screen::Timelines || isBarsView(state, state.draft))
     metricRows(rows, state.draft, state.settingsFrom == Screen::Custom);
   else configuredDashboard(state, state.draft, &rows);
@@ -336,6 +341,8 @@ void resetSettings(TuiState& state) {
     draft.colorTheme = defaults.colorTheme;
     draft.metricNameColor = defaults.metricNameColor;
     draft.customView = defaults.customView;
+    draft.inference = defaults.inference;
+  } else if (state.settingsFrom == Screen::Llm) {
     draft.inference = defaults.inference;
   } else if (state.settingsFrom == Screen::Timelines || isBarsView(state, draft)) {
     const bool bars = state.settingsFrom == Screen::Custom;
@@ -378,6 +385,12 @@ void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
           (state.settingsFrom == Screen::Timelines || isBarsView(state, state.draft))) {
         state.preset = TimelinePreset::Saved;
         state.metricOffset = 0;
+      }
+      if (cfg.inference != state.draft.inference) {
+        state.llmFrozen.reset();
+        state.llmScroll = 0;
+        state.latest.inference.clear();
+        state.customHistory.inference.clear();
       }
       cfg = std::move(state.draft);
     }
@@ -540,7 +553,8 @@ void renderSettings(Frame& out, const TuiState& state) {
   };
   std::wstring title = label(MsgId::ConfigTitle);
   if (!global) {
-    if (state.settingsFrom == Screen::Timelines) title = label(MsgId::FooterViewTimelines);
+    if (state.settingsFrom == Screen::Llm) title = L"LLM";
+    else if (state.settingsFrom == Screen::Timelines) title = label(MsgId::FooterViewTimelines);
     else if (isBarsView(state, state.draft)) title = label(MsgId::FooterViewBars);
     else if (state.settingsFrom == Screen::Overview) title = label(MsgId::Overview);
     else if (const auto* entry = currentCustomEntry(state, state.draft)) title = wideText(entry->title);

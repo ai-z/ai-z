@@ -28,6 +28,7 @@ enum class Screen {
   Overview,
   Timelines,
   Dmon,
+  Llm,
   Custom,
   CustomPreview,
   CustomPicker,
@@ -97,6 +98,7 @@ enum class Command {
   ChooseCustomView,
   ViewTimelines,
   ViewDmon,
+  ViewLlm,
   ViewCustom,
   CycleCustomViews,
   CustomPageUp,
@@ -150,6 +152,7 @@ struct InferenceHistory {
   DashboardSeries generation;
   DashboardSeries prompt;
   DashboardSeries queued;
+  DashboardSeries kv;
 };
 
 using SampleClock = std::chrono::steady_clock;
@@ -344,6 +347,9 @@ struct TuiState : DashboardSample {
   std::string customImportError;
   int customScroll = 0;
   DmonView dmon;
+  std::string llmServer;
+  int llmScroll = 0;
+  std::optional<DashboardSample> llmFrozen;
   void resetCustomScroll() {
     customScroll = dmon.column = dmon.rowsBack = 0;
   }

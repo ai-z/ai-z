@@ -23,8 +23,11 @@ void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::tim
   // Keep enough history for every zoom level. Save the polling interval
   // alongside each time so changing speed cannot rewrite earlier gaps.
   const auto refresh = std::max(1u, cfg.refreshMs);
-  const auto samples = 1000ull * std::max(300u, cfg.peakWindowSec) / refresh + 2;
-  const auto requested = std::max<std::uint64_t>(cfg.timelineSamples, samples);
+  const auto samples = 1000ull * std::max(300u, cfg.peakWindowSec) / refresh;
+  // Retain the complete leftmost column across resizes. On a two-column
+  // chart it can extend a full window past the cutoff. Keep the prior poll
+  // as well, so wide charts can reconstruct the first visible interval.
+  const auto requested = 2 * std::max<std::uint64_t>(cfg.timelineSamples, samples) + 2;
   const auto capacity = std::max<std::size_t>(history.cpu.capacity(), std::min<std::uint64_t>(4096, requested));
   history.times.push_back({now, std::chrono::milliseconds(refresh)});
   while (history.times.size() > capacity) history.times.pop_front();
@@ -56,6 +59,7 @@ void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::tim
     push(series.generation, server.generation);
     push(series.prompt, server.prompt);
     push(series.queued, server.queued);
+    push(series.kv, server.kvPct);
   }
   const auto gpuCount = latest.gpus.size();
   // Save the complete poll once, including integer counters that cannot be
@@ -588,29 +592,31 @@ struct Window {
     int first, last;  // Inclusive columns covered by the interval ending at this poll.
   };
   double seconds;
+  double peakSeconds;
+  int columns;
   std::vector<Poll> polls;  // Newest first, shared by all charts.
   std::size_t cursor = 0;
 
   Window(const TuiState& state, const Config& cfg, int width)
-      : seconds(windowSeconds(cfg, state.zoomSeconds)) {
+      : seconds(windowSeconds(cfg, state.zoomSeconds)), peakSeconds(cfg.peakWindowSec), columns(width) {
     if (state.dashboard() == Screen::Timelines)
-      layout(sampleFor(state).customHistory, cfg, width, state.cursorAgo);
+      layout(sampleFor(state).customHistory, state.cursorAgo);
   }
 
-  // System Overview always shows live history at the configured duration,
-  // even if the user paused or zoomed Timelines before switching views.
+  // Other dashboards follow their own live or frozen history, independently
+  // of zoom and cursor settings on Timelines.
   Window(const CustomViewHistory& history, const Config& cfg, int width)
-      : seconds(windowSeconds(cfg)) {
-    layout(history, cfg, width, 0);
+      : seconds(windowSeconds(cfg)), peakSeconds(seconds), columns(width) {
+    layout(history, 0);
   }
 
-  void layout(const CustomViewHistory& history, const Config& cfg, int width, std::size_t cursorAgo) {
+  void layout(const CustomViewHistory& history, std::size_t cursorAgo) {
     const auto& times = history.times;
     if (times.empty()) return;
 
     // Anchor column boundaries to the clock. Scrolling translates completed
     // columns by whole cells, keeping the same samples together at any zoom.
-    const int right = std::max(0, width - 1);
+    const int right = std::max(0, columns - 1);
     const auto windowMs = std::llround(seconds * 1000);
     const auto tick = [&](SampleClock::time_point time) {
       const auto ms = std::chrono::duration<long double, std::milli>(time.time_since_epoch()).count();
@@ -628,7 +634,7 @@ struct Window {
       // Clip whole columns. The oldest column can straddle the exact time
       // cutoff and must retain its polls until it moves off the left edge.
       const int last = right == 0 && age > seconds ? -1 : column(poll.time);
-      if (last < 0 && age > cfg.peakWindowSec) break;
+      if (last < 0 && age > peakSeconds) break;
       int first = last;
       if (last >= 0 && n > 1) {
         // Share boundaries between consecutive polls. Allow scheduling jitter,
@@ -997,7 +1003,7 @@ ChartStats drawHistory(Frame& out, int top, int height, const Timeline& series, 
                        const Window& window, const Config& cfg, TimelineGraphStyle style,
                        Style accent, bool paused = false, int left = 0, const Panel* panel = nullptr) {
   const auto* overlay = panel ? panel->overlay : nullptr;
-  const int width = out.width - left;
+  const int width = window.columns;
   const auto values = series.values();
   const auto overlayValues = overlay ? overlay->values() : std::vector<double>{};
   const double gap = std::numeric_limits<double>::quiet_NaN();
@@ -1009,7 +1015,7 @@ ChartStats drawHistory(Frame& out, int top, int height, const Timeline& series, 
     const auto& poll = window.polls[i];
     const double value = values[values.size() - i - 1];
     if (!std::isfinite(value)) continue;
-    if (poll.age <= cfg.peakWindowSec && (!std::isfinite(stats.peak) || stats.peak < value))
+    if (poll.age <= window.peakSeconds && (!std::isfinite(stats.peak) || stats.peak < value))
       stats.peak = value;
     if (poll.last < 0) continue;
     // Numeric statistics keep their exact durations at every plot width.
@@ -1062,8 +1068,7 @@ ChartStats drawHistory(Frame& out, int top, int height, const Timeline& series, 
   if (height == 1 && panel && panel->device.id == kIoDevice)
     drawText(out, left, top, sparkline(graph, width, maximum), accent);
   else
-    drawScrollingBars(out, top, left, height, width, graph, maximum, width,
-                      cfg.timelineAgg, style, accent, true);
+    drawHistoryBars(out, top, left, height, graph, maximum, style, accent);
   if (overlay && height > 0) {
     // A terminal glyph has one foreground color. Keep sub-cell precision
     // at the tip and change color at the nearest cell boundary.
@@ -1647,17 +1652,32 @@ double dashboardRateScale(double peak) {
   return 10 * magnitude;
 }
 
-void drawOverviewHistory(Frame& chart, const CustomViewHistory& history, const Config& cfg,
-                         const Timeline& series, double maximum, TimelineGraphStyle style, Style accent,
-                         ViewMetric metric, std::size_t gpu) {
-  const Window window(history, cfg, chart.width);
+std::optional<double> drawDashboardHistory(HistoryPlot plot, const CustomViewHistory& history, const Config& cfg,
+                                           const Timeline& series, double maximum, TimelineGraphStyle style,
+                                           Style accent, std::optional<ViewMetric> overviewMetric, std::size_t gpu) {
+  if (plot.width <= 0 || plot.height <= 0 || !series.size()) return {};
+  Window window(history, cfg, plot.width);
+  // Detached series without poll timestamps can still be displayed one
+  // sample per cell. Never regroup them relative to a moving window edge.
+  if (history.times.empty()) {
+    const auto count = std::min<std::size_t>({series.size(), cfg.timelineSamples, static_cast<std::size_t>(plot.width)});
+    for (int i = 0; i < static_cast<int>(count); ++i) {
+      const int x = plot.width - i - 1;
+      window.polls.push_back({i * cfg.refreshMs / 1000.0, x, x});
+    }
+  }
   Panel panel{};
-  panel.metric = metric;
-  if (metric == ViewMetric::GpuUsage && cfg.showPcieOverlay && gpu < history.gpus.size())
-    panel.overlay = &history.gpus[gpu].pcieLoad;
-  if (metric == ViewMetric::CpuUsage && cfg.showCpuHot) panel.overlay = &history.hottestCore;
-  if (metric == ViewMetric::DiskRead || metric == ViewMetric::DiskWrite) panel.device.id = kIoDevice;
-  drawHistory(chart, 0, chart.height, series, maximum, window, cfg, style, accent, false, 0, &panel);
+  if (overviewMetric) {
+    panel.metric = *overviewMetric;
+    if (*overviewMetric == ViewMetric::GpuUsage && cfg.showPcieOverlay && gpu < history.gpus.size())
+      panel.overlay = &history.gpus[gpu].pcieLoad;
+    if (*overviewMetric == ViewMetric::CpuUsage && cfg.showCpuHot) panel.overlay = &history.hottestCore;
+    if (*overviewMetric == ViewMetric::DiskRead || *overviewMetric == ViewMetric::DiskWrite) panel.device.id = kIoDevice;
+  }
+  const auto stats = drawHistory(plot.frame, plot.y, plot.height, series, maximum, window, cfg, style, accent,
+                                 false, plot.x, overviewMetric ? &panel : nullptr);
+  if (!std::isfinite(stats.peak)) return {};
+  return stats.peak;
 }
 
 void handleMonitoringCommand(TuiState& state, const Config& cfg, Command cmd, const Viewport& vp) {
