@@ -183,8 +183,8 @@ bool GpuTelemetrySampler::isPcieThroughputSupported() {
 
 GpuReader::GpuReader(unsigned int nvmlCount, const std::vector<LinuxGpuDevice>& devices, GpuReadOptions options)
     : devices_(devices), options_(options), smCounters_(nvmlCount) {
+  intel_.resize(devices.size());
 #if defined(AI_Z_PLATFORM_LINUX)
-  intelPcie_.resize(devices.size());
   amdPcie_.resize(devices.size());
 #elif defined(AI_Z_PLATFORM_WINDOWS)
   coInited_ = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
@@ -215,12 +215,19 @@ std::optional<GpuTelemetry> GpuReader::read(unsigned int index) {
   }
 
   const auto local = index - static_cast<unsigned int>(smCounters_.size());
+  const IntelReadOptions intelOptions{.pcieTraffic = options_.pcieTraffic,
+                                     .engines = options_.smActivity || options_.intelBandwidth,
+                                     .bandwidth = options_.intelBandwidth, .ras = options_.intelRas,
+                                     .eu = options_.intelEu};
 #if defined(AI_Z_PLATFORM_LINUX)
   if (local >= devices_.size()) return std::nullopt;
   const auto& device = devices_[local];
   const bool amd = device.vendor == GpuVendor::Amd || device.driver == "amdgpu";
-  const auto reading = amd ? std::optional{sampleAmdGpu(device, &amdPcie_[local], options_.pcieTraffic)}
-                           : readLinuxGpuTelemetry(devices_, local);
+  const bool intel = device.vendor == GpuVendor::Intel || device.driver == "i915" || device.driver == "xe";
+  std::optional<LinuxGpuTelemetry> reading;
+  if (amd) reading = sampleAmdGpu(device, &amdPcie_[local], options_.pcieTraffic);
+  else if (intel) reading = sampleIntelGpu(device, &intel_[local], intelOptions);
+  else reading = readLinuxGpuTelemetry(devices_, local);
   std::optional<GpuTelemetry> gpu;
   if (reading) {
     auto& t = gpu.emplace();
@@ -230,22 +237,10 @@ std::optional<GpuTelemetry> GpuReader::read(unsigned int index) {
     t.source = reading->source;
     t.name = reading->name;
   }
-  if (options_.pcieTraffic && device.vendor == GpuVendor::Intel && !device.pciSlotName.empty()) {
-    const auto pcie = readIntelLevelZeroPcieForPci(device.pciSlotName);
-    const auto rate = intelPcie_[local].sample(pcie.counters);
-    if (rate || pcie.permissionDenied) {
-      if (!gpu) gpu.emplace().source = "level-zero";
-      gpu->pciePermissionDenied = pcie.permissionDenied;
-      if (rate) {
-        gpu->pcieRxMBps = rate->rxMBps;
-        gpu->pcieTxMBps = rate->txMBps;
-      }
-    }
-  }
   return gpu;
 #elif defined(AI_Z_PLATFORM_WINDOWS)
   if (local >= devices_.size() || !devices_[local].luid) return std::nullopt;
-  return readWindowsGpuTelemetry(index, devices_[local].luid);
+  return readWindowsGpuTelemetry(index, devices_[local].luid, devices_[local].pciSlotName, &intel_[local], intelOptions);
 #endif
 }
 

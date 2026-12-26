@@ -169,7 +169,7 @@ void fillAmdLinuxSpecs(AmdSpecs& s, const LinuxGpuDevice& device, const fs::path
     break;
   }
   if (!s.link) s.link = AmdPcieSampler{}.sample(path, nullptr, AmdPcieSampler::Traffic::Skip).link;
-  s.maxLink = readAmdSysfsLink(path, true);
+  s.maxLink = readSysfsPcieLink(path, true);
 }
 
 }  // namespace aiz::hw

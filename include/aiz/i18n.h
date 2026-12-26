@@ -17,6 +17,7 @@ enum class MsgId {
   Quit,
   SettingsSampling,
   SettingsHistory,
+  SettingsIntelEuProfiling,
   SettingsAppearance,
   SettingsColorTheme,
   ThemeClassic,

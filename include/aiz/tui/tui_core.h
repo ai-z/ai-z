@@ -15,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -138,6 +139,22 @@ struct CustomGpuHistory {
   DashboardSeries fanRpm;
   DashboardSeries fanPct;
   DashboardSeries gttUsedGiB;
+  DashboardSeries computeUtilPct;
+  DashboardSeries renderUtilPct;
+  DashboardSeries copyUtilPct;
+  DashboardSeries mediaEnhancementUtilPct;
+  DashboardSeries threeDUtilPct;
+  DashboardSeries euActivePct;
+  DashboardSeries euStallPct;
+  DashboardSeries euIdlePct;
+  DashboardSeries memoryReadMBps;
+  DashboardSeries memoryWriteMBps;
+  DashboardSeries memoryBandwidthPct;
+  DashboardSeries xeLinkRxMBps;
+  DashboardSeries xeLinkTxMBps;
+  DashboardSeries packagePowerWatts;
+  DashboardSeries boardTempC;
+  DashboardSeries regulatorTempC;
   DashboardSeries videoActivityPct;
   DashboardSeries pcieRx;
   DashboardSeries pcieTx;
@@ -309,6 +326,9 @@ struct DmonSample {
 
 struct DmonView {
   std::deque<DmonSample> samples;
+  // DMON names are static. Keep observed fields past gaps and history eviction.
+  std::vector<std::set<std::string_view>> reported;
+  bool available(std::string_view column, std::optional<std::size_t> focus) const;
   int column = 0;
   int rowsBack = 0;  // Zero follows the newest poll.
 };

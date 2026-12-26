@@ -126,6 +126,7 @@ TEST_CASE("GPU snapshots preserve idle activity, units and absent fields") {
   gpu.pcieTrafficNote = "No traffic counters";
   const auto dev = aiz::gpuSnapshot(gpu);
   REQUIRE(dev.vram_util == "75%");
+  REQUIRE(dev.vram_free == "8.0GiB");
   REQUIRE(dev.mem_util == dev.vram_util);
   REQUIRE(dev.memory_activity == "0%");
   REQUIRE(dev.pcie_capacity == "31.5 GB/s");
@@ -178,4 +179,34 @@ TEST_CASE("GPU snapshots retain full counter precision and distinguish unavailab
   REQUIRE(json.find(R"("video_clock": "2115MHz")") != json.npos);
   REQUIRE(json.find("sw_thermal_slowdown_time") == json.npos);
   REQUIRE(json.find("ofa_util") == json.npos);
+}
+
+TEST_CASE("Intel snapshots expose measured EU, engines, fabric and RAS without filling absent sensors") {
+  aiz::GpuTelemetry gpu;
+  gpu.memoryReadMBps = 123.5;
+  gpu.memoryBandwidthPct = 25;
+  gpu.computeUtilPct = 84;
+  gpu.euStallPct = 0;
+  gpu.powerMaxLimitWatts = 275;
+  gpu.throttleReason = "none";
+  gpu.packageEnergyMilliJoules = 0;
+  gpu.engineUtilPct["tile_0_compute_1"] = 0;
+  gpu.xeLinkMBps["port_0_tx"] = 1.5;
+  gpu.rasErrors["driver_uncorrectable"] = 9007199254740993ULL;
+  const auto json = aiz::snapshotToJson({"test", {aiz::gpuSnapshot(gpu)}});
+  REQUIRE(json.find(R"("memory_read": "123.5 MB/s")") != json.npos);
+  REQUIRE(json.find(R"("memory_bandwidth_util": "25%")") != json.npos);
+  REQUIRE(json.find(R"("compute_util": "84%")") != json.npos);
+  REQUIRE(json.find(R"("eu_stall": "0%")") != json.npos);
+  REQUIRE(json.find(R"("throttle_reason": "none")") != json.npos);
+  REQUIRE(json.find(R"("package_energy": "0 mJ")") != json.npos);
+  REQUIRE(json.find(R"("engine_tile_0_compute_1": "0%")") != json.npos);
+  REQUIRE(json.find(R"("xe_link_port_0_tx": "1.5 MB/s")") != json.npos);
+  REQUIRE(json.find(R"("ras_driver_uncorrectable": "9007199254740993")") != json.npos);
+  REQUIRE(json.find("memory_write") == json.npos);
+  REQUIRE(json.find("memory_activity") == json.npos);
+  REQUIRE(json.find("vram_util") == json.npos);
+  REQUIRE(json.find("vram_free") == json.npos);
+  REQUIRE(json.find(R"("power_max_limit": "275.000W")") != json.npos);
+  REQUIRE(json.find("eu_active") == json.npos);
 }

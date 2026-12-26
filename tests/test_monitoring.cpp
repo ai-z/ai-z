@@ -1759,6 +1759,7 @@ TEST_CASE("Overview keeps PCIe traffic visible on devices with combined counters
   auto& gpu = ui.state.latest.gpus[0];
   gpu.pcieRxMBps.reset();
   gpu.pcieCombinedGBps = 1.25;
+  ui.state.latest.gpus[1].pcieTxMBps = 0;
   ui.sample(1);
   const auto all = ui.screen();
   REQUIRE(sameRow(all, L"rxpci", L"txpci"));

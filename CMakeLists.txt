@@ -120,6 +120,7 @@ set(AI_Z_CORE_SOURCES
   src/aiz/metrics/nvidia_counters.cpp
   src/aiz/metrics/amd_adlx.cpp
   src/aiz/metrics/intel_igcl.cpp
+  src/aiz/metrics/intel_level_zero.cpp
   src/aiz/metrics/gpu_stub.cpp
   src/aiz/metrics/pcie_stub.cpp
   src/aiz/metrics/ram_usage.cpp
@@ -152,7 +153,7 @@ if (AI_Z_PLATFORM_LINUX)
     src/aiz/metrics/amd_pcie.cpp
     src/aiz/metrics/amd_smi.cpp
     src/aiz/metrics/amd_process.cpp
-    src/aiz/metrics/intel_level_zero.cpp
+    src/aiz/metrics/intel_drm.cpp
     src/aiz/metrics/linux_gpu_sysfs.cpp
     src/aiz/metrics/npu_intel_linux.cpp
     src/aiz/metrics/npu_amd_linux.cpp
@@ -452,24 +453,16 @@ if (AI_Z_ENABLE_LIBTORCH)
   target_compile_definitions(ai-z PRIVATE AI_Z_HAS_TORCH)
 endif()
 
-# The core loader uses bundled ABI declarations and offline SPIR-V. Sysman
-# telemetry below remains optional, independent of the benchmark backend.
+# On 64-bit targets the benchmark and Sysman loaders use the bundled ABI declarations.
 if (AI_Z_ENABLE_LEVEL_ZERO AND CMAKE_SIZEOF_VOID_P EQUAL 8)
-  target_sources(aiz-core PRIVATE src/aiz/bench/gpu_level_zero.cpp)
-  target_compile_definitions(aiz-core PUBLIC AI_Z_HAS_LEVEL_ZERO_BENCH)
-endif()
-
-if (AI_Z_PLATFORM_LINUX AND AI_Z_ENABLE_LEVEL_ZERO)
-  find_path(AI_Z_LEVEL_ZERO_INCLUDE_DIR
-    NAMES level_zero/zes_api.h
-    PATHS /usr/local/include /usr/include
-  )
+  target_sources(aiz-core PRIVATE src/aiz/bench/gpu_level_zero.cpp src/aiz/metrics/intel_eu.cpp)
+  target_compile_definitions(aiz-core PUBLIC AI_Z_HAS_LEVEL_ZERO_BENCH AI_Z_HAS_LEVEL_ZERO_SYSMAN=1)
+elseif (AI_Z_PLATFORM_LINUX AND AI_Z_ENABLE_LEVEL_ZERO)
+  find_path(AI_Z_LEVEL_ZERO_INCLUDE_DIR NAMES level_zero/zes_api.h)
   if (AI_Z_LEVEL_ZERO_INCLUDE_DIR)
+    target_sources(aiz-core PRIVATE src/aiz/metrics/intel_eu.cpp)
     target_include_directories(aiz-core PUBLIC ${AI_Z_LEVEL_ZERO_INCLUDE_DIR})
     target_compile_definitions(aiz-core PUBLIC AI_Z_HAS_LEVEL_ZERO_SYSMAN=1)
-    message(STATUS "Level Zero Sysman headers found: ${AI_Z_LEVEL_ZERO_INCLUDE_DIR} (Intel VRAM and PCIe telemetry enabled)")
-  else()
-    message(STATUS "Level Zero Sysman headers not found; Intel VRAM telemetry will use sysfs only")
   endif()
 endif()
 

@@ -12,6 +12,8 @@
 #include <pdhmsg.h>
 #endif
 
+#include <chrono>
+#include <thread>
 #include <ios>
 #include <algorithm>
 #include <cmath>
@@ -840,7 +842,9 @@ std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, nvml::Count
 }
 
 #if defined(AI_Z_PLATFORM_WINDOWS)
-std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::optional<std::uint64_t> adapterId) {
+std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::optional<std::uint64_t> adapterId,
+                                                     const std::string& pci, IntelGpuSampler* sampler,
+                                                     IntelReadOptions options) {
   GpuTelemetry t;
   bool any = false;
   const auto memInfo = readDxgiMemInfo(index, adapterId);
@@ -856,18 +860,48 @@ std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::opt
     ids.deviceId = memInfo->deviceId;
     ids.revisionId = memInfo->revisionId;
     ids.subSysId = memInfo->subSysId;
+    ids.luid = IntelAdapterLuid{memInfo->luid.LowPart, memInfo->luid.HighPart};
 
+    if (!pci.empty()) {
+      LinuxGpuTelemetry sysman;
+      IntelGpuSampler once;
+      fillIntelSysman(pci, sysman, sampler ? *sampler : once, options);
+      if (!sampler && once.primed()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        sysman = {};
+        fillIntelSysman(pci, sysman, once, options);
+      }
+      if (!sysman.source.empty()) {
+        t.watts = sysman.watts;
+        t.source = sysman.source;
+        static_cast<GpuSensors&>(t) = std::move(sysman);
+        any = true;
+      }
+    }
     if (const auto igcl = readIgclTelemetryForPciIds(ids)) {
-      if (igcl->gpuUtilPct) t.utilPct = *igcl->gpuUtilPct;
-      if (igcl->tempC) t.tempC = *igcl->tempC;
-      if (igcl->powerW) t.watts = *igcl->powerW;
-      if (igcl->gpuClockMHz) t.gpuClockMHz = *igcl->gpuClockMHz;
-      if (igcl->memClockMHz) t.memClockMHz = *igcl->memClockMHz;
+      if (!t.utilPct) t.utilPct = igcl->gpuUtilPct;
+      if (!t.tempC) t.tempC = igcl->tempC;
+      if (!t.watts) t.watts = igcl->powerW;
+      if (!t.gpuClockMHz) t.gpuClockMHz = igcl->gpuClockMHz;
+      if (!t.memClockMHz) t.memClockMHz = igcl->memClockMHz;
+      if (!t.memoryTempC) t.memoryTempC = igcl->vramTempC;
+      if (!t.voltageMv) t.voltageMv = igcl->voltageMv;
+      if (!t.memVoltageMv) t.memVoltageMv = igcl->memVoltageMv;
+      if (!t.videoActivityPct) t.videoActivityPct = igcl->mediaActivityPct;
+      if (!t.memoryReadMBps) t.memoryReadMBps = igcl->vramReadBandwidthMBps;
+      if (!t.memoryWriteMBps) t.memoryWriteMBps = igcl->vramWriteBandwidthMBps;
+      if (!t.packageEnergyMilliJoules) t.packageEnergyMilliJoules = igcl->energyMilliJoules;
+      if (!t.packagePowerWatts) t.packagePowerWatts = igcl->powerW;
+      if (!t.fanRpm && igcl->fanSpeedRpm) t.fanRpm = static_cast<unsigned>(*igcl->fanSpeedRpm);
+      if (!t.throttled) {
+        t.throttled = igcl->throttled;
+        t.throttleReason = igcl->throttleState;
+      }
       // PCIe link info from IGCL.
-      if (igcl->pcieLinkWidth && *igcl->pcieLinkWidth > 0) {
+      if (!t.pcieLinkWidth && igcl->pcieLinkWidth && *igcl->pcieLinkWidth > 0) {
         t.pcieLinkWidth = static_cast<unsigned int>(*igcl->pcieLinkWidth);
       }
-      if (igcl->pcieLinkGen && *igcl->pcieLinkGen > 0) {
+      if (!t.pcieLinkGen && igcl->pcieLinkGen && *igcl->pcieLinkGen > 0) {
         t.pcieLinkGen = static_cast<unsigned int>(*igcl->pcieLinkGen);
       }
       // Fallback: use Windows SetupAPI for PCIe link if IGCL didn't provide it.
@@ -882,7 +916,7 @@ std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::opt
         }
       }
       // Throttle state as pstate for Intel GPUs.
-      if (!igcl->throttleState.empty()) {
+      if (t.source.empty() && !igcl->throttleState.empty()) {
         t.pstate = igcl->throttleState;
       }
       if (t.source.empty()) t.source = "igcl";

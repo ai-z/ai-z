@@ -70,11 +70,12 @@ add_executable(ai-z-tests
   test_gpu_compute.cpp
   test_nvidia_specs.cpp
   test_nvidia_counters.cpp
+  test_intel_eu.cpp
 )
 target_link_libraries(ai-z-tests PRIVATE aiz-core)
 
 if (AI_Z_PLATFORM_LINUX)
-  target_sources(ai-z-tests PRIVATE test_cpu_usage.cpp test_intel_pcie.cpp test_amd_pcie.cpp test_amd_telemetry.cpp)
+  target_sources(ai-z-tests PRIVATE test_cpu_usage.cpp test_intel_pcie.cpp test_intel_telemetry.cpp test_amd_pcie.cpp test_amd_telemetry.cpp)
 endif()
 if (AI_Z_BUILD_CLI)
   target_link_libraries(ai-z-tests PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)

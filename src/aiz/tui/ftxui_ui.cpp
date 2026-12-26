@@ -1148,6 +1148,23 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         gt.pcieReplayCount = 0;
         gt.bar1UsedBytes = 96ULL << 20;
         gt.bar1TotalBytes = 24ULL << 30;
+        const auto simulateEngines = [](auto& gpu) {
+          const double busy = *gpu.utilPct;
+          gpu.computeUtilPct = busy * 0.8;
+          gpu.renderUtilPct = busy * 0.3;
+          gpu.copyUtilPct = busy * 0.2;
+          gpu.mediaEnhancementUtilPct = busy * 0.1;
+          gpu.euActivePct = busy * 0.75;
+          gpu.euStallPct = busy * 0.25;
+          gpu.euIdlePct = 100 - busy;
+          gpu.memoryReadMBps = busy * 800;
+          gpu.memoryWriteMBps = busy * 400;
+          gpu.memoryBandwidthPct = busy * 0.6;
+          gpu.throttleReason = *gpu.throttled ? "thermal" : "none";
+          gpu.rasErrors["reset_uncorrectable"] = 0;
+          gpu.powerMaxLimitWatts = 300;
+        };
+        simulateEngines(gt);
         gpuTel[0] = gt;
         for (unsigned int i = 1; i < gpuCount; ++i) {
           auto device = gt;
@@ -1173,6 +1190,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           device.gpuClockMHz = *gt.gpuClockMHz - i * 100;
           pcieRx->value += *device.pcieRxMBps;
           pcieTx->value += *device.pcieTxMBps;
+          simulateEngines(device);
           gpuTel[i] = device;
         }
       } else {

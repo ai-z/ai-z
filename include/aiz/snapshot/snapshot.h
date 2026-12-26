@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace aiz {
@@ -37,6 +38,33 @@ struct DeviceSnapshot {
   std::optional<std::string> voltage;
   std::optional<std::string> throttled;
   std::optional<std::string> video_activity;
+  std::optional<std::string> compute_util;
+  std::optional<std::string> render_util;
+  std::optional<std::string> copy_util;
+  std::optional<std::string> media_enhancement_util;
+  std::optional<std::string> three_d_util;
+  std::optional<std::string> eu_active;
+  std::optional<std::string> eu_stall;
+  std::optional<std::string> eu_idle;
+  std::optional<std::string> memory_read;
+  std::optional<std::string> memory_write;
+  std::optional<std::string> memory_bandwidth_util;
+  std::optional<std::string> xe_link_rx;
+  std::optional<std::string> xe_link_tx;
+  std::optional<std::string> package_power;
+  std::optional<std::string> package_energy;
+  std::optional<std::string> power_burst;
+  std::optional<std::string> power_peak;
+  std::optional<std::string> power_max_limit;
+  std::optional<std::string> vram_free;
+  std::optional<std::string> board_temp;
+  std::optional<std::string> regulator_temp;
+  std::optional<std::string> offline_memory_pages;
+  std::optional<std::string> ecc_enabled;
+  std::optional<std::string> device_health;
+  std::optional<std::string> throttle_reason;
+  // Per-engine, fabric-port and RAS fields have device-dependent names.
+  std::vector<std::pair<std::string, std::string>> gpu_counters;
   std::optional<std::string> encoder_util;
   std::optional<std::string> decoder_util;
   std::optional<std::string> soc_clock;

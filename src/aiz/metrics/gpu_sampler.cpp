@@ -19,7 +19,7 @@ GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
 #if defined(AI_Z_PLATFORM_WINDOWS)
     t.source = "dxgi";
     if (dev->luid) {
-      if (const auto reading = ncurses::readWindowsGpuTelemetry(index, dev->luid)) {
+      if (const auto reading = ncurses::readWindowsGpuTelemetry(index, dev->luid, dev->pciSlotName)) {
         static_cast<GpuSensors&>(t) = *reading;
         t.powerWatts = reading->watts;
         t.source = reading->source;

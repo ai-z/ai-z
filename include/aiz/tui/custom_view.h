@@ -27,6 +27,11 @@ enum class ViewMetric {
   GpuDecoderUsage, GpuMemoryClock, GpuPcieRx, GpuPcieTx,
   GpuHotspot, GpuMemTemp, GpuPowerLimit, GpuVoltage, GpuFanRpm, GpuFanPct, GpuGttUsed,
   GpuGttTotal, GpuVideo, GpuThrottled, GpuEccCorrected, GpuEccUncorrected, GpuEccDeferred,
+  GpuCompute, GpuRender, GpuCopy, GpuMediaEnhancement, GpuThreeD,
+  GpuEuActive, GpuEuStall, GpuEuIdle, GpuMemoryRead, GpuMemoryWrite,
+  GpuMemoryBandwidth, GpuXeRx, GpuXeTx, GpuPackagePower, GpuPackageEnergy,
+  GpuBurst, GpuPeak, GpuBoardTemp, GpuRegulatorTemp, GpuThrottleReason,
+  GpuOfflinePages, GpuEccEnabled, GpuHealth, GpuMaxLimit, GpuVramFree,
   GpuPcieLink, GpuPcieCapacity, GpuPcieTotal, GpuPcieStatus, DiskRead, DiskWrite, NetworkRx, NetworkTx,
 };
 

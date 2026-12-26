@@ -8,6 +8,7 @@
 extern "C" {
 typedef enum _ze_structure_type_t
 {
+    ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES = 0x3,
     ZE_STRUCTURE_TYPE_DEVICE_COMPUTE_PROPERTIES = 0x4,
     ZE_STRUCTURE_TYPE_DEVICE_MODULE_PROPERTIES = 0x5,
     ZE_STRUCTURE_TYPE_COMMAND_QUEUE_GROUP_PROPERTIES = 0x6,
@@ -41,9 +42,11 @@ typedef struct _ze_device_luid_ext_properties_t
 typedef enum _ze_result_t
 {
     ZE_RESULT_SUCCESS = 0,
+    ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS = 0x70010000,
     ZE_RESULT_FORCE_UINT32 = 0x7fffffff
 } ze_result_t;
 
+typedef uint8_t ze_bool_t;
 typedef uint32_t ze_init_flags_t;
 
 typedef struct _ze_driver_handle_t *ze_driver_handle_t;
@@ -378,6 +381,7 @@ ze_result_t zeDriverGet(uint32_t* pCount, ze_driver_handle_t* phDrivers);
 ze_result_t zeDriverGetApiVersion(ze_driver_handle_t hDriver, ze_api_version_t* version);
 ze_result_t zeDriverGetExtensionProperties(ze_driver_handle_t hDriver, uint32_t* pCount, ze_driver_extension_properties_t* pExtensionProperties);
 ze_result_t zeDeviceGet(ze_driver_handle_t hDriver, uint32_t* pCount, ze_device_handle_t* phDevices);
+ze_result_t zeDeviceGetSubDevices(ze_device_handle_t hDevice, uint32_t* pCount, ze_device_handle_t* phSubdevices);
 ze_result_t zeDeviceGetProperties(ze_device_handle_t hDevice, ze_device_properties_t* pDeviceProperties);
 ze_result_t zeDeviceGetComputeProperties(ze_device_handle_t hDevice, ze_device_compute_properties_t* pComputeProperties);
 ze_result_t zeDeviceGetModuleProperties(ze_device_handle_t hDevice, ze_device_module_properties_t* pModuleProperties);

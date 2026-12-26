@@ -3,6 +3,7 @@
 #include "agent.h"
 #include "cli_help.h"
 #include "dmon.h"
+#include "metrics/intel_gpu.h"
 #include "tui/ncurses_bench_rows.h"
 
 #include <aiz/i18n.h>
@@ -165,6 +166,7 @@ int App::run(int argc, char** argv) {
       return 1;
     }
 
+    configureIntelEuProfiling(Config::load().intelEuProfiling);
     // Check for loop mode
     if (hasFlag(argc, argv, "--snapshot-loop")) {
       auto loopVal = flagValue(argc, argv, "--snapshot-loop");
@@ -286,6 +288,7 @@ int App::run(int argc, char** argv) {
   setTerminalTitle(kAppDisplayName);
 
   Config config = Config::load();
+  configureIntelEuProfiling(config.intelEuProfiling);
   initUiLanguage(argc, argv, config);
   const bool debugMode = hasFlag(argc, argv, "--debug");
   

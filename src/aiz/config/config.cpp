@@ -3,6 +3,7 @@
 #include <aiz/platform/config_paths.h>
 
 #include <cctype>
+#include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -24,6 +25,15 @@ static bool parseBool(std::string v, bool fallback) {
   if (v == "1" || v == "true" || v == "yes" || v == "on") return true;
   if (v == "0" || v == "false" || v == "no" || v == "off") return false;
   return fallback;
+}
+
+// Headless monitoring also reads this file. A malformed display preference
+// shouldn't prevent a snapshot or dmon session from starting.
+static std::uint32_t parseUnsigned(const std::string& text, std::uint32_t fallback) {
+  std::uint32_t value;
+  const auto end = text.data() + text.size();
+  const auto [ptr, error] = std::from_chars(text.data(), end, value);
+  return error == std::errc{} && ptr == end ? value : fallback;
 }
 
 static TimelineAgg parseTimelineAgg(std::string v, TimelineAgg fallback) {
@@ -179,10 +189,11 @@ Config Config::load() {
     else if (key == "showPcieTxBars") { cfg.showPcieTxBars = parseBool(val, cfg.showPcieTxBars); }
     else if (key == "showRamBars") { cfg.showRamBars = parseBool(val, cfg.showRamBars); }
     else if (key == "showVramBars") { cfg.showVramBars = parseBool(val, cfg.showVramBars); }
-    else if (key == "refreshMs") cfg.refreshMs = static_cast<std::uint32_t>(std::stoul(val));
-    else if (key == "timelineSamples") cfg.timelineSamples = static_cast<std::uint32_t>(std::stoul(val));
+    else if (key == "refreshMs") cfg.refreshMs = parseUnsigned(val, cfg.refreshMs);
+    else if (key == "timelineSamples") cfg.timelineSamples = parseUnsigned(val, cfg.timelineSamples);
+    else if (key == "intelEuProfiling") cfg.intelEuProfiling = parseBool(val, cfg.intelEuProfiling);
     else if (key == "showPeakValues") cfg.showPeakValues = parseBool(val, cfg.showPeakValues);
-    else if (key == "peakWindowSec") cfg.peakWindowSec = static_cast<std::uint32_t>(std::stoul(val));
+    else if (key == "peakWindowSec") cfg.peakWindowSec = parseUnsigned(val, cfg.peakWindowSec);
     else if (key == "timelineAgg") cfg.timelineAgg = parseTimelineAgg(val, cfg.timelineAgg);
     else if (key == "timelineGraphStyle") cfg.timelineGraphStyle = parseTimelineGraphStyle(val, cfg.timelineGraphStyle);
     else if (key == "colorTheme") cfg.colorTheme = val == "colorful" ? ColorTheme::Colorful : ColorTheme::Classic;
@@ -274,6 +285,7 @@ void Config::write(std::ostream& out) const {
   out << "showVramBars=" << (showVramBars ? "true" : "false") << "\n";
   out << "refreshMs=" << refreshMs << "\n";
   out << "timelineSamples=" << timelineSamples << "\n";
+  out << "intelEuProfiling=" << (intelEuProfiling ? "true" : "false") << "\n";
   out << "showPeakValues=" << (showPeakValues ? "true" : "false") << "\n";
   out << "peakWindowSec=" << peakWindowSec << "\n";
   out << "timelineAgg=" << timelineAggToString(timelineAgg) << "\n";
