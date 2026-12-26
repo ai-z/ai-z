@@ -47,9 +47,9 @@ std::string formatCelsius(double temp) {
   return ss.str();
 }
 
-std::string formatWatts(double watts) {
+std::string formatWatts(double watts, int precision = 0) {
   std::ostringstream ss;
-  ss << std::fixed << std::setprecision(0) << watts << "W";
+  ss << std::fixed << std::setprecision(precision) << watts << "W";
   return ss.str();
 }
 
@@ -116,6 +116,20 @@ DeviceSnapshot gpuSnapshot(const GpuTelemetry& gpu) {
   if (gpu.videoActivityPct) dev.video_activity = formatPercent(*gpu.videoActivityPct);
   if (gpu.encoderUtilPct) dev.encoder_util = formatPercent(*gpu.encoderUtilPct);
   if (gpu.decoderUtilPct) dev.decoder_util = formatPercent(*gpu.decoderUtilPct);
+  if (gpu.jpegUtilPct) dev.jpeg_util = formatPercent(*gpu.jpegUtilPct);
+  if (gpu.ofaUtilPct) dev.ofa_util = formatPercent(*gpu.ofaUtilPct);
+  if (gpu.videoClockMHz) dev.video_clock = formatMHz(*gpu.videoClockMHz);
+  if (gpu.powerAverageWatts) dev.power_average = formatWatts(*gpu.powerAverageWatts, 3);
+  if (gpu.powerInstantWatts) dev.power_instant = formatWatts(*gpu.powerInstantWatts, 3);
+  if (gpu.energyMilliJoules) dev.energy = std::to_string(*gpu.energyMilliJoules) + " mJ";
+  if (gpu.powerCapNs) dev.power_cap_time = std::to_string(*gpu.powerCapNs) + " ns";
+  if (gpu.thermalThrottleNs) dev.thermal_throttle_time = std::to_string(*gpu.thermalThrottleNs) + " ns";
+  if (gpu.swThermalSlowdownNs) dev.sw_thermal_slowdown_time = std::to_string(*gpu.swThermalSlowdownNs) + " ns";
+  if (gpu.hwThermalSlowdownNs) dev.hw_thermal_slowdown_time = std::to_string(*gpu.hwThermalSlowdownNs) + " ns";
+  if (gpu.hwPowerBrakeNs) dev.hw_power_brake_time = std::to_string(*gpu.hwPowerBrakeNs) + " ns";
+  if (gpu.pcieReplayCount) dev.pcie_replay_count = std::to_string(*gpu.pcieReplayCount);
+  if (gpu.bar1UsedBytes) dev.bar1_used = std::to_string(*gpu.bar1UsedBytes) + " B";
+  if (gpu.bar1TotalBytes) dev.bar1_total = std::to_string(*gpu.bar1TotalBytes) + " B";
   if (gpu.gttUsedGiB) dev.gtt_used = formatGiB(*gpu.gttUsedGiB);
   if (gpu.gttTotalGiB) dev.gtt_total = formatGiB(*gpu.gttTotalGiB);
   if (gpu.eccCorrectable) dev.ecc_correctable = std::to_string(*gpu.eccCorrectable);
@@ -304,6 +318,20 @@ std::string snapshotToJson(const SystemSnapshot& snapshot) {
     devObj.addOptionalString("video_activity", dev.video_activity);
     devObj.addOptionalString("encoder_util", dev.encoder_util);
     devObj.addOptionalString("decoder_util", dev.decoder_util);
+    devObj.addOptionalString("jpeg_util", dev.jpeg_util);
+    devObj.addOptionalString("ofa_util", dev.ofa_util);
+    devObj.addOptionalString("video_clock", dev.video_clock);
+    devObj.addOptionalString("power_average", dev.power_average);
+    devObj.addOptionalString("power_instant", dev.power_instant);
+    devObj.addOptionalString("energy", dev.energy);
+    devObj.addOptionalString("power_cap_time", dev.power_cap_time);
+    devObj.addOptionalString("thermal_throttle_time", dev.thermal_throttle_time);
+    devObj.addOptionalString("sw_thermal_slowdown_time", dev.sw_thermal_slowdown_time);
+    devObj.addOptionalString("hw_thermal_slowdown_time", dev.hw_thermal_slowdown_time);
+    devObj.addOptionalString("hw_power_brake_time", dev.hw_power_brake_time);
+    devObj.addOptionalString("pcie_replay_count", dev.pcie_replay_count);
+    devObj.addOptionalString("bar1_used", dev.bar1_used);
+    devObj.addOptionalString("bar1_total", dev.bar1_total);
     devObj.addOptionalString("gtt_used", dev.gtt_used);
     devObj.addOptionalString("gtt_total", dev.gtt_total);
     devObj.addOptionalString("ecc_correctable", dev.ecc_correctable);

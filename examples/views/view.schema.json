@@ -57,6 +57,7 @@
         { "$ref": "#/$defs/timeline" },
         { "$ref": "#/$defs/bar" },
         { "$ref": "#/$defs/gpuVideoBars" },
+        { "$ref": "#/$defs/dmon" },
         { "$ref": "#/$defs/inferencePanel" },
         { "$ref": "#/$defs/value" },
         { "$ref": "#/$defs/text" },
@@ -119,6 +120,16 @@
         "style": { "enum": ["solid", "segmented"], "default": "solid" }
       }
     },
+    "dmon": {
+      "type": "object",
+      "description": "Append a timestamped row per GPU at each poll. Scroll columns with the arrow keys and toggle individual metrics with V. Use dmon group letters, plus x for additional board and link readings. Place outside repeats.",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "dmon" },
+        "groups": { "type": "string", "pattern": "^(all|[pucmtevfbrlax]+)$", "maxLength": 80, "default": "all" }
+      }
+    },
     "inferencePanel": {
       "type": "object",
       "description": "Show one summary and generation chart per inference server, hidden when none are present.",
@@ -161,7 +172,7 @@
       "properties": {
         "type": { "const": "processTable" },
         "label": { "$ref": "#/$defs/label" },
-        "sortBy": { "enum": ["cpu", "ram"], "default": "cpu" },
+        "sortBy": { "enum": ["cpu", "ram", "gpu"], "default": "cpu" },
         "rows": { "type": "integer", "minimum": 1, "maximum": 32, "default": 8 }
       }
     }

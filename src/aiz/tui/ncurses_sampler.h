@@ -21,7 +21,7 @@ namespace aiz::ncurses {
 struct GpuReadOptions {
   bool smActivity = true;
   bool pcieTraffic = true;
-  bool pcieLink = true;
+  nvml::CounterSelection counters{};
 };
 
 // One polling session per thread. Keep each adapter's counter baselines across

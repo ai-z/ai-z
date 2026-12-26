@@ -14,11 +14,11 @@
 | `ai-z --lang zh-CN` | 选择简体中文。英语用 `en`。 |
 | `ai-z --agent prompt` | 打印[编程助手](assistants.md)的设置提示词。其他资源包括 `guide`、`paths`、`schema` 和 `defaults`。 |
 
-在源码目录试用 GPU Fleet 预设。
+在源码目录试用 DMON 预设。
 
 ```sh
-ai-z --check-view examples/views/gpu-fleet.json
-ai-z --debug --view examples/views/gpu-fleet.json
+ai-z --check-view examples/views/dmon.json
+ai-z --debug --view examples/views/dmon.json
 ```
 
 ## GPU 监控 {#gpu-monitoring}
@@ -45,6 +45,12 @@ ai-z dmon -o DT -s umt --csv > gpu.csv
 | `e` | 可纠正、不可纠正和延迟报告的 ECC 错误计数 |
 | `v` | 降频状态（1 表示正在降频） |
 | `f` | 风扇转速百分比和每分钟转数（RPM） |
+| `b` | NVIDIA 性能状态、功耗上限、一秒平均功耗和瞬时功耗（W），以及累计能耗（mJ） |
+| `r` | 功耗和温度限制、软件和硬件热降频以及外部电源制动的累计时长（ns） |
+| `l` | 协商的 PCIe 代数和通道数、复位以来的 PCIe 重传次数，以及 BAR1 已用和总容量（MiB） |
+| `a` | JPEG 解码器和光流引擎利用率（百分比）以及视频时钟频率（MHz） |
+
+在支持的 NVIDIA GPU 上，用 `ai-z dmon -s brlafv -c 2 --csv` 可同时采集这些计数器、风扇转速和当前降频状态。将同一块 GPU 前后两次的 `energy` 读数相减，再除以 1000 即可得到能耗（焦耳）。跳过计数器发生重置的采样区间。`thermal` 策略计数器记录的时间可能与 `swtherm` 和 `hwtherm` 重叠，请勿相加。
 
 短横线（`-`）表示读数不可用。部分速率需要两次采样才能计算。用 `-o D` 显示本地日期，`-o T` 显示本地时间，`-o DT` 同时显示两者。CSV 默认在列名中包含单位。用 `--format csv,nounit` 省略单位，或用 `--format csv,noheader` 只输出数据行。运行 `ai-z dmon --help` 查看全部选项。
 
@@ -57,6 +63,8 @@ ai-z --snapshot > snapshot.json
 ```
 
 JSON 对象包含 UTC 时间戳 `timestamp` 和 `devices` 数组。按 `device_type` 选择条目。读数包含单位字符串，缺少字段表示数据不可用。对 GPU 而言，`vram_util` 和旧字段 `mem_util` 表示显存占用率，`memory_activity` 表示内存控制器活动。
+
+在支持的 GPU 上，`energy` 以 mJ 为单位，`power_cap_time` 等降频时长以 ns 为单位，`bar1_used` 和 `bar1_total` 以字节为单位。
 
 ```python
 import json

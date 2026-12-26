@@ -1,6 +1,6 @@
 # AMD GPUs on Linux
 
-Run `ai-z --snapshot` to see which sensors your installed driver exposes. For interactive monitoring, see the [GPU Fleet guide](custom-views/index.md#gpu-board-sensors).
+Run `ai-z --snapshot` to see which sensors your installed driver exposes. For interactive monitoring, see the [DMON guide](custom-views/index.md#gpu-board-sensors).
 
 ## How AI-Z gets a reading
 

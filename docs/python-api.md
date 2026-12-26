@@ -49,6 +49,11 @@ The unified inventory puts NVML devices first and adds remaining Linux DRM devic
 | `gpu_clock_mhz`, `mem_clock_mhz` | Graphics and memory clocks, in MHz |
 | `temp_c`, `hotspot_c`, `memory_temp_c` | GPU, junction and memory temperatures, in °C |
 | `power_watts`, `power_limit_watts`, `voltage_mv` | Power draw, power limit and voltage |
+| `power_average_watts`, `power_instant_watts`, `energy_mj` | One-second average power, instantaneous power and energy since driver load in millijoules |
+| `power_cap_ns`, `thermal_throttle_ns` | Cumulative power and thermal policy times in nanoseconds |
+| `sw_thermal_slowdown_ns`, `hw_thermal_slowdown_ns`, `hw_power_brake_ns` | Cumulative software and hardware thermal slowdown and external power brake times in nanoseconds |
+| `jpeg_util_pct`, `ofa_util_pct`, `video_clock_mhz` | JPEG decoder and optical flow utilization in percent, video clock in MHz |
+| `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | PCIe replays since reset and BAR1 usage and capacity in bytes |
 | `fan_rpm`, `fan_pct`, `throttled` | Fan speed, duty percentage and throttle flag |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | Combined or separate multimedia activity |
 | `gtt_used_gib`, `gtt_total_gib` | GPU-mapped system memory, in GiB |
@@ -83,5 +88,7 @@ for line in hw.per_gpu_lines:
 `aiz.nvml_gpu_count()` and `aiz.rocm_gpu_count()` return a vendor-specific device count or `None` when the library is unavailable. `aiz.nvml_read_gpu_name(index)` returns a name or `None`. `aiz.nvml_read_telemetry(index)` returns `NvmlTelemetry` or `None`. Use an NVML index for both read functions.
 
 `NvmlTelemetry` exposes `gpu_util_pct`, `mem_util_pct`, `mem_used_gib`, `mem_total_gib`, `power_watts`, `temp_c`, `pstate`, `encoder_util_pct`, `decoder_util_pct`, `gpu_clock_mhz` and `mem_clock_mhz`. Here `mem_util_pct` describes memory activity. Compute occupancy from used and total GiB.
+
+Both `NvmlTelemetry` and `GpuTelemetry` expose the optional NVIDIA counters listed above. Unsupported readings return `None`. See [GPU monitoring](cli.md#gpu-monitoring) for interpreting cumulative counters.
 
 The bindings also expose `Sample` with `value`, `unit` and `label`, and `LinuxGpuTelemetry` with Linux sensor fields. The unified GPU functions return `GpuTelemetry`.

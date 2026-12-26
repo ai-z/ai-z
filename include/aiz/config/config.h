@@ -7,9 +7,10 @@
 
 namespace aiz {
 
-inline constexpr char kDefaultCustomView[] = "builtin:compute-grid";
-
 inline constexpr char kSystemOverview[] = "builtin:system-overview";
+inline constexpr char kDmonView[] = "builtin:dmon";
+inline constexpr char kBarsView[] = "builtin:h-bars";
+inline constexpr char kDefaultCustomView[] = "builtin:menu";
 
 enum class TimelineAgg {
   Max,  // max in bucket (preserves spikes)
@@ -95,6 +96,7 @@ struct Config {
   // Timelines
   bool showInference = true;
   bool compactGraphs = false;
+  bool showPcieOverlay = true;
 
   // Peak value display
   bool showPeakValues = true;
@@ -107,6 +109,7 @@ struct Config {
   // UI colors
   ColorTheme colorTheme = ColorTheme::Classic;
   MetricNameColor metricNameColor = MetricNameColor::Cyan;
+  // Destination of key 4. Opening a view from the menu does not change this preference.
   std::string customView = kDefaultCustomView;
 
   // Dashboard overrides keyed by library ID, never by display title.

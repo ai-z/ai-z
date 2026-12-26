@@ -1,6 +1,6 @@
 # Linux での AMD GPU の利用
 
-`ai-z --snapshot` でドライバーが提供するセンサーを確認します。対話式の監視は [GPU Fleet ガイド](custom-views/index.md#gpu-board-sensors)をご覧ください。
+`ai-z --snapshot` でドライバーが提供するセンサーを確認します。対話式の監視は [DMON ガイド](custom-views/index.md#gpu-board-sensors)をご覧ください。
 
 ## 測定値の取得方法 {#how-ai-z-gets-a-reading}
 

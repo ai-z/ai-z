@@ -14,11 +14,11 @@
 | `ai-z --lang zh-CN` | 簡体字中国語を選択します。英語は `en` です。 |
 | `ai-z --agent prompt` | [コーディング支援ツール](assistants.md)の設定用プロンプトを出力します。`guide`、`paths`、`schema`、`defaults` も利用できます。 |
 
-リポジトリのルートで GPU Fleet プリセットを試します。
+リポジトリのルートで DMON プリセットを試します。
 
 ```sh
-ai-z --check-view examples/views/gpu-fleet.json
-ai-z --debug --view examples/views/gpu-fleet.json
+ai-z --check-view examples/views/dmon.json
+ai-z --debug --view examples/views/dmon.json
 ```
 
 ## GPU の監視 {#gpu-monitoring}
@@ -45,6 +45,12 @@ ai-z dmon -o DT -s umt --csv > gpu.csv
 | `e` | 訂正可能、訂正不能、遅延の各 ECC エラー数 |
 | `v` | スロットリングの状態（1 は作動中） |
 | `f` | ファン速度の割合と毎分の回転数（RPM） |
+| `b` | NVIDIA の P ステート、電力上限、1 秒平均と瞬時の消費電力（W）、累積消費エネルギー（mJ） |
+| `r` | 電力制限、温度制限、ソフトウェアとハードウェアによる熱スロットリング、外部電源による制限の累積時間（ns） |
+| `l` | PCIe の接続世代とレーン数、リセット以降の PCIe 再送回数、BAR1 の使用量と総容量（MiB） |
+| `a` | JPEG デコーダーとオプティカルフローエンジンの稼働率（パーセント）、ビデオクロック周波数（MHz） |
+
+対応する NVIDIA GPU では `ai-z dmon -s brlafv -c 2 --csv` でこれらの値とファン速度、現在のスロットリング状態を取得できます。同じ GPU の連続する `energy` の差を 1000 で割ると、その間の消費エネルギー（ジュール）が得られます。カウンターがリセットされた区間は除外してください。`thermal` の時間は `swtherm` や `hwtherm` と重なる場合があるため、合算しないでください。
 
 ハイフン（`-`）は値を取得できないことを示します。一部の速度の算出には 2 回の計測が必要です。`-o D` で現地の日付、`-o T` で現地の時刻、`-o DT` で両方を表示します。CSV の列名には単位が付きます。`--format csv,nounit` で単位を省略し、`--format csv,noheader` でデータ行のみを出力できます。すべてのオプションは `ai-z dmon --help` で確認できます。
 
@@ -57,6 +63,8 @@ ai-z --snapshot > snapshot.json
 ```
 
 JSON オブジェクトには UTC の `timestamp` と `devices` 配列が含まれます。`device_type` で項目を選びます。測定値には単位が付き、フィールドの欠落は取得不能を示します。GPU の `vram_util` と旧フィールド `mem_util` は VRAM 占有率、`memory_activity` はメモリコントローラーの稼働率です。
+
+対応 GPU では `energy` の単位は mJ、`power_cap_time` などのスロットリング時間は ns、`bar1_used` と `bar1_total` はバイトです。
 
 ```python
 import json

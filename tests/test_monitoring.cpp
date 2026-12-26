@@ -17,7 +17,7 @@ bool sameRow(const std::wstring& text, const std::wstring& label, const std::wst
 }
 
 struct Monitor {
-  Config cfg;
+  Config cfg{.customView = kBarsView};
   TuiState state;
   Viewport size{100, 36};
   Frame frame;
@@ -96,7 +96,7 @@ TEST_CASE("GPU focus follows the user across dashboards and the process filter")
   REQUIRE(text.find(L"GPU 0") == std::wstring::npos);
   REQUIRE(text.find(L"Total PCIe") == std::wstring::npos);
 
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   text = ui.screen();
   REQUIRE(text.find(L"GPU 0") == std::wstring::npos);
   REQUIRE(text.find(L"▾ GPU 1") != std::wstring::npos);
@@ -127,7 +127,7 @@ TEST_CASE("Absent and single GPUs have no selector and never borrow a PCIe readi
     ui.devices(count);
     if (count) ui.state.latest.gpus[0].pcieRxMBps.reset();
     ui.sample(count);
-    for (const auto cmd : {Command::ViewOverview, Command::ViewTimelines, Command::ViewBars}) {
+    for (const auto cmd : {Command::ViewOverview, Command::ViewTimelines, Command::ViewDmon, Command::ViewCustom}) {
       ui.key(cmd);
       ui.key(Command::CycleGpu);
       REQUIRE(!ui.state.selectedGpu());
@@ -299,7 +299,7 @@ TEST_CASE("Network histories are opt-in and H. Bars keeps both live network rate
   const auto activity = ui.screen();
   REQUIRE(activity.find(L"Net RX") == activity.npos);
   REQUIRE(activity.find(L"Net TX") == activity.npos);
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   REQUIRE(sameRow(ui.screen(), L"Net RX", L"15.0 MB/s"));
   REQUIRE(sameRow(ui.screen(), L"Net TX", L"10.0 MB/s"));
   ui.openSaved();
@@ -345,7 +345,7 @@ TEST_CASE("H. Bars aligns four GPU boxes with Timelines and shows current percen
   ui.key(Command::ViewTimelines);
   ui.screen();
   const auto timelines = ui.frame;
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   const auto text = ui.screen();
   REQUIRE(text.find(L"100%") != text.npos);
   REQUIRE(text.find(L"Now") == text.npos);
@@ -375,7 +375,7 @@ TEST_CASE("H. Bars aligns four GPU boxes with Timelines and shows current percen
   ui.key(Command::ViewTimelines);
   REQUIRE(ui.screen().find(L"▸ GPU 3") != text.npos);
   ui.key(Command::Right);
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   REQUIRE(ui.screen().find(L"▾ GPU 3") != text.npos);
 }
 
@@ -396,7 +396,7 @@ TEST_CASE("H. Bars fits GPU details, CPU with RAM, and I/O at 80x24") {
   live.netRx = Sample{4.0 / 1024, "MB/s", ""};
   live.netTx = Sample{2.0 / 1024, "MB/s", ""};
   ui.sample(0);
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   const auto text = ui.screen();
   REQUIRE(sameRow(text, L"MCtrl", L"40%"));
   REQUIRE(sameRow(text, L"Enc", L"60%"));
@@ -456,7 +456,7 @@ TEST_CASE("CPU boxes show RAM used and total in GB without changing the live per
   for (int x = 1; x < 28; ++x) REQUIRE(ui.frame.at(x, 16).ch == L'─');
   REQUIRE(ui.frame.at(28, 16).ch == L'╯');
   REQUIRE(ui.frame.at(3, 17).ch == L'I');
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   text = ui.screen();
   REQUIRE(sameRow(text, L"│ RAM", L"86.1 GB/128 GB"));
   REQUIRE(sameRow(text, L"│ RAM", L"67.3%"));
@@ -465,7 +465,7 @@ TEST_CASE("CPU boxes show RAM used and total in GB without changing the live per
   REQUIRE(ui.frame.at(55, ramRow).ch == L'·');
   ui.key(Command::ViewOverview);
   REQUIRE(sameRow(ui.screen(), L"RAM used / total", L"86.1 GB/128 GB"));
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   ui.size = {42, 24};
   REQUIRE(sameRow(ui.screen(), L"│ RAM", L"86.1/128 GB  67%"));
   ui.cfg.showRamBars = false;
@@ -514,7 +514,7 @@ TEST_CASE("RAM totals follow the timeline cursor through capacity changes and ga
   REQUIRE(ui.screen().find(L"RAM ") == std::wstring::npos);
   ui.key(Command::Left);
   REQUIRE(sameRow(ui.screen(), L"│ RAM", L"0.0 GB/17.2 GB"));
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   REQUIRE(sameRow(ui.screen(), L"│ RAM", L"17.2 GB/68.7 GB"));
 }
 
@@ -526,7 +526,7 @@ TEST_CASE("H. Bars keeps GPU activity rows stable through missing polls and supp
   gpu.memActivityPct = 0;
   gpu.videoActivityPct = 20;
   ui.sample(0);
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   auto text = ui.screen();
   REQUIRE(sameRow(text, L"MCtrl", L"0%"));
   REQUIRE(sameRow(text, L"Video", L"20%"));
@@ -550,7 +550,7 @@ TEST_CASE("I/O directions respect H. Bars settings without changing Timelines") 
   ui.cfg.showDiskRead = ui.cfg.showNetRx = ui.cfg.showRam = true;
   ui.state.latest.diskRead = Sample{0, "MB/s", ""};
   ui.sample(0);
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   for (int i = 0; i < 2; ++i) {
     if (i) ui.key(Command::CyclePreset);
     const auto text = ui.screen();
@@ -579,7 +579,7 @@ TEST_CASE("H. Bars keeps VRAM and unavailable SM separate and stays live during 
   ui.key(Command::Toggle);
   ui.state.latest.gpus[0].utilPct = 70;
   ui.sample(1);
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   const auto text = ui.screen();
   REQUIRE(sameRow(text, L"Usage", L"70%"));
   REQUIRE(sameRow(text, L"VRAM", L"50%"));
@@ -609,7 +609,7 @@ TEST_CASE("Saved bars label their full scale and keep meter lengths aligned acro
   gpu.utilPct = 50;
   gpu.gpuClockMHz = 1500;
   ui.sample(0);
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   ui.key(Command::CyclePreset);
   auto text = ui.screen();
   REQUIRE(ui.state.preset == TimelinePreset::Saved);
@@ -747,6 +747,154 @@ TEST_CASE("Activity distinguishes unavailable SM counters, zero load and missing
   REQUIRE(sameRow(paused, L"SM", L"25%"));
   REQUIRE(sameRow(paused, L"Temp", L"40C"));
   REQUIRE(paused.find(L"80C") == std::wstring::npos);
+}
+
+TEST_CASE("GPU usage extends to the busier PCIe direction on a shared percentage scale") {
+  for (const auto style : {TimelineGraphStyle::Braille, TimelineGraphStyle::Smooth, TimelineGraphStyle::Block}) {
+    Monitor ui;
+    ui.size = {93, 9};
+    ui.cfg.timelineGraphStyle = style;
+    ui.cfg.colorTheme = ColorTheme::Colorful;
+    ui.devices(1);
+    auto& gpu = ui.state.latest.gpus[0];
+    gpu.utilPct = 25;
+    gpu.pcieLinkGen = 1;
+    gpu.pcieLinkWidth = 4;  // 1 GB/s each way, reported rates use MiB/s.
+    gpu.pcieRxMBps = 500000000.0 / (1 << 20);
+    gpu.pcieTxMBps = 750000000.0 / (1 << 20);
+    ui.sample(0);
+    ui.key(Command::ViewTimelines);
+    const auto text = ui.screen();
+    REQUIRE(sameRow(text, L"Usage", L"25%"));
+    REQUIRE(sameRow(text, L"PCIe", L"75%"));
+    REQUIRE(ui.frame.at(92, 3).ch == L' ');
+    for (int y = 4; y <= 6; ++y) {
+      REQUIRE(ui.frame.at(92, y).ch != L' ');
+      REQUIRE(ui.frame.at(92, y).style == static_cast<std::uint16_t>(y == 6 ? Style::Gpu : Style::Warning));
+    }
+    ui.cfg.showCpu = ui.cfg.showCpuHot = ui.cfg.showPcieRx = false;
+    ui.cfg.showGpuTemp = ui.cfg.showGpuPower = ui.cfg.showVram = false;
+    ui.size = {97, 10};
+    ui.key(Command::CyclePreset);
+    const auto saved = ui.screen();
+    REQUIRE(sameRow(saved, L"PCIe", L"75.0 %"));
+    REQUIRE(sameRow(saved, L"Avg 25.0", L"Peak 30s 25.0"));
+    REQUIRE(ui.frame.at(96, 4).style == static_cast<std::uint16_t>(Style::Warning));
+    ui.cfg.showPcieOverlay = false;
+    REQUIRE(!sameRow(ui.screen(), L"PCIe", L"75.0 %"));
+    REQUIRE(ui.frame.at(96, 4).ch == L' ');
+    ui.cfg.showPcieOverlay = true;
+    ui.cfg.compactGraphs = true;
+    ui.size = {80, 7};
+    REQUIRE(sameRow(ui.screen(), L"Usage 25%", L"PCIe 75%"));
+    ui.key(Command::ViewCustom);
+    REQUIRE(ui.screen().find(L"75%") == text.npos);
+  }
+}
+
+TEST_CASE("PCIe overlay uses each poll's link capacity through aggregation, pause and zoom") {
+  Monitor ui;
+  ui.size = {93, 9};
+  ui.devices(1);
+  auto& gpu = ui.state.latest.gpus[0];
+  gpu.utilPct = 0;
+  gpu.pcieLinkGen = 1;
+  gpu.pcieLinkWidth = 4;
+  gpu.pcieRxMBps = 1e9 / (1 << 20);
+  gpu.pcieTxMBps = 0;
+  gpu.pcieEstimated = true;
+  ui.sampleMs(0);
+  gpu.utilPct = 25;
+  gpu.pcieLinkGen = 2;
+  gpu.pcieEstimated = false;
+  ui.sampleMs(500);
+  ui.key(Command::ViewTimelines);
+  REQUIRE(sameRow(ui.screen(), L"PCIe", L"50%"));
+  REQUIRE(ui.dots(92) == 16);
+  ui.cfg.timelineAgg = TimelineAgg::Avg;
+  ui.screen();
+  REQUIRE(ui.dots(92) == 12);
+  ui.key(Command::Toggle);
+  gpu.pcieLinkWidth = 8;
+  ui.sample(1);
+  REQUIRE(sameRow(ui.screen(), L"PCIe", L"50%"));
+  REQUIRE(ui.dots(92) == 8);
+  ui.key(Command::Left);
+  REQUIRE(sameRow(ui.screen(), L"PCIe", L"~100%"));
+  REQUIRE(ui.dots(92) == 16);
+  ui.key(Command::ZoomIn);
+  ui.screen();
+  REQUIRE(ui.dots(91) == 16);
+  REQUIRE(ui.dots(92) == 8);
+  REQUIRE(ui.frame.at(91, 6).style == static_cast<std::uint16_t>(Style::Warning));
+  ui.key(Command::Toggle);
+  REQUIRE(sameRow(ui.screen(), L"PCIe", L"25%"));
+}
+
+TEST_CASE("PCIe overlay preserves gaps, idle and combined-only samples without borrowing host totals") {
+  Monitor ui;
+  ui.size = {93, 9};
+  ui.devices(1);
+  auto& gpu = ui.state.latest.gpus[0];
+  gpu.pcieRxMBps.reset();
+  gpu.pcieLinkGen = 1;
+  gpu.pcieLinkWidth = 4;
+  gpu.utilPct = 25;
+  ui.state.latest.pcieRx = Sample{1000, "MB/s", "pdh"};
+  ui.sample(0);
+  gpu.pcieCombinedGBps = 1.5;
+  ui.sample(1);
+  ui.key(Command::ViewTimelines);
+  REQUIRE(sameRow(ui.screen(), L"PCIe", L"~75%"));
+  gpu.utilPct.reset();
+  ui.sample(2);
+  gpu.utilPct = 0;
+  gpu.pcieCombinedGBps.reset();
+  gpu.pcieRxMBps = 0.25;
+  ui.sample(3);
+  REQUIRE(sameRow(ui.screen(), L"PCIe", L"<1%"));
+  gpu.utilPct = 75;
+  gpu.pcieRxMBps = 20;
+  ui.sample(4);
+  gpu.utilPct = 25;
+  gpu.pcieLinkWidth.reset();
+  gpu.pcieRxMBps = 1000;
+  ui.sample(5);
+  REQUIRE(sameRow(ui.screen(), L"PCIe", L"N/A"));
+  REQUIRE(ui.dots(87) == 4);
+  REQUIRE(ui.dots(88) == 12);
+  REQUIRE(ui.frame.at(89, 6).ch == L' ');
+  REQUIRE(ui.frame.at(90, 6).ch == L'·');
+  REQUIRE(ui.dots(91) == 12);
+  REQUIRE(ui.dots(92) == 4);
+}
+
+TEST_CASE("Compact GPU timelines keep PCIe spikes on their own adapter and off SM activity") {
+  Monitor ui;
+  ui.size = {80, 24};
+  ui.devices(4);
+  for (auto& gpu : ui.state.latest.gpus) {
+    gpu.utilPct = 50;
+    gpu.smActivePct = 25;
+    gpu.pcieLinkGen = 1;
+    gpu.pcieLinkWidth = 4;
+    gpu.pcieTxMBps = 0;
+  }
+  ui.state.latest.gpus[1].pcieTxMBps = 1200;
+  ui.sample(0);
+  ui.key(Command::ViewTimelines);
+  const auto text = ui.screen();
+  REQUIRE(text.find(L"PCIe 100%") != text.npos);
+  REQUIRE(text.find(L"VRAM") != text.npos);
+  for (int i = 0; i < 4; ++i) {
+    const int top = 3 + i * 5;
+    REQUIRE(ui.dots(79, top, 2) == (i == 1 ? 8 : 4));
+    REQUIRE(ui.dots(79, top + 2, 2) == 2);
+  }
+  ui.key(Command::CycleGpu);
+  REQUIRE(ui.screen().find(L"PCIe 100%") == text.npos);
+  ui.key(Command::CycleGpu);
+  REQUIRE(sameRow(ui.screen(), L"PCIe", L"100%"));
 }
 
 TEST_CASE("Timelines extend the CPU bar to the hottest core on one percentage scale") {
@@ -1201,7 +1349,7 @@ TEST_CASE("Large systems can reach every chart and switch core density in a shor
     ui.key(Command::CpuBarsPageDown);
     REQUIRE(ui.screen().find(L"Temp") != std::wstring::npos);
   }
-  ui.key(Command::ViewBars);
+  ui.key(Command::ViewCustom);
   for (int i = 0; i < 10; ++i) ui.key(Command::CycleGpu);
   REQUIRE(ui.screen().find(L"▾ GPU 9") != std::wstring::npos);
   ui.key(Command::CpuBarsPageUp);
@@ -1215,7 +1363,7 @@ TEST_CASE("Large systems can reach every chart and switch core density in a shor
   REQUIRE(ui.screen().find(L"▾ CPU") != std::wstring::npos);
   for (const auto size : {Viewport{1, 1}, Viewport{9, 5}, Viewport{24, 8}}) {
     ui.size = size;
-    for (const auto cmd : {Command::ViewTimelines, Command::ViewBars, Command::ViewOverview}) {
+    for (const auto cmd : {Command::ViewTimelines, Command::ViewCustom, Command::ViewOverview}) {
       ui.key(cmd);
       ui.screen();
       REQUIRE(ui.frame.width == size.width);
@@ -1274,71 +1422,145 @@ TEST_CASE("Empty presets explain missing sources and short server labels keep th
   REQUIRE(sameRow(text, L"Gen", L"2.0 tok/s"));
 }
 
-TEST_CASE("Overview uses spare rows for histories, whole CPU grids and more processes") {
+TEST_CASE("Overview separates live GPU, CPU and disk histories from DMON and the busiest GPU processes") {
   Monitor ui;
-  ui.devices(1);
-  ui.state.cpuMeters = CpuMeters::Compact;  // A separate H. Bars preference.
+  ui.devices(2);
+  ui.state.gpuDeviceNames = {"Card A", "Card B"};
   ui.state.latest.cpu = Sample{12, "%", ""};
-  ui.state.latest.netTx = Sample{2, "MB/s", ""};
-  for (unsigned i = 0; i < 16; ++i) ui.state.latest.cpuCores.push_back({0, i, double(i)});
-  for (int i = 1; i <= 32; ++i)
-    ui.state.customCpuProcesses.push_back({i, "task-" + std::to_string(i), {}, 1, 1024});
-  ui.sample(1);
-
-  ui.size = {142, 52};
-  const auto tall = ui.screen();
-  REQUIRE(tall.find(L"task-28") != std::wstring::npos);
-  REQUIRE(tall.find(L"15 [") != std::wstring::npos);
-  REQUIRE(tall.find(L"100% ┤") != std::wstring::npos);
-  REQUIRE(ui.frame.at(141, 7).ch != L' ');  // GPU load below its summary.
-  REQUIRE(ui.frame.at(69, 49).ch != L' ');  // Network TX reaches the bottom of the body.
-  REQUIRE(maxCustomScroll(ui.state, ui.cfg, ui.size) == 0);
+  ui.state.latest.diskRead = Sample{35, "MB/s", ""};
+  ui.state.latest.diskWrite = Sample{23, "MB/s", ""};
+  ui.state.latest.gpus[0].pcieTxMBps = 20;
+  ui.state.latest.gpus[1].pcieTxMBps = 90;
+  ui.state.customGpuProcesses = {
+      {45, "idle", "", 0, 0, 0, 2, {}, 0},
+      {22, "smaller", "", 0, 0, 50, 1, {}, 0},
+      {11, "bigger", "", 0, 0, 50, 5, {}, 1},
+      {33, "busy", "", 0, 0, 98, 2, {}, 1},
+      {10, "host", "", 100, 0, {}, {}, {}, {}},
+      {14, "unknown", "", 0, 0, {}, 9, {}, 0}};
+  ui.state.processes.paused = true;
+  ui.state.processes.query = "ignored";
+  ui.sample(0);
+  const auto overview = activeCustomView(ui.state, ui.cfg);
+  REQUIRE(overview);
+  REQUIRE(overview->gpuProcesses);
+  REQUIRE(overview->cpuProcessRows == 0);
+  REQUIRE(overview->ramProcessRows == 0);
+  for (const Viewport size : {Viewport{80, 24}, Viewport{142, 52}}) {
+    ui.size = size;
+    const auto text = ui.screen();
+    const int stride = size.width + 1;
+    for (const auto name : {L"GPU 0:", L"GPU 1:", L"CPU history:", L"Disk read:", L"Disk write:"}) {
+      REQUIRE(text.find(name) != text.npos);
+      REQUIRE(static_cast<int>(text.find(name) % stride) < size.width / 2);
+    }
+    REQUIRE(text.find(L"DMON") / stride == static_cast<std::size_t>(size.height - 1));
+    REQUIRE(sameRow(text, L"GPU 0:", L"gpu util"));
+    for (const auto name : {L"util", L"vram", L"rxpci", L"txpci", L"Top GPU processes"}) {
+      REQUIRE(text.find(name) != text.npos);
+      REQUIRE(static_cast<int>(text.find(name) % stride) > size.width / 2);
+    }
+    REQUIRE(text.find(L"ecc_cor") == text.npos);
+    REQUIRE(text.find(L"pcie_mode") == text.npos);
+    REQUIRE(text.find(L"Top GPU processes") / stride == static_cast<std::size_t>(size.height - 8));
+    REQUIRE(text.find(L"busy") < text.find(L"bigger"));
+    REQUIRE(text.find(L"bigger") < text.find(L"smaller"));
+    REQUIRE(text.find(L"smaller") < text.find(L"idle"));
+    REQUIRE(text.find(L"idle") != text.npos);
+    REQUIRE(text.find(L"unknown") == text.npos);
+    REQUIRE(text.find(L"host") == text.npos);
+    REQUIRE(maxCustomScroll(ui.state, ui.cfg, ui.size) == 0);
+  }
 
   ui.size = {80, 24};
-  const auto small = ui.screen();
-  REQUIRE(small.find(L"task-28") == std::wstring::npos);
-  REQUIRE(small.find(L"0 [") == std::wstring::npos);
-  REQUIRE(small.find(L"Network transmit") != std::wstring::npos);
-  REQUIRE(maxCustomScroll(ui.state, ui.cfg, ui.size) == 0);
-  ui.size = {142, 52};
-  REQUIRE(ui.screen() == tall);
+  for (int n = 1; n < 20; ++n) ui.sampleMs(n * 500);
+  const auto live = ui.screen();
+  REQUIRE(live.find(L"Top GPU processes") / 81 == 16);
+  REQUIRE(live.find(L"100.0    90.0") / 81 == 3);
+  REQUIRE(live.find(L"Columns 1–4/7 →") / 81 == 22);
+  for (int i = 0; i < 7; ++i) ui.key(Command::Right);
+  REQUIRE(ui.screen().find(L"pclk") != live.npos);
+  REQUIRE(ui.screen().find(L"← Columns") / 81 == 22);
+  ui.key(Command::CycleGpu);
+  ui.size = {142, 24};
+  const auto focused = ui.screen();
+  REQUIRE(focused.find(L"DMON") / 143 == 23);
+  REQUIRE(focused.find(L"Columns") == focused.npos);
+  REQUIRE(focused.find(L"Card A") != focused.npos);
+  REQUIRE(focused.find(L"Card A") == focused.rfind(L"Card A"));
+  REQUIRE(sameRow(focused, L"> GPU 0:", L"gpu util"));
+  REQUIRE(focused.find(L"> GPU 0:") != live.npos);
+  REQUIRE(focused.find(L"GPU 1:") == live.npos);
+  REQUIRE(focused.find(L"rxpci") != live.npos);
+  REQUIRE(focused.find(L"100.0    90.0") == live.npos);
+  REQUIRE(focused.find(L"busy") == live.npos);
+  REQUIRE(focused.find(L"unknown") != live.npos);
+  REQUIRE(focused.find(L"smaller") != live.npos);
+  ui.size = {54, 16};
+  ui.key(Command::CustomPageDown);
+  REQUIRE(ui.screen().find(L"Top GPU processes") != live.npos);
   REQUIRE(ui.cfg.viewOptions.empty());
 }
 
-TEST_CASE("Overview honors fixed process rows and leaves custom views at their authored sizes") {
+TEST_CASE("Overview keeps PCIe traffic visible on devices with combined counters") {
   Monitor ui;
-  ui.size = {140, 50};
-  for (int i = 1; i <= 20; ++i)
-    ui.state.customCpuProcesses.push_back({i, "job-" + std::to_string(i), {}, 1, 1024});
-  REQUIRE(ui.screen().find(L"job-20") != std::wstring::npos);
-  ui.key(Command::ConfigureView);
-  ui.key(Command::NextSection);
-  ui.key(Command::Down);
-  REQUIRE(ui.screen().find(L"Automatic") != std::wstring::npos);
-  for (int i = 0; i < 3; ++i) ui.key(Command::Right);
-  const auto fixed = ui.state.draft;
-  ui.key(Command::Back);
-  ui.cfg = fixed;
-  REQUIRE(activeCustomView(ui.state, ui.cfg)->cpuProcessRows == 3);
-  REQUIRE(ui.screen().find(L"job-3") != std::wstring::npos);
-  REQUIRE(ui.screen().find(L"job-4") == std::wstring::npos);
+  ui.devices(2);
+  ui.size = {142, 24};
+  auto& gpu = ui.state.latest.gpus[0];
+  gpu.pcieRxMBps.reset();
+  gpu.pcieCombinedGBps = 1.25;
+  ui.sample(1);
+  const auto all = ui.screen();
+  REQUIRE(sameRow(all, L"rxpci", L"txpci"));
+  REQUIRE(sameRow(all, L"txpci", L"pcie"));
+  REQUIRE(all.find(L"1.250") != all.npos);
+  ui.key(Command::CycleGpu);
+  const auto combined = ui.screen();
+  REQUIRE(combined.find(L"rxpci") == combined.npos);
+  REQUIRE(combined.find(L"1.250") != combined.npos);
+  ui.key(Command::CycleGpu);
+  REQUIRE(ui.screen().find(L"rxpci") != combined.npos);
+  REQUIRE(ui.screen().find(L"1.250") == combined.npos);
+}
 
+TEST_CASE("Overview fits three processes in short terminals and leaves custom widget sizes alone") {
+  Monitor ui;
+  ui.devices(1);
+  ui.size = {96, 20};
+  for (int i = 1; i <= 6; ++i) {
+    ui.state.customGpuProcesses.push_back({i, "gpu-" + std::to_string(i), "", 0, 0, {}, double(8 - i), {}, 0});
+    ui.state.customCpuProcesses.push_back({i, "job-" + std::to_string(i), {}, 1, 1024});
+  }
+  const auto text = ui.screen();
+  REQUIRE(text.find(L"gpu-3") != text.npos);
+  REQUIRE(text.find(L"gpu-4") == text.npos);
+  REQUIRE(text.find(L"job-1") == text.npos);
+  REQUIRE(text.find(L"gpu-1") < text.find(L"gpu-2"));
+  ui.state.customGpuProcesses.clear();
+  REQUIRE(ui.screen().find(L"No GPU processes reported") != text.npos);
+
+  ui.state.customGpuProcesses.push_back({7, "gpu-worker", "", 0, 0, 87, 2, {}, 0});
   std::string error;
   ui.state.overrideView = parseCustomView(R"({"version":1,"title":"Small","layout":{
     "type":"column","children":[{"type":"timeline","metric":"cpu.usage","label":"CPU","height":2},
-    {"type":"processTable","label":"Processes","rows":2}]}})", error);
+    {"type":"processTable","label":"Processes","rows":2},
+    {"type":"processTable","label":"GPU jobs","sortBy":"gpu","rows":1}]}})", error);
   REQUIRE(ui.state.overrideView);
+  REQUIRE(ui.state.overrideView->gpuProcesses);
+  REQUIRE(ui.state.overrideView->cpuProcessRows == 2);
   ui.key(Command::ViewCustom);
   const auto custom = ui.screen();
   REQUIRE(custom.find(L"Processes") / (ui.size.width + 1) == 4);
   REQUIRE(custom.find(L"job-2") != std::wstring::npos);
   REQUIRE(custom.find(L"job-3") == std::wstring::npos);
+  REQUIRE(custom.find(L"GPU jobs") / (ui.size.width + 1) == 8);
+  REQUIRE(custom.find(L"gpu-worker") != std::wstring::npos);
 }
 
 TEST_CASE("Wide Overview charts fill the plot without inventing data before the first sample") {
   Monitor ui;
   ui.devices(1);
-  ui.size = {128, 52};
+  ui.size = {2 * 128 + 3, 32};  // Left pane is 128 columns, including the eight-cell axis.
   ui.cfg.timelineSamples = 12;
   auto& gpu = ui.state.latest.gpus.front();
   gpu.utilPct = 100;
@@ -1380,7 +1602,7 @@ TEST_CASE("Overview and Timelines agree on GPU bars as they scroll across wide a
       for (auto mode : {TimelineAgg::Max, TimelineAgg::Avg}) {
         ui.cfg.timelineAgg = mode;
         // Both views have a six-row plot. Overview also has an eight-cell axis.
-        ui.size = {width + 8, 52};
+        ui.size = {2 * (width + 8) + 3, 32};
         ui.key(Command::ViewOverview);
         ui.screen();
         const auto overview = ui.frame;
@@ -1399,7 +1621,7 @@ TEST_CASE("Overview and Timelines agree on GPU bars as they scroll across wide a
 TEST_CASE("A completed GPU column keeps its reading through the left edge of Overview") {
   Monitor ui;
   ui.devices(1);
-  ui.size = {182, 52};  // 174 plot columns after the axis.
+  ui.size = {2 * 182 + 3, 32};  // 174 plot columns after the axis.
   auto& gpu = ui.state.latest.gpus.front();
   gpu.utilPct = 100;
   ui.sample(0);
@@ -1425,7 +1647,7 @@ TEST_CASE("A completed GPU column keeps its reading through the left edge of Ove
   REQUIRE(sameRow(ui.screen(), L"Usage", L"0.0 %"));
   REQUIRE(sameRow(ui.screen(), L"Avg 0.0", L"Peak 30s 0.0"));
 
-  ui.size = {182, 52};
+  ui.size = {2 * 182 + 3, 32};
   ui.key(Command::ViewOverview);
   ui.sampleMs(60621);
   ui.screen();
@@ -1435,7 +1657,7 @@ TEST_CASE("A completed GPU column keeps its reading through the left edge of Ove
 TEST_CASE("Overview stays live at its configured duration when Timelines is frozen or zoomed") {
   Monitor ui;
   ui.devices(1);
-  ui.size = {129, 52};  // 121 plot columns, one per half second.
+  ui.size = {2 * 129 + 3, 32};  // 121 plot columns, one per half second.
   auto& gpu = ui.state.latest.gpus.front();
   gpu.utilPct = 100;
   ui.sample(0);
@@ -1445,7 +1667,7 @@ TEST_CASE("Overview stays live at its configured duration when Timelines is froz
   gpu.utilPct = 0;
   ui.sample(1);  // A late poll leaves a half-second gap.
   for (int i = 3; i <= 120; ++i) ui.sampleMs(i * 500);
-  for (auto view : {Command::ViewTimelines, Command::ViewBars}) {
+  for (auto view : {Command::ViewTimelines, Command::ViewCustom}) {
     ui.key(view);
     ui.key(Command::ViewOverview);
     ui.screen();
@@ -1461,7 +1683,7 @@ TEST_CASE("Overview stays live at its configured duration when Timelines is froz
   REQUIRE(sameRow(text, L"Usage", L"100.0 %"));
 }
 
-TEST_CASE("Overview disk, network and inference scales survive a peak leaving the window") {
+TEST_CASE("Overview disk and inference scales survive a peak leaving the window") {
   Monitor ui;
   ui.size = {142, 52};
   auto& server = ui.state.latest.inference.emplace_back();
@@ -1472,12 +1694,13 @@ TEST_CASE("Overview disk, network and inference scales survive a peak leaving th
     const double value = i == 0 ? 120 : 25;
     server.generation = value;
     auto& host = ui.state.latest;
-    host.netTx = host.netRx = host.diskRead = host.diskWrite = Sample{value, "MB/s", ""};
+    host.diskRead = Sample{value, "MB/s", ""};
+    host.diskWrite = Sample{2., "MB/s", ""};
     ui.sampleMs(i * 500);
     if (i != 1 && i != 122) continue;
     const auto text = ui.screen();
     std::size_t offset = 0;
-    for (int chart = 0; chart < 5; ++chart) {
+    for (int chart = 0; chart < 3; ++chart) {
       offset = text.find(L"200.0 ┤", offset);
       REQUIRE(offset != std::wstring::npos);
       ++offset;

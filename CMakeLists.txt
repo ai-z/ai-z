@@ -116,6 +116,7 @@ set(AI_Z_CORE_SOURCES
   src/aiz/metrics/gpu_memory_util.cpp
   src/aiz/metrics/timeline.cpp
   src/aiz/metrics/nvidia_nvml.cpp
+  src/aiz/metrics/nvidia_counters.cpp
   src/aiz/metrics/amd_adlx.cpp
   src/aiz/metrics/intel_igcl.cpp
   src/aiz/metrics/gpu_stub.cpp
@@ -330,15 +331,11 @@ endif()
 if (AI_Z_BUILD_CLI)
   find_package(nlohmann_json 3.10 CONFIG REQUIRED)
   find_package(CURL 7.61 REQUIRED)
-  set(AI_Z_VIEW_PRESETS compute-grid gpu-fleet system-overview compact-meters)
-  set(AI_Z_EMBEDDED_VIEWS "")
-  foreach(preset IN LISTS AI_Z_VIEW_PRESETS)
-    set(preset_file "${CMAKE_CURRENT_SOURCE_DIR}/examples/views/${preset}.json")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${preset_file}")
-    file(READ "${preset_file}" preset_json)
-    string(APPEND AI_Z_EMBEDDED_VIEWS
-      "  {\"builtin:${preset}\", R\"AIZVIEW(${preset_json})AIZVIEW\"},\n")
-  endforeach()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/aiz/tui/system-overview.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/views/dmon.json")
+  file(READ "src/aiz/tui/system-overview.json" AI_Z_SYSTEM_OVERVIEW)
+  file(READ "examples/views/dmon.json" AI_Z_DMON_VIEW)
   configure_file(src/aiz/tui/view_presets.inc.in "${AI_Z_GENERATED_DIR}/view_presets.inc" @ONLY)
 
   # Ship the assistant guide and schema inside the CLI, including portable builds.

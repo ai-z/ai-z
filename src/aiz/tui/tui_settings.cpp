@@ -1,8 +1,10 @@
 #include "tui_widgets.h"
+#include "../dmon_columns.h"
 
 #include <aiz/i18n.h>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <utility>
 
@@ -35,7 +37,7 @@ T cycle(T value, int direction, std::initializer_list<T> choices) {
   return pos == choices.end() || ++pos == choices.end() ? *choices.begin() : *pos;
 }
 
-void appRows(Rows& rows, const Config& cfg) {
+void appRows(Rows& rows, const Config& cfg, const TuiState& state) {
   const auto sample = label(MsgId::SettingsSampling);
   const auto display = label(MsgId::SettingsAppearance);
   const auto inference = label(MsgId::SettingsInference);
@@ -57,6 +59,21 @@ void appRows(Rows& rows, const Config& cfg) {
   rows.push_back({display, label(MsgId::SettingsLanguage),
     cfg.language.empty() ? label(MsgId::SettingsAuto) : cfg.language == "en" ? L"English" : L"简体中文",
     [](Config& c, int d) { c.language = cycle<std::string>(c.language, d, {"", "en", "zh-CN"}); }});
+
+  // The menu is always available, even if the saved dashboard has been removed.
+  const auto saved = customViewIndex(state, cfg.customView);
+  const auto destination = customDefaultName(state, saved);
+  rows.push_back({display, label(MsgId::SettingsDefaultView), destination,
+    [&state, saved](Config& c, int d) {
+      const int count = static_cast<int>(state.customViews.size());
+      int i = saved ? static_cast<int>(*saved) : -1;
+      do {
+        i += d;
+        if (i == count) i = -1;
+        else if (i < -1) i = count - 1;
+      } while (i >= 0 && !state.customViews[i].available());
+      c.customView = i < 0 ? kDefaultCustomView : state.customViews[i].id;
+    }});
 
   const auto add = [&](MsgId id, bool InferenceConfig::*field) {
     rows.push_back({inference, label(id), toggle(cfg.inference.*field),
@@ -121,6 +138,7 @@ void metricRows(Rows& rows, const Config& cfg, bool bars) {
   rows.push_back({label(MsgId::SettingsCharts), label(MsgId::ConfigReadonlyPeakWindow),
     std::to_wstring(cfg.peakWindowSec) + L" s",
     [](Config& c, int d) { c.peakWindowSec = cycle(c.peakWindowSec, d, {10u, 30u, 60u, 120u}); }});
+  add(MsgId::SettingsCharts, MsgId::SettingsPcieOverlay, &Config::showPcieOverlay);
 }
 
 std::string viewId(const TuiState& state, const Config& cfg) {
@@ -128,13 +146,41 @@ std::string viewId(const TuiState& state, const Config& cfg) {
   return entry ? entry->id : state.overrideViewId;
 }
 
+std::wstring dmonSection(char group) {
+  switch (group) {
+    case 'p': return label(MsgId::DmonPowerTemp);
+    case 'u': return label(MsgId::DmonUtil);
+    case 'c': return label(MsgId::DmonClocks);
+    case 'm': return label(MsgId::DmonVram);
+    case 't': return label(MsgId::DmonTraffic);
+    case 'e': return label(MsgId::DmonEcc);
+    case 'v': return label(MsgId::DmonThrottle);
+    case 'f': return label(MsgId::DmonFan);
+    case 'b': return label(MsgId::DmonBoard);
+    case 'r': return label(MsgId::DmonLimits);
+    case 'l': return label(MsgId::DmonLink);
+    case 'a': return label(MsgId::DmonMedia);
+    case 'x': return label(MsgId::DmonExtra);
+    default: return L"DMON";
+  }
+}
+
 // Walk the original layout in the same order for both the editor and rendering.
 // A named group is one switch. Repeated items share one set of controls.
 struct DashboardOptions {
   const std::string& id;
   const Config::ViewOptions& values;
+  bool fahrenheit;
   Rows* rows;
   Rows details;
+  bool combinedPcie = false;
+  bool directionalPcie = false;
+
+  bool overviewColumn(std::string_view name) const {
+    if (name == "pcie") return combinedPcie;
+    if (name == "rxpci" || name == "txpci") return directionalPcie || !combinedPcie;
+    return name == "util" || name == "vram" || name == "pwr" || name == "gtemp" || name == "pclk";
+  }
 
   int get(const std::string& key, int fallback, int low, int high) const {
     const auto it = values.find(key);
@@ -152,6 +198,31 @@ struct DashboardOptions {
   }
 
   bool apply(ViewNode& node, const std::string& path, bool grouped = false, bool root = true) {
+    if (node.type == ViewWidget::Dmon) {
+      bool any = false;
+      for (const char group : node.dmonGroups) {
+        const auto prefix = "dmon" + path + "." + group;
+        // Existing group preferences are defaults for individual columns.
+        const int initial = get(prefix, 1, 0, 1);
+        for (const auto& col : dmon::dashboardColumns(std::string_view(&group, 1), {}, fahrenheit)) {
+          // Keep PCIe beside utilization and VRAM even in a half-width table.
+          if (id == kSystemOverview && !overviewColumn(col.name)) {
+            node.dmonVisible.push_back(false);
+            continue;
+          }
+          const auto key = prefix + "." + std::string(col.name);
+          const int enabled = get(key, initial, 0, 1);
+          node.dmonVisible.push_back(enabled != 0);
+          if (enabled) any = true;
+          if (rows) {
+            auto title = wideText(col.name);
+            if (col.unit != "-") title += L" (" + wideText(col.unit) + L")";
+            rows->push_back({dmonSection(group), title, toggle(enabled), change(key, initial, enabled, 0, 1)});
+          }
+        }
+      }
+      return any;
+    }
     const bool container = node.type == ViewWidget::Column || node.type == ViewWidget::Row;
     const bool panel = !grouped && node.type != ViewWidget::Repeat &&
                        (!container || (!root && !node.label.empty()));
@@ -166,25 +237,24 @@ struct DashboardOptions {
       }
     }
 
-    if (node.type == ViewWidget::ProcessTable) {
-      const std::string sortKey = "sort" + path;
+    if (node.type == ViewWidget::ProcessTable || node.type == ViewWidget::GpuProcessTable) {
+      const bool overview = id == kSystemOverview;
       const std::string rowsKey = "rows" + path;
-      const int sort = get(sortKey, node.sortByRam, 0, 1);
-      // Only the built-in Overview can size its table to the adjacent I/O charts.
-      const int minimum = id == kSystemOverview ? 0 : 1;
-      const int initial = id == kSystemOverview ? 0 : node.processRows;
-      const int count = get(rowsKey, initial, minimum, 32);
-      if (rows) {
-        details.push_back({wideText(node.label), label(MsgId::SettingsSort), sort ? L"RAM" : L"CPU",
-                           change(sortKey, node.sortByRam, sort, 0, 1)});
-        details.push_back({wideText(node.label), label(MsgId::SettingsRows),
-                           count ? std::to_wstring(count) : label(MsgId::SettingsAuto),
-                           change(rowsKey, initial, count, minimum, 32)});
+      const int initial = overview ? 0 : node.processRows;
+      const int count = get(rowsKey, initial, overview ? 0 : 1, overview ? 4 : 32);
+      if (node.type == ViewWidget::ProcessTable) {
+        const std::string sortKey = "sort" + path;
+        const int sort = get(sortKey, node.sortByRam, 0, 1);
+        if (rows) details.push_back({wideText(node.label), label(MsgId::SettingsSort), sort ? L"RAM" : L"CPU",
+                                     change(sortKey, node.sortByRam, sort, 0, 1)});
+        node.sortByRam = sort != 0;
       }
-      node.sortByRam = sort != 0;
+      if (rows) details.push_back({wideText(node.label), label(MsgId::SettingsRows),
+                                   count ? std::to_wstring(count) : label(MsgId::SettingsAuto),
+                                   change(rowsKey, initial, count, overview ? 0 : 1, overview ? 4 : 32)});
       node.processRows = count;
     }
-    if (node.type == ViewWidget::Repeat) {
+    if (node.type == ViewWidget::Repeat && id != kSystemOverview) {
       const std::string key = "columns" + path;
       const int count = get(key, node.maxColumns, 1, 8);
       if (rows) {
@@ -211,10 +281,10 @@ struct DashboardOptions {
 };
 
 void countProcessRows(const ViewNode& node, ViewDefinition& view) {
+  if (node.type == ViewWidget::GpuProcessTable) view.gpuProcesses = true;
   if (node.type == ViewWidget::ProcessTable) {
     auto& count = node.sortByRam ? view.ramProcessRows : view.cpuProcessRows;
-    // Keep enough entries available for a resize between polls.
-    count = std::max(count, node.processRows ? node.processRows : 32);
+    count = std::max(count, node.processRows);
   }
   for (const auto& child : node.children) countProcessRows(child, view);
 }
@@ -227,24 +297,29 @@ std::optional<ViewDefinition> configuredDashboard(const TuiState& state, const C
   const auto saved = cfg.viewOptions.find(id);
   if (!rows && saved == cfg.viewOptions.end() && id != kSystemOverview) return result;
   static const Config::ViewOptions empty;
-  DashboardOptions options{id, saved == cfg.viewOptions.end() ? empty : saved->second, rows, {}};
-  if (!options.apply(result->layout, "")) result->layout = ViewNode{.type = ViewWidget::Column};
-  if (rows && state.dashboard() == Screen::Overview && !state.latest.gpus.empty()) {
-    const int hidden = options.get("hideGpus", 0, 0, 1);
-    rows->push_back({label(MsgId::SettingsPanels), L"GPU", toggle(!hidden),
-                     options.change("hideGpus", 0, hidden, 0, 1)});
+  DashboardOptions options{id, saved == cfg.viewOptions.end() ? empty : saved->second, cfg.fahrenheit, rows, {}};
+  if (id == kSystemOverview) {
+    const auto focus = state.selectedGpu();
+    for (std::size_t i = 0; i < state.latest.gpus.size(); ++i) {
+      if (focus && i != *focus) continue;
+      const auto& gpu = state.latest.gpus[i];
+      if (gpu.pcieRxMBps || gpu.pcieTxMBps) options.directionalPcie = true;
+      else if (gpu.pcieCombinedGBps) options.combinedPcie = true;
+    }
   }
+  if (!options.apply(result->layout, "")) result->layout = ViewNode{.type = ViewWidget::Column};
   if (rows) rows->insert(rows->end(), options.details.begin(), options.details.end());
   result->cpuProcessRows = result->ramProcessRows = 0;
+  result->gpuProcesses = false;
   countProcessRows(result->layout, *result);
   return result;
 }
 
 Rows settingsRows(const TuiState& state) {
   Rows rows;
-  if (state.screen == Screen::Config) appRows(rows, state.draft);
-  else if (state.settingsFrom == Screen::Timelines)
-    metricRows(rows, state.draft, state.timelineView == TimelineView::Bars);
+  if (state.screen == Screen::Config) appRows(rows, state.draft, state);
+  else if (state.settingsFrom == Screen::Timelines || isBarsView(state, state.draft))
+    metricRows(rows, state.draft, state.settingsFrom == Screen::Custom);
   else configuredDashboard(state, state.draft, &rows);
   return rows;
 }
@@ -259,9 +334,10 @@ void resetSettings(TuiState& state) {
     draft.fahrenheit = false;
     draft.colorTheme = defaults.colorTheme;
     draft.metricNameColor = defaults.metricNameColor;
+    draft.customView = defaults.customView;
     draft.inference = defaults.inference;
-  } else if (state.settingsFrom == Screen::Timelines) {
-    const bool bars = state.timelineView == TimelineView::Bars;
+  } else if (state.settingsFrom == Screen::Timelines || isBarsView(state, draft)) {
+    const bool bars = state.settingsFrom == Screen::Custom;
     for (const auto& metric : metrics) {
       auto field = bars ? metric.bar : metric.timeline;
       draft.*field = defaults.*field;
@@ -274,6 +350,7 @@ void resetSettings(TuiState& state) {
       draft.peakWindowSec = defaults.peakWindowSec;
       draft.timelineGraphStyle = defaults.timelineGraphStyle;
       draft.compactGraphs = defaults.compactGraphs;
+      draft.showPcieOverlay = defaults.showPcieOverlay;
     }
   } else {
     draft.viewOptions.erase(viewId(state, draft));
@@ -296,7 +373,8 @@ void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
       }
       if (cfg.language != state.draft.language)
         i18n::setLanguageTag(state.draft.language.empty() ? i18n::systemLanguageTag() : state.draft.language);
-      if (state.settingsFrom == Screen::Timelines && state.screen == Screen::ViewSettings) {
+      if (state.screen == Screen::ViewSettings &&
+          (state.settingsFrom == Screen::Timelines || isBarsView(state, state.draft))) {
         state.preset = TimelinePreset::Saved;
         state.metricOffset = 0;
       }
@@ -341,6 +419,7 @@ struct AssistantPanel {
   std::vector<std::wstring> paste;
   std::wstring button;
   int height = 0;
+  bool custom = false;
 };
 
 std::vector<std::wstring> wrapMessage(MsgId id, int width) {
@@ -350,8 +429,9 @@ std::vector<std::wstring> wrapMessage(MsgId id, int width) {
   return lines;
 }
 
-AssistantPanel assistantPanel(int width, int room, bool copied) {
+AssistantPanel assistantPanel(int width, int room, bool copied, bool custom = false) {
   AssistantPanel panel;
+  panel.custom = custom;
   if (width < 10 || room < 1) return panel;
   const int inner = width - 4;
   const bool compact = static_cast<int>(textWidth(tr(MsgId::CopyPrompt))) + 2 > inner;
@@ -361,9 +441,10 @@ AssistantPanel assistantPanel(int width, int room, bool copied) {
   const auto buttonWidth = std::max(textWidth(tr(action)), textWidth(tr(done))) + 2;
   panel.button.append(buttonWidth - textWidth(panel.button), L' ');
 
-  panel.paste = wrapMessage(MsgId::AssistantPaste, inner);
+  panel.paste = wrapMessage(custom ? MsgId::CustomAssistantPaste : MsgId::AssistantPaste, inner);
   panel.height = 3 + static_cast<int>(panel.paste.size());
-  panel.intro = wrapMessage(inner >= 30 ? MsgId::AssistantIntro : MsgId::AssistantIntroShort, inner);
+  panel.intro = wrapMessage(custom ? MsgId::CustomAssistantIntro :
+                          inner >= 30 ? MsgId::AssistantIntro : MsgId::AssistantIntroShort, inner);
   if (panel.height + static_cast<int>(panel.intro.size()) <= room)
     panel.height += static_cast<int>(panel.intro.size());
   else
@@ -383,8 +464,11 @@ void drawAssistantPanel(Frame& out, const AssistantPanel& panel, int x, int y, i
   // Only add complete prompts. Leave two cells for the bullet and indent wrapped lines.
   std::vector<std::vector<std::wstring>> examples;
   int height = panel.height;
-  for (const auto id : {MsgId::AssistantExample, MsgId::AssistantExampleView, MsgId::AssistantExampleMemory,
-                        MsgId::AssistantExampleInference, MsgId::AssistantExamplePower}) {
+  constexpr std::array appExamples{MsgId::AssistantExample, MsgId::AssistantExampleView,
+      MsgId::AssistantExampleMemory, MsgId::AssistantExampleInference, MsgId::AssistantExamplePower};
+  constexpr std::array viewExamples{MsgId::CustomExamplePcie, MsgId::AssistantExampleView,
+      MsgId::CustomExampleCompact, MsgId::CustomExampleProcesses, MsgId::CustomExamplePower};
+  for (const auto id : panel.custom ? viewExamples : appExamples) {
     auto lines = wrapMessage(id, width - 6);
     const int cost = static_cast<int>(lines.size()) + (examples.empty() ? 1 : 0);
     if (y + height + cost > bottom) break;
@@ -425,6 +509,11 @@ void drawAssistantPanel(Frame& out, const AssistantPanel& panel, int x, int y, i
 
 }  // namespace
 
+void renderCustomAssistant(Frame& out, const TuiState& state, int x, int y, int width, int bottom) {
+  const auto panel = assistantPanel(width, bottom - y, state.promptNotice == MsgId::PromptCopied, true);
+  drawAssistantPanel(out, panel, x, y, width, bottom);
+}
+
 void renderSettings(Frame& out, const TuiState& state) {
   const bool global = state.screen == Screen::Config;
   const bool previewDashboard = !global && out.width >= 96;
@@ -450,8 +539,8 @@ void renderSettings(Frame& out, const TuiState& state) {
   };
   std::wstring title = label(MsgId::ConfigTitle);
   if (!global) {
-    if (state.settingsFrom == Screen::Timelines)
-      title = label(state.timelineView == TimelineView::Bars ? MsgId::FooterViewBars : MsgId::FooterViewTimelines);
+    if (state.settingsFrom == Screen::Timelines) title = label(MsgId::FooterViewTimelines);
+    else if (isBarsView(state, state.draft)) title = label(MsgId::FooterViewBars);
     else if (state.settingsFrom == Screen::Overview) title = label(MsgId::Overview);
     else if (const auto* entry = currentCustomEntry(state, state.draft)) title = wideText(entry->title);
     else if (state.overrideView) title = wideText(state.overrideView->title);

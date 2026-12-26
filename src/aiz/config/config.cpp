@@ -194,11 +194,16 @@ Config Config::load() {
     else if (key == "llmLogFile") cfg.inference.logFile = val;
     else if (key == "llmGenerationCounter") cfg.inference.generationCounter = val;
     else if (key == "llmPromptCounter") cfg.inference.promptCounter = val;
-    else if (key == "customView" && !val.empty() && val != kSystemOverview) cfg.customView = val;
+    else if (key == "customView" && !val.empty() && val != kSystemOverview) {
+      const bool retired = val == kDmonView || val == "builtin:compute-grid" ||
+                           val == "builtin:gpu-fleet" || val == "builtin:compact-meters";
+      cfg.customView = retired ? kDefaultCustomView : val;
+    }
     else if (key == "fahrenheit") cfg.fahrenheit = parseBool(val, false);
     else if (key == "language" && (val == "en" || val == "zh-CN")) cfg.language = val;
     else if (key == "showInference") cfg.showInference = parseBool(val, true);
     else if (key == "compactGraphs") cfg.compactGraphs = parseBool(val, false);
+    else if (key == "showPcieOverlay") cfg.showPcieOverlay = parseBool(val, cfg.showPcieOverlay);
     else if (key == "viewOption") {
       std::istringstream fields(val);
       std::string id, option;
@@ -287,6 +292,7 @@ void Config::write(std::ostream& out) const {
   out << "fahrenheit=" << fahrenheit << "\n";
   out << "showInference=" << showInference << "\n";
   out << "compactGraphs=" << compactGraphs << "\n";
+  out << "showPcieOverlay=" << (showPcieOverlay ? "true" : "false") << "\n";
   for (const auto& [id, options] : viewOptions) {
     for (const auto& [key, value] : options)
       out << "viewOption=" << std::quoted(id) << ' ' << std::quoted(key) << ' ' << value << '\n';

@@ -34,6 +34,7 @@ TEST_CASE("Config::load returns defaults when no config exists") {
   REQUIRE(cfg.showCpu == true);
   REQUIRE(cfg.showCpuBars == true);
   REQUIRE(cfg.showGpu == true);
+  REQUIRE(cfg.showPcieOverlay);
   REQUIRE(cfg.showGpuBars == true);
   REQUIRE(cfg.showDiskReadBars == true);
   REQUIRE(cfg.showDiskWriteBars == true);
@@ -92,6 +93,7 @@ TEST_CASE("Config saves the selected custom view without changing built-in setti
   cfg.showCpu = false;
   cfg.showGpuPower = false;
   cfg.showGpuTemp = false;
+  cfg.showPcieOverlay = false;
   cfg.showVram = false;
   cfg.save();
   const auto loaded = aiz::Config::load();
@@ -99,6 +101,7 @@ TEST_CASE("Config saves the selected custom view without changing built-in setti
   REQUIRE(!loaded.showCpu);
   REQUIRE(!loaded.showGpuPower);
   REQUIRE(!loaded.showGpuTemp);
+  REQUIRE(!loaded.showPcieOverlay);
   REQUIRE(!loaded.showVram);
   REQUIRE(loaded.showVramBars);
   fs::remove(temp / "ai-z" / "config.ini");
@@ -134,7 +137,7 @@ TEST_CASE("Saving an older config drops retired dashboard keys and retains activ
   const auto cfg = aiz::Config::load();
   REQUIRE(!cfg.showGpu);
   REQUIRE(cfg.showGpuBars);
-  REQUIRE(cfg.customView == "builtin:gpu-fleet");
+  REQUIRE(cfg.customView == "builtin:menu");
   REQUIRE(cfg.save());
   {
     std::ifstream saved(path);
@@ -145,5 +148,12 @@ TEST_CASE("Saving an older config drops retired dashboard keys and retains activ
   REQUIRE(!reloaded.showGpu);
   REQUIRE(reloaded.showGpuBars);
   REQUIRE(reloaded.customView == cfg.customView);
+  auto oldDmon = reloaded;
+  oldDmon.customView = "builtin:dmon";
+  oldDmon.viewOptions[oldDmon.customView]["dmon.p.pwr"] = 0;
+  REQUIRE(oldDmon.save());
+  const auto upgraded = aiz::Config::load();
+  REQUIRE(upgraded.customView == "builtin:menu");
+  REQUIRE(upgraded.viewOptions == oldDmon.viewOptions);
   fs::remove_all(temp);
 }

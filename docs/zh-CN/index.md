@@ -10,13 +10,13 @@
 ai-z --debug
 ```
 
-按 **2** 查看时间线（Timelines），按 **3** 查看水平条形图（H. Bars），按 **F5** 查看进程（Processes）。在仪表盘按 **1** 返回系统概览（System Overview）。按 **F1** 查看帮助，按 **Q** 退出。
+按 **2** 查看时间线（Timelines），按 **3** 查看 DMON，按 **F5** 查看进程（Processes）。在仪表盘按 **1** 返回系统概览（System Overview）。按 **F1** 查看帮助，按 **Q** 退出。
 
 ## 监控工作负载 {#monitor-a-workload}
 
 启动模型，在[时间线](monitoring.md)中对照生成速度与 GPU 活动。显存用尽时，打开[进程](processes.md)查找占用显存的进程 ID（PID）。在[硬件](hardware.md)中核对设备和驱动。
 
-用[自定义视图](custom-views/index.md)把关注的指标放在同一屏。多 GPU 机器可以从 GPU Fleet 开始，小终端推荐 Compact Meters。
+按 **3** 打开 [DMON](custom-views/index.md#preview-and-import)，以表格实时查看 GPU 采样。按 **4** 选择 H. Bars 或已安装的仪表盘，也可查看创建自定义视图的提示词示例。
 
 ## 运行基准测试 {#run-benchmarks}
 

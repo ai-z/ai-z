@@ -194,3 +194,38 @@ TEST_CASE("dmon maps AMD and Intel sysfs devices after NVML and rereads live cou
                        "2,41,-,-,-,-,-\n1,55,13,-,-,-,-\n");
 }
 #endif
+
+TEST_CASE("dmon exposes extra board counters only in selected groups and preserves units") {
+  Options opts;
+  REQUIRE(parseArgs(opts, {"-s", "bral", "--csv", "-c", "1", "-i", "0,1"}).empty());
+  std::ostringstream out, error;
+  auto read = [](unsigned id) {
+    GpuTelemetry gpu;
+    if (id) return gpu;
+    gpu.source = "nvml";
+    gpu.pstate = "P2";
+    gpu.powerLimitWatts = 165;
+    gpu.powerAverageWatts = 34.123;
+    gpu.powerInstantWatts = 40.25;
+    gpu.energyMilliJoules = 9007199254740993ULL;
+    gpu.powerCapNs = 123456789000;
+    gpu.thermalThrottleNs = 0;
+    gpu.swThermalSlowdownNs = 0;
+    gpu.hwPowerBrakeNs = 0;
+    gpu.jpegUtilPct = 0;
+    gpu.ofaUtilPct = 10;
+    gpu.videoClockMHz = 2100;
+    gpu.pcieLinkGen = 4;
+    gpu.pcieLinkWidth = 8;
+    gpu.pcieReplayCount = 42;
+    gpu.bar1UsedBytes = 1048576;
+    gpu.bar1TotalBytes = 1ULL << 34;
+    return gpu;
+  };
+  REQUIRE(monitor(opts, mixedGpus(), read, out, error) == 0);
+  REQUIRE(out.str() == "gpu,pstate,limit[W],avgpwr[W],instpwr[W],energy[mJ],pwrcap[ns],thermal[ns],"
+                       "swtherm[ns],hwtherm[ns],hwbrake[ns],jpeg[%],ofa[%],vclk[MHz],gen,lanes,"
+                       "replays[count],bar1[MiB],bar1total[MiB]\n"
+                       "0,P2,165.000,34.123,40.250,9007199254740993,123456789000,0,0,-,0,0,10,2100,4,8,42,1.00,16384.00\n"
+                       "1,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-\n");
+}

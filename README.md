@@ -86,7 +86,7 @@ On Intel Arc/Iris GPUs, metrics are queried via Intel Graphics Control Library (
 
 ## Per-CPU meters
 
-Press `3` to open Bar View and see an htop-style usage meter for each logical CPU, including SMT threads. Use `PgUp` and `PgDn` when the meters span multiple pages. The **CPU usage** toggle in the **H. Bars** settings controls both the per-CPU meters and the aggregate CPU bar.
+Press `4` and select [H. Bars](docs/monitoring.md#compare-live-bars-and-timelines) to see an htop-style usage meter for each logical CPU, including SMT threads. Use `PgUp` and `PgDn` when the meters span multiple pages. The **CPU usage** toggle in the **H. Bars** settings controls both the per-CPU meters and the aggregate CPU bar.
 
 ## Build
 

@@ -10,13 +10,13 @@ Monitor CPU, GPU and memory usage, track LLM inference, and benchmark your hardw
 ai-z --debug
 ```
 
-Press **2** for Timelines, **3** for H. Bars or **F5** for Processes. Press **1** on a dashboard to return to System Overview. Use **F1** for help and **Q** to quit.
+Press **2** for Timelines, **3** for DMON or **F5** for Processes. Press **1** on a dashboard to return to System Overview. Use **F1** for help and **Q** to quit.
 
 ## Monitor a workload
 
 Start a model and watch the generation rate alongside GPU activity in [Timelines](monitoring.md). If VRAM fills up, open [Processes](processes.md) to find the PID that owns the allocation. Check the device and driver in [Hardware](hardware.md).
 
-[Custom views](custom-views/index.md) let you put the readings you care about on one screen. Start with GPU Fleet for a multi-GPU rig or Compact Meters for a small terminal.
+Press **3** for [DMON](custom-views/index.md#preview-and-import), a live table of GPU samples. Press **4** to choose H. Bars or an installed dashboard and get example prompts for creating your own.
 
 ## Run benchmarks
 

@@ -123,28 +123,27 @@ std::wstring takeWrappedLine(std::wstring_view& text, int available) {
 }
 
 
-static void selectHighlightedCustomView(TuiState& state, Config& cfg) {
-  if (const auto* entry = highlightedCustomView(state)) {
-    auto next = cfg;
-    next.customView = entry->id;
-    if (!next.save()) {
-      state.customImportError = "Could not save the selection.";
-      state.screen = Screen::CustomPicker;
-      return;
-    }
-    cfg.customView = entry->id;
-    state.cycledCustomView.clear();
-    state.overrideView.reset();
-    state.customScroll = 0;
-    state.screen = Screen::Custom;
-  }
+static void openCustomMenu(TuiState& state, const Config& cfg) {
+  state.customViewSel = static_cast<int>(selectedCustomView(state, cfg).value_or(0));
+  state.customImportDone = false;
+  state.customImportError.clear();
+  state.promptNotice.reset();
+  state.screen = Screen::CustomPicker;
+  state.resetCustomScroll();
+}
+
+static void openCustomView(TuiState& state, const ViewEntry& entry) {
+  state.activeCustomId = entry.id;
+  state.metricOffset = 0;
+  state.resetCustomScroll();
+  state.screen = Screen::Custom;
 }
 
 static std::optional<std::size_t> adjacentCustomView(const TuiState& state, std::size_t cursor, bool forward) {
   const auto count = state.customViews.size();
   for (std::size_t i = 0; i < count; ++i) {
     cursor = forward ? (cursor + 1) % count : (cursor + count - 1) % count;
-    if (state.customViews[cursor].definition) return cursor;
+    if (state.customViews[cursor].available()) return cursor;
   }
   return std::nullopt;
 }
@@ -155,19 +154,16 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     return;
   }
 
-  const auto focusOverview = [&] {
-    const auto index = static_cast<int>(state.selectedGpu().value_or(0));
-    state.customScroll = std::max(0, index - std::max(0, vp.height - 4));
-  };
-
-  if (cmd == Command::CycleGpu && (state.screen == Screen::Overview ||
-      state.screen == Screen::Timelines || state.screen == Screen::Processes)) {
+  const bool monitoring = state.screen == Screen::Timelines || isBarsView(state, cfg);
+  if (cmd == Command::CycleGpu && (state.screen == Screen::Overview || state.screen == Screen::Dmon ||
+      monitoring || state.screen == Screen::Processes)) {
     const auto count = state.screen == Screen::Processes && state.processes.sampled
         ? state.processes.devices.size() : state.latest.gpus.size();
     if (count < 2) return;
     cycleGpu(state.processes, count);
-    if (state.screen == Screen::Timelines) handleMonitoringCommand(state, cfg, cmd, vp);
-    if (state.screen == Screen::Overview) focusOverview();
+    if (monitoring) handleMonitoringCommand(state, cfg, cmd, vp);
+    if (state.screen == Screen::Overview) state.resetCustomScroll();
+    if (state.screen == Screen::Dmon) state.customScroll = state.dmon.rowsBack = 0;
     return;
   }
 
@@ -186,7 +182,7 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     case Command::ConfigureView:
     case Command::NavConfig:
       if (cmd == Command::ConfigureView && state.screen != Screen::Timelines &&
-          state.screen != Screen::Overview && state.screen != Screen::Custom) return;
+          state.screen != Screen::Overview && state.screen != Screen::Dmon && state.screen != Screen::Custom) return;
       state.draft = cfg;
       state.settingsFrom = state.screen;
       state.configSel = 0;
@@ -197,25 +193,30 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     case Command::Back:
       if (state.screen == Screen::Benchmarks && handleBenchCommand(state.benchmarks, cmd)) return;
       if (state.screen == Screen::CustomPreview) state.screen = Screen::CustomPicker;
-      else if (state.screen == Screen::CustomPicker) state.screen = Screen::Custom;
+      else if (state.screen == Screen::Custom && !state.overrideView &&
+               !customViewIndex(state, cfg.customView)) openCustomMenu(state, cfg);
       else state.screen = Screen::Overview;
-      if (state.screen == Screen::Overview) focusOverview();
-      else state.customScroll = 0;
+      state.resetCustomScroll();
       return;
     case Command::ChooseCustomView:
-      state.customViewSel = static_cast<int>(selectedCustomView(state, cfg).value_or(0));
-      state.customImportDone = false;
-      state.customImportError.clear();
-      state.screen = Screen::CustomPicker;
+      openCustomMenu(state, cfg);
       return;
     case Command::ViewCustom:
       if (state.screen == Screen::CustomPicker) {
         if (!highlightedCustomView(state)) return;
         state.screen = Screen::CustomPreview;
-      } else {
+        state.resetCustomScroll();
+      } else if (state.screen == Screen::Custom || state.screen == Screen::CustomPreview) {
+        openCustomMenu(state, cfg);
+      } else if (state.overrideView) {
+        state.activeCustomId.clear();
         state.screen = Screen::Custom;
+        state.resetCustomScroll();
+      } else if (const auto index = customViewIndex(state, cfg.customView)) {
+        openCustomView(state, state.customViews[*index]);
+      } else {
+        openCustomMenu(state, cfg);
       }
-      state.customScroll = 0;
       return;
     default: break;
   }
@@ -236,75 +237,66 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     return;
   }
 
-  if (state.screen == Screen::CustomPicker) {
+  if (state.screen == Screen::CustomPicker && cmd != Command::ViewOverview && cmd != Command::ViewTimelines &&
+      cmd != Command::ViewDmon && cmd != Command::CycleCustomViews) {
+    state.promptNotice.reset();
     const int count = static_cast<int>(state.customViews.size());
     if (!count) return;
-    const int page = std::max(1, vp.height - 6);
+    const int page = customMenuPageSize(vp);
     if (cmd == Command::Up || cmd == Command::Down ||
         cmd == Command::CustomPageUp || cmd == Command::CustomPageDown) {
       const int delta = cmd == Command::Up ? -1 : cmd == Command::Down ? 1 :
                         cmd == Command::CustomPageUp ? -page : page;
       state.customViewSel = std::clamp(state.customViewSel + delta, 0, count - 1);
     }
-    if (cmd == Command::Activate || cmd == Command::Toggle || cmd == Command::Save)
-      selectHighlightedCustomView(state, cfg);
+    if (cmd == Command::Activate || cmd == Command::Toggle) {
+      if (const auto* entry = highlightedCustomView(state)) openCustomView(state, *entry);
+    }
     return;
   }
 
   if (state.screen == Screen::CustomPreview) {
     if (cmd == Command::Activate) {
-      selectHighlightedCustomView(state, cfg);
+      if (const auto* entry = highlightedCustomView(state)) openCustomView(state, *entry);
       return;
     }
     if (cmd == Command::Left || cmd == Command::Right || cmd == Command::CycleCustomViews) {
       if (const auto next = adjacentCustomView(state, static_cast<std::size_t>(state.customViewSel),
                                                cmd != Command::Left)) {
         state.customViewSel = static_cast<int>(*next);
-        state.customScroll = 0;
+        state.resetCustomScroll();
       }
       return;
     }
+    if (monitoring && cmd == Command::CustomPageUp) cmd = Command::CpuBarsPageUp;
+    if (monitoring && cmd == Command::CustomPageDown) cmd = Command::CpuBarsPageDown;
   }
-  if (isCustomDashboard(state.screen) && (cmd == Command::Up || cmd == Command::Down ||
+  if (!monitoring && isCustomDashboard(state.screen) && (cmd == Command::Up || cmd == Command::Down ||
+      cmd == Command::Left || cmd == Command::Right ||
       cmd == Command::CustomPageUp || cmd == Command::CustomPageDown)) {
-    const int limit = maxCustomScroll(state, cfg, vp);
-    const int page = std::max(1, vp.height - 4);
-    const int delta = cmd == Command::Up ? -1 : cmd == Command::Down ? 1
-        : cmd == Command::CustomPageUp ? -page : page;
-    state.customScroll = std::clamp(std::min(state.customScroll, limit) + delta, 0, limit);
+    scrollCustomView(state, cfg, cmd, vp);
     return;
   }
 
-  if (state.screen == Screen::Timelines || isCustomDashboard(state.screen)) {
+  if (state.screen == Screen::Timelines || isCustomDashboard(state.screen) || state.screen == Screen::CustomPicker) {
     if (cmd == Command::CycleCustomViews) {
       auto next = selectedCustomView(state, cfg);
-      if (state.screen == Screen::Custom && next && (!state.overrideView || !state.cycledCustomView.empty()))
+      if (state.screen == Screen::Custom && next && (!state.overrideView || !state.activeCustomId.empty()))
         next = adjacentCustomView(state, *next, true);
-      if (next) {
-        state.screen = Screen::Custom;
-        state.cycledCustomView = state.customViews[*next].id;
-        state.customScroll = 0;
-      }
+      if (next) openCustomView(state, state.customViews[*next]);
       return;
     }
-    if (cmd == Command::ViewOverview) {
-      state.screen = Screen::Overview;
-      focusOverview();
+    if (cmd == Command::ViewOverview || cmd == Command::ViewDmon) {
+      state.screen = cmd == Command::ViewOverview ? Screen::Overview : Screen::Dmon;
+      state.resetCustomScroll();
       return;
     }
     if (cmd == Command::ViewTimelines) {
       state.screen = Screen::Timelines;
       state.metricOffset = 0;
-      state.timelineView = TimelineView::Timelines;
       return;
     }
-    if (cmd == Command::ViewBars) {
-      state.screen = Screen::Timelines;
-      state.timelineView = TimelineView::Bars;
-      handleMonitoringCommand(state, cfg, cmd, vp);
-      return;
-    }
-    if (state.screen == Screen::Timelines) handleMonitoringCommand(state, cfg, cmd, vp);
+    if (monitoring) handleMonitoringCommand(state, cfg, cmd, vp);
     return;
   }
 }
@@ -606,11 +598,11 @@ void drawHorizontalBarNoClear(Frame& out, int y, int leftX, int width, double va
 }
 
 // Draw shortcuts from the right and return the space left for the title.
-static int renderViewActions(Frame& out, const TuiState& state) {
+static int renderViewActions(Frame& out, const TuiState& state, bool bars) {
   using i18n::MsgId;
   using i18n::tr;
   const bool custom = state.screen == Screen::Custom;
-  const bool selector = !custom && state.latest.gpus.size() > 1;
+  const bool selector = (!custom || bars) && state.latest.gpus.size() > 1;
   const bool compact = out.width < (custom || selector ? 62 : 40);
   const bool keysOnly = out.width < (custom ? 24 : 10);
   int right = out.width;
@@ -629,7 +621,9 @@ static int renderViewActions(Frame& out, const TuiState& state) {
     right = std::max(0, right - static_cast<int>(textWidth(text)));
     drawText(out, right, 0, text, Style::FooterActive);
   }
-  if (custom && right > 1) {
+  const auto valid = [](const ViewEntry& view) { return view.available(); };
+  if (custom && right > (selector ? 20 : 1) && ((state.overrideView && state.activeCustomId.empty()) ||
+      std::count_if(state.customViews.begin(), state.customViews.end(), valid) > 1)) {
     --right;
     action(L'5', compact ? MsgId::CycleShort : MsgId::CycleViews);
   }
@@ -638,8 +632,9 @@ static int renderViewActions(Frame& out, const TuiState& state) {
 
 void renderDashboard(Frame& out, const TuiState& state, const Config& cfg) {
   const bool actions = !state.editingSettings() && state.screen != Screen::CustomPreview;
-  const int width = actions ? renderViewActions(out, state) : out.width;
-  if (state.dashboard() == Screen::Timelines) renderMonitoring(out, width, state, cfg);
+  const bool bars = isBarsView(state, cfg);
+  const int width = actions ? renderViewActions(out, state, bars) : out.width;
+  if (state.dashboard() == Screen::Timelines || bars) renderMonitoring(out, width, state, cfg);
   else renderCustomView(out, state, cfg, width);
 }
 
@@ -661,11 +656,10 @@ static void renderFooter(Frame& out, const TuiState& state) {
     return;
   }
   const bool shortNames = out.width < 65;
-  const bool bars = state.timelineView == TimelineView::Bars;
   item(L"1", tr(shortNames ? MsgId::OverviewShort : MsgId::Overview), state.screen == Screen::Overview);
-  item(L"2", tr(MsgId::FooterViewTimelines), state.screen == Screen::Timelines && !bars);
-  item(L"3", tr(MsgId::FooterViewBars), state.screen == Screen::Timelines && bars);
-  item(L"4", tr(MsgId::FooterViewCustom), state.screen == Screen::Custom);
+  item(L"2", tr(MsgId::FooterViewTimelines), state.screen == Screen::Timelines);
+  item(L"3", L"DMON", state.screen == Screen::Dmon);
+  item(L"4", tr(MsgId::FooterViewCustom), state.screen == Screen::Custom || state.screen == Screen::CustomPicker);
   item(L"F5", tr(MsgId::ScreenProcessesTitle), state.screen == Screen::Processes);
   item(L"F4", tr(MsgId::ConfigTitle));
   item(L"F1", tr(MsgId::ScreenHelpTitle), state.screen == Screen::Help);
@@ -684,11 +678,7 @@ void renderFrame(Frame& out, const Viewport& vp, const TuiState& state, const Co
     case Screen::Benchmarks: renderBenchmarks(out, state.benchmarks); return;
     case Screen::ViewSettings:
     case Screen::Config: renderSettings(out, state); return;
-    case Screen::CustomPicker:
-      drawText(out, 0, 0, std::wstring(i18n::tr(i18n::MsgId::CustomConfigTitle)), Style::Header);
-      renderCustomViewPicker(out, 1, state, cfg);
-      drawText(out, 0, out.height - 1, std::wstring(i18n::tr(i18n::MsgId::SettingsReturn)), Style::FooterKey);
-      return;
+    case Screen::CustomPicker: renderCustomViewPicker(out, state, cfg); break;
     case Screen::Help: renderHelp(out, state); return;
     case Screen::Processes: renderProcesses(out, state.processes, cfg); return;
     default: renderDashboard(out, state, cfg); break;

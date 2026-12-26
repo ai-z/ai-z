@@ -1,4 +1,5 @@
 #include <aiz/tui/custom_view.h>
+#include "../dmon_columns.h"
 
 #include <nlohmann/json.hpp>
 
@@ -86,10 +87,7 @@ constexpr MetricInfo kMetrics[] = {
   {"network.tx", ViewMetric::NetworkTx, false, true},
 };
 
-constexpr std::pair<std::string_view, std::string_view> kBundled[] = {
 #include "view_presets.inc"
-};
-static_assert(kBundled[0].first == kDefaultCustomView);
 
 [[noreturn]] void invalid(const std::string& path, std::string_view detail) {
   throw std::invalid_argument(path + ": " + std::string(detail));
@@ -219,6 +217,16 @@ ViewNode parseNode(const Json& object, const std::string& path, ViewDefinition& 
   } else if (type == "text") {
     fields(object, path, {"type", "text"});
     node.label = textField(object, path, "text", 240);
+  } else if (type == "dmon") {
+    fields(object, path, {"type", "groups"});
+    if (scope != ViewRepeat::None) invalid(path, "dmon already includes all GPUs");
+    node.type = ViewWidget::Dmon;
+    const auto groups = object.contains("groups") ? textField(object, path, "groups") : "all";
+    for (char group : groups == "all" ? dmon::dashboardGroups : std::string_view(groups)) {
+      if (dmon::dashboardGroups.find(group) == std::string_view::npos)
+        invalid(path + ".groups", "unknown DMON metric group");
+      if (node.dmonGroups.find(group) == std::string::npos) node.dmonGroups += group;
+    }
   } else if (type == "inferencePanel") {
     fields(object, path, {"type"});
     if (scope != ViewRepeat::None) invalid(path, "inferencePanel already includes all servers");
@@ -233,7 +241,12 @@ ViewNode parseNode(const Json& object, const std::string& path, ViewDefinition& 
     node.processRows = intField(object, path, "rows", 8, 1, 32);
     if (object.contains("sortBy")) {
       const auto sort = textField(object, path, "sortBy");
-      if (sort != "ram" && sort != "cpu") invalid(path + ".sortBy", "expected cpu or ram");
+      if (sort == "gpu") {
+        node.type = ViewWidget::GpuProcessTable;
+        view.gpuProcesses = true;
+        return node;
+      }
+      if (sort != "ram" && sort != "cpu") invalid(path + ".sortBy", "expected cpu, ram or gpu");
       node.sortByRam = sort == "ram";
     }
     auto& rows = node.sortByRam ? view.ramProcessRows : view.cpuProcessRows;
@@ -319,20 +332,21 @@ static ViewEntry bundledView(std::string_view id, std::string_view text) {
 }
 
 const ViewEntry& systemOverview() {
-  static const auto overview = [] {
-    for (const auto& [id, text] : kBundled) {
-      if (id == kSystemOverview) return bundledView(id, text);
-    }
-    return ViewEntry{};
-  }();
+  static const auto overview = bundledView(kSystemOverview, kOverviewJson);
   return overview;
 }
 
+const ViewEntry& dmonView() {
+  static const auto dmon = bundledView(kDmonView, kDmonJson);
+  return dmon;
+}
+
+ViewEntry horizontalBars() {
+  return {kBarsView, "H. Bars", std::nullopt, {}, true};
+}
+
 std::vector<ViewEntry> loadCustomViews(const std::filesystem::path& userDirectory) {
-  std::vector<ViewEntry> entries;
-  for (const auto& [id, text] : kBundled) {
-    if (id != kSystemOverview) entries.push_back(bundledView(id, text));
-  }
+  std::vector<ViewEntry> entries{horizontalBars()};
 
   std::vector<std::filesystem::path> paths;
   std::error_code ec;

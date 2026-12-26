@@ -1,16 +1,17 @@
 # Custom views
 
-AI-Z starts on **System Overview**. Press `1` to return home, `2` for Timelines, `3` for H. Bars or `4` for Custom. A file passed with `--view` opens directly.
+AI-Z starts on **System Overview**. Press `1` to return home, `2` for Timelines, `3` for DMON or `4` for Custom. A file passed with `--view` opens directly.
 
 ## Follow one GPU
 
-On a multi-GPU system, press `Tab` to move from **All GPUs** through each device and back to **All GPUs**. The choice follows you across the three built-in dashboards and **Processes** for this session. The selector appears only when there are at least two GPUs. Custom JSON dashboards keep their own device bindings.
+On a multi-GPU system, press `Tab` to move from **All GPUs** through each device and back to **All GPUs**. The choice follows you across Overview, Timelines, DMON, H. Bars and **Processes** for this session. The selector appears only when there are at least two GPUs. Custom JSON dashboards keep their own device bindings.
 
 | View | What changes when you select a GPU |
 | --- | --- |
-| `1` System Overview | A marker points to its row. Compare load, used and free VRAM, power and temperature across devices. |
+| `1` System Overview | Follow the same GPU in its timeline, DMON samples and process list. CPU and disk charts stay visible. |
 | `2` Timelines | GPU charts use that adapter's samples. Host metrics and model servers keep their own identities. |
-| `3` H. Bars | Compare live bars across adapters in **All GPUs**, or select one GPU to isolate its readings. A single GPU expands automatically. |
+| `3` DMON | Filter the device list and sample history to the selected GPU. Its index stays the same. |
+| `4` H. Bars | Select H. Bars in Custom to see live meters for all GPUs or one device. |
 | `F5` Processes | The list opens filtered to that GPU. Press `G` to clear the device selection and include CPU processes. |
 
 In **All GPUs**, **Total PCIe** sums the adapters reporting directional traffic. A combined RX+TX reading stays on its own row. A system-wide counter is labeled **System PCIe**.
@@ -21,6 +22,10 @@ In **All GPUs**, **Total PCIe** sums the adapters reporting directional traffic.
 
 The left column shows the current PCIe generation and lane count for each GPU. **RX** is traffic received by that GPU and **TX** is traffic it sends. A tilde (~) marks estimated rates. **RX+TX** appears when the driver reports only a combined rate. Pause and move the cursor to see the link and traffic at the selected poll. VRAM, temperature, power and clocks appear as space permits.
 
+On each GPU **Usage** timeline, red extends the bar to **PCIe** load when that percentage is higher. For example, at 25% GPU usage and 80% PCIe load, the red segment runs from 25% to 80%. **Avg** and **Peak** still describe GPU usage. In compact boxes the PCIe percentage appears above the plot.
+
+AI-Z compares the busier of RX and TX with the link's theoretical capacity in that direction at each poll. With only **RX+TX**, it divides the total by twice the one-way capacity. This gives a lower bound marked with `~`. The overlay needs both link capacity and traffic for that GPU. To hide it, press **V** in Timelines, turn off **Charts → PCIe on GPU usage** and press **S**. The separate RX and TX charts have their own switches.
+
 **Usage** shows how busy the GPU is. On NVIDIA devices that expose [SM utilization](https://docs.nvidia.com/deploy/nvml-api/620/api/group__nvmlGpmEnums.html), **SM** shows the percentage of streaming multiprocessors that were busy. These are groups of shader cores. A workload can keep the GPU busy while using only a few of those groups. If the counter is unavailable, the box shows **SM N/A** and the usage chart gets the full height.
 
 In the **CPU** box, **Usage** and **Hottest Core** share one timeline. The normal color shows overall usage. Red extends each bar to the busiest logical CPU's usage. At 25% overall and 80% on the busiest core, the red segment runs from 25% to 80%. The color change rounds to a terminal row. Pause and move the cursor to read both percentages at the same poll. The **RAM** row below the CPU readings shows used and total memory at the selected poll. When space allows, **Avg** and **Peak** show overall CPU usage statistics.
@@ -29,11 +34,11 @@ In **Activity**, GPUs share the top half of the chart area. **CPU** and **I/O** 
 
 The **I/O** box shows **Disk Read** above **Disk Write**. Both histories use the same scale. A dot marks zero and a blank marks a missing sample. To add network histories, press `V`, enable **Net RX** and **Net TX**, then press `S`. Press `T` once from **Activity** to return to your **Saved** charts.
 
-Switch to **H. Bars** with `3` to see current readings in the same device boxes. The bars share a percentage ruler. For rates, temperatures and clocks, **Scale** gives the value at the right edge of each bar. A dotted track with no fill means zero. A missing reading shows **N/A** without a bar. H. Bars stays live while Timelines is paused.
+Select **H. Bars** in Custom (`4`) to see current readings in the same device boxes. The bars share a percentage ruler. For rates, temperatures and clocks, **Scale** gives the value at the right edge of each bar. A dotted track with no fill means zero. A missing reading shows **N/A** without a bar. H. Bars stays live while Timelines is paused.
 
 In the **Activity** preset, the GPU box adds memory controller activity (**MCtrl**), encoder (**Enc**) and decoder (**Dec**) bars when the driver reports them and space allows. A single **Video** bar appears on devices that report combined video activity.
 
-The **CPU** box groups overall usage, the hottest core, RAM and individual core meters. The RAM bar shows the percentage used. All three built-in dashboards show used and total RAM in decimal GB, based on the capacity reported by the operating system. The **I/O** box pairs disk reads with writes and network receive (**Net RX**) with transmit (**Net TX**). Each pair shares a scale based on the highest rate seen, so you can compare the two directions directly. Small rates appear in KB/s. With four GPUs at 80×24, press `Page Down` to reach CPU and I/O.
+The **CPU** box groups overall usage, the hottest core, RAM and individual core meters. The RAM bar shows the percentage used. System Overview, Timelines and H. Bars show used and total RAM in decimal GB, based on the capacity reported by the operating system. The **I/O** box pairs disk reads with writes and network receive (**Net RX**) with transmit (**Net TX**). Each pair shares a scale based on the highest rate seen, so you can compare the two directions directly. Small rates appear in KB/s. With four GPUs at 80×24, press `Page Down` to reach CPU and I/O.
 
 In either view, use `↑` and `↓` to select a device. Press `Enter` to collapse or expand its box. In live mode, `←` collapses and `→` expands. Each device keeps its own setting for this session, including when you change presets or filter GPUs. If a device is taller than the screen, the arrows scroll its metrics before moving to the next device. Page Up and Page Down move by page.
 
@@ -64,9 +69,9 @@ Rates and queue sizes use a range based on the highest reading seen for that ser
 
 Press `V` at the top of a dashboard. Use the arrow keys to move and change values, Space to toggle a setting, and Tab to jump between sections. Wide terminals show a live preview beside the settings. Press `S` to save or `Esc` to discard your changes. Press `D` to restore the current view's defaults, then `S` to keep them.
 
-System Overview adapts to the terminal size. Extra rows show GPU load history, larger CPU and I/O charts, and individual CPU meters when the full grid fits. On short screens, network charts shrink to live rates. Overview groups readings by time using the same Max or Avg setting and rate scales as Timelines. Narrower plots can group more readings into each column. Overview stays live at the duration configured in **F4** when you pause or zoom Timelines.
+**System Overview** shows GPU, CPU and disk timelines on the left. On the right, DMON adds a row per GPU at each poll. It shows GPU and VRAM usage, PCIe RX and TX (or a combined rate), power, temperature and core clock. Use **←** and **→** to reveal more columns. Below 72 columns the panels stack. Use **Page Down** to reach the lower panels. Overview stays live when you pause or zoom Timelines.
 
-In **System Overview** settings, you can hide panels and sort processes by CPU or RAM. Leave **Top processes → Rows** on **Automatic** to fit up to 32 processes, or choose a fixed count. Resizing keeps your saved settings. Timelines and H. Bars have independent metric lists. Timelines also has graph and peak settings.
+**Top GPU processes** shows up to four processes, or three in short terminals. Rows are ranked by GPU usage, then VRAM. If per-process GPU usage is unavailable, VRAM determines the order. Use `V` to toggle panels and individual DMON metrics or set the row count. In custom JSON, use `"sortBy": "gpu"` on a `processTable` for the same ranking.
 
 Custom views get controls from their JSON layout. Give a row or column a title to let people hide its widgets together. A repeated layout shares its settings across all devices. Its column count is a maximum, so the layout can still stack on narrow terminals. AI-Z saves preferences in `config.ini` and leaves the JSON file unchanged. Each imported copy has its own preferences, even if two copies have the same title.
 
@@ -78,11 +83,11 @@ Under **Appearance**, select **Color theme** and press Space to preview **Colorf
 
 See the [coding assistant guide](../assistants.md) for copyable requests to inspect telemetry, draft a dashboard or change preferences.
 
-Open **Config** with `F4`. In the **Use AI-Z with your coding assistant** box below the settings, click **P Copy AI prompt** or press `P`. Paste the text into Claude Code, Codex, Copilot or another assistant with access to the same machine. Add a request such as
+In the **Custom** menu or **Config** (`F4`), click **P Copy AI prompt** or press `P`. The Custom menu shows examples for designing dashboards. Paste the prompt into Codex, Claude Code, Copilot or another assistant with access to the same machine. Add a request such as
 
 > Create a dashboard called Training with CPU history and a VRAM bar for each GPU. Validate it and make it my selected Custom view.
 
-The prompt names the running executable and tells the assistant how to read its built-in guide. Copying it leaves your settings and telemetry out of the clipboard. The assistant needs permission to run local commands and to write files for changes. Restart AI-Z after external edits. Press `4` to open your selected dashboard.
+The prompt identifies the running executable and explains how to read its built-in guide. It contains no settings or telemetry. The assistant needs permission to run local commands and to write files for changes. After it installs a dashboard, open Custom with `4` and press `R` to refresh the list. Restart AI-Z after external changes to the config file.
 
 If clipboard access is unavailable, run `ai-z --agent prompt` and copy the output. Use the same AI-Z executable you use for monitoring. Linux can use `wl-copy`, `xclip`, `xsel` or a terminal that accepts OSC 52 clipboard requests.
 
@@ -97,11 +102,21 @@ If clipboard access is unavailable, run `ai-z --agent prompt` and copy the outpu
 
 ## Preview and import
 
-1. Press `4` to open Custom. Press `4` again or `Enter` to open the picker.
-2. Highlight a view and press `4` to preview. Use `Left` and `Right` to browse, `Enter` to save and open a view, or `Esc` to return without selecting.
+Press `3` to open **DMON**. It lists GPU indices and names, then appends a timestamped row for each GPU at every poll. The newest readings appear at the bottom. **History (samples)** in `F4` controls how many polls AI-Z retains.
+
+- Press `←` or `→` to scroll through metric columns. The time and GPU index stay in place. An arrow beside the column range indicates more metrics in that direction.
+- Press `↑` or `↓` to review individual rows, or `Page Up` and `Page Down` to move by a screen. Return to the bottom to resume following live samples.
+- Press `V` to choose individual metrics. Use `Tab` to jump between sections, `Space` to toggle a metric and `S` to save. The selection applies to the entire history.
+
+DMON enables all columns from [`ai-z dmon -s all`](../cli.md#gpu-monitoring) plus voltage, GTT memory, PCIe capacity, load and counter status. A dash (`-`) means unavailable. In JSON, use `{"type":"dmon","groups":"all"}` outside repeats. Replace `all` with group letters in display order, such as `pucmt`. The dashboard adds group `x` for the extra sensors.
+
+[![Custom menu with H. Bars and three user dashboards on the left and example coding assistant prompts on the right](../../screenshots/custom-menu.png)](../../screenshots/custom-menu.png)
+
+1. Press `4` to open the **Custom** menu. Use the arrow keys to highlight H. Bars or an installed view and press `Enter` to open it. If a view opens directly, press `4` again for the menu.
+2. To preview a highlighted view, press `4`. Use `Left` and `Right` to browse, `Enter` to open a view or `Esc` to return to the menu.
 3. To add a view, press `I` in Custom or the picker and paste a local JSON path or a direct HTTPS link, such as a GitHub **Raw** URL. AI-Z validates the file and saves a local copy. Press `Enter` to select the imported dashboard. It works offline after import.
 
-Press `5` to cycle through custom dashboards. During the session, `4` returns to the last dashboard you visited. The picker remembers your explicit selection across restarts.
+Press `5` to cycle through dashboards. Opening or previewing a view leaves your default unchanged. To choose what `4` opens, go to **F4 → Appearance → Default custom view**. Use **←** or **→** to choose **Menu** (the default), **H. Bars** or an installed view. Press **S** to save. If the saved view is missing or invalid, AI-Z opens the menu.
 
 ## Make a dashboard
 
@@ -123,7 +138,7 @@ Save this as `dashboard.json`:
 
 Run `ai-z --view dashboard.json` to preview without importing it. Add `--debug` to use simulated telemetry. To share the view, send the JSON file or host it at a direct HTTPS URL.
 
-GPU Fleet shows memory controller activity (`gpu.memory.activity`) separately from VRAM occupancy. It also shows memory clock (`gpu.memory.clock`, MHz) and PCIe throughput (`gpu.pcie.rx`, `gpu.pcie.tx`, MB/s). Each supports `value` and `timeline`. Memory activity also supports `bar`.
+A custom view can show memory controller activity (`gpu.memory.activity`) separately from VRAM occupancy. It can also show memory clock (`gpu.memory.clock`, MHz) and PCIe throughput (`gpu.pcie.rx`, `gpu.pcie.tx`, MB/s). Each supports `value` and `timeline`. Memory activity also supports `bar`.
 
 ## LLM inference
 
@@ -189,7 +204,7 @@ Add `{ "type": "inferencePanel" }` for the same panel as System Overview. It hid
 
 ## Video activity
 
-Add `{ "type": "gpuVideoBars" }` to a dashboard for the same video bars as GPU Fleet. Each adapter in a `gpus` repeat chooses its own display. Outside a repeat the widget uses the first GPU.
+Add `{ "type": "gpuVideoBars" }` to a dashboard for adaptive video bars. Each adapter in a `gpus` repeat chooses its own display. Outside a repeat the widget uses the first GPU.
 
 - A Radeon reporting only combined video activity gets one **Video (VCN)** bar, including when idle at 0%.
 - GPUs reporting separate utilization, such as supported NVIDIA cards, keep **Encoder** and **Decoder** bars. Unavailable readings show `N/A`.
@@ -198,7 +213,7 @@ To request a particular counter, use `gpu.encoder.usage`, `gpu.decoder.usage` or
 
 ## GPU board sensors
 
-Open **GPU Fleet** or run `./build/ai-z --view examples/views/gpu-fleet.json` from the repository root. Scroll down to **Board sensors**. Every metric works inside a `gpus` repeat. A missing sample leaves a gap in its timeline. An idle reading of zero is still plotted.
+Press `3` to open **DMON** or run `./build/ai-z --view examples/views/dmon.json` from the repository root. To display individual readings in your own layout, use the following metric IDs in a `gpus` repeat. Timelines preserve both gaps and measured zeros.
 
 | Metric | Widgets | Meaning |
 | --- | --- | --- |
@@ -218,7 +233,7 @@ On Linux, AMD SMI supplies device ECC totals when available. The sysfs fallback 
 
 ## PCIe readings
 
-GPU Fleet shows the negotiated link and traffic for each adapter. For example, a Gen4 x16 link has a theoretical capacity of 31.5 GB/s in each direction. The link can stay at that speed while the GPU transfers no data.
+DMON shows the negotiated link and traffic for each adapter. For example, a Gen4 x16 link has a theoretical capacity of 31.5 GB/s in each direction. The link can stay at that speed while the GPU transfers no data.
 
 | Metric | Widgets | Meaning |
 | --- | --- | --- |
@@ -241,16 +256,13 @@ In Timelines and H. Bars, enabling either PCIe direction also shows the combined
 Supported NVIDIA GPUs use NVML and supported Intel GPUs on Linux use Level Zero Sysman. Intel support requires a build with Level Zero headers (`libze-dev` on Ubuntu without vcpkg) and an installed Intel Level Zero driver. On systems where Intel's counters are root-only (such as the Arc Pro B60 with the Xe driver), run a trusted AI-Z build explicitly with `sudo`. From the repository root, for example:
 
 ```sh
-sudo ./build/ai-z --view examples/views/gpu-fleet.json
+sudo ./build/ai-z --view examples/views/dmon.json
 ```
 
-No separate service or `xpu-smi` installation is required. AI-Z does not elevate itself; if the counters cannot be read, the widgets show `N/A`.
+AI-Z reads these counters without a separate service or `xpu-smi`. If access is unavailable, DMON shows `-` and individual value widgets show `N/A`.
 
 ## Presets and schema
 
-- [Compute Grid](../../examples/views/compute-grid.json): CPU, RAM, GPU, and power timelines.
-- [GPU Fleet](../../examples/views/gpu-fleet.json): one card per GPU.
-- [System Overview](../../examples/views/system-overview.json): LLM inference, CPU, memory, I/O, and top processes.
-- [Compact Meters](../../examples/views/compact-meters.json): per-core bars and a short GPU summary.
+Download the [DMON example](../../examples/views/dmon.json) to edit the groups or add other widgets. System Overview stays on key `1`.
 
 Keep the [JSON schema](../../examples/views/view.schema.json) next to a downloaded preset to get editor validation. If you use an LLM to draft a view, give it the schema and the [AI-Z custom-view skill](https://github.com/ai-z/ai-z/blob/master/.github/skills/ai-z-custom-views/SKILL.md).

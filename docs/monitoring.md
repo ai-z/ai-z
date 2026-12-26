@@ -2,26 +2,26 @@
 
 Run `ai-z` alongside a workload. Start with **System Overview** to see what is busy, then switch to **Timelines** to see when it changed.
 
-[![System Overview in the Colorful theme with simulated llama.cpp activity, CPU history, memory, I/O and processes](../screenshots/overview.png)](../screenshots/overview.png)
+[![System Overview with simulated GPU, CPU and disk timelines on the left and DMON samples above the top GPU processes on the right](../screenshots/overview.png)](../screenshots/overview.png)
 
 ## Choose a dashboard
 
 | Key | View | When to use it |
 | --- | --- | --- |
-| **1** | System Overview | Compare GPU load and free VRAM alongside model servers, CPU history, memory, I/O and top processes. |
+| **1** | System Overview | Compare GPU, CPU and disk activity with PCIe traffic and see which processes use the GPU most. |
 | **2** | Timelines | Compare GPU usage and shader activity over time. Press **T** for saved charts. |
-| **3** | H. Bars | See live bars in the same device boxes as Timelines. Press **M** for the busiest cores or a compact summary. |
-| **4** | Custom | Open your selected [custom view](custom-views/index.md). Press **4** again to choose a preset or **5** to cycle. |
+| **3** | DMON | Follow GPU samples over time. Use **←** and **→** for columns and **↑** and **↓** for history. |
+| **4** | Custom | Choose H. Bars or an installed [custom view](custom-views/index.md). Set the default under **F4 → Appearance**. |
 
 **F2** opens [Hardware](hardware.md), **F3** opens [Benchmarks](benchmarks.md), **F4** opens Config and **F5** opens [Processes](processes.md). Use **Esc** to back out of a panel.
 
-On a multi-GPU machine, press **Tab** to choose a device. Go to **2** for its history, **3** for detailed meters or **F5** to see its processes. Press **Tab** until **All GPUs** appears to clear the selection. [See the controls for each view](custom-views/index.md#follow-one-gpu).
+On a multi-GPU machine, press **Tab** to choose a device. Go to **2** for its history, **3** for the sample table or **F5** to see its processes. Press **Tab** until **All GPUs** appears to clear the selection. [See the controls for each view](custom-views/index.md#follow-one-gpu).
 
 ## Compare live bars and timelines
 
 Each device has a box of readings on the left. Follow a reading to the right to see its timeline. Use **↑** and **↓** to choose a device and **Enter** to collapse or expand it. While live, **←** collapses and **→** expands.
 
-Switch between **2** for history and **3** for live bars. Both views keep your preset, GPU selection and collapsed boxes. In H. Bars, look under **CPU** for RAM and **I/O** for disk and network traffic. The **Scale** column shows the value that fills each bar. Disk reads and writes share one scale. Network receive and transmit rates share another.
+Select H. Bars in Custom (**4**) and press **M** to switch CPU meter modes. Timelines and H. Bars share the preset, GPU selection and collapsed boxes. In H. Bars, look under **CPU** for RAM and **I/O** for disk and network traffic. The **Scale** column shows the value that fills each bar. Disk reads and writes share one scale. Network receive and transmit rates share another.
 
 In Timelines, press **Space** to pause the display, then **←** or **→** to inspect one poll across all charts. Sampling continues. Press **Space** again to catch up. Use `[` and `]` to change the visible duration and **0** to reset.
 
@@ -30,6 +30,8 @@ The opening **Activity** preset compares GPU usage with **SM** activity on suppo
 Press **T** once for your saved charts. Further presses cycle through [Inference, Training and Thermal](custom-views/index.md#inspect-a-change) and back to **Activity**.
 
 In Timelines, the red part of each CPU bar extends from overall usage to **Hottest Core**. A tall red segment can reveal one saturated thread on an otherwise idle machine. Switch to H. Bars to find the busy logical CPU.
+
+On a GPU **Usage** timeline, red extends the bar to the **PCIe** percentage when link traffic is higher than GPU usage. Look for tall red spikes as GPU usage drops. Press **Space** and move the cursor over a spike in **Activity** to check RX, TX and the link speed. These spikes can help you investigate whether transfers are holding up the workload. See [how AI-Z calculates PCIe load](custom-views/index.md#inspect-a-change).
 
 For GPUs, enable VRAM and memory activity in **V**. A model can keep most VRAM allocated while its memory controller sits idle. A gap means AI-Z has no sample for that interval. A zero means it measured no activity.
 

@@ -4,7 +4,7 @@ Press **F5** or **P** from a dashboard to find out which program is using a GPU.
 
 ## Find a workload
 
-1. On multi-GPU systems, **Tab** cycles between all GPUs and individual devices. The selection is shared with System Overview, Timelines and H. Bars. Press **G** to clear the device selection and include CPU processes, especially when a job has started but has yet to allocate GPU memory.
+1. On multi-GPU systems, **Tab** cycles between all GPUs and individual devices. The selection is shared with System Overview, Timelines, DMON and H. Bars. Press **G** to clear the device selection and include CPU processes, especially when a job has started but has yet to allocate GPU memory.
 2. Press **/** and type a PID, process name, command fragment, inference engine or model. Press **Enter** to keep the filter.
 3. Select a row with the arrows or Page Up and Page Down. Press **P** to pin its PID at the top of the matching rows. Press **P** again to unpin it.
 

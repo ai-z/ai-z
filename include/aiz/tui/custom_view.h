@@ -16,7 +16,7 @@ inline constexpr std::size_t kMaxCustomViewBytes = 128 * 1024;
 inline constexpr std::size_t kMaxUserCustomViews = 128;
 inline constexpr std::size_t kMaxCustomViewImportSource = 8192;
 
-enum class ViewWidget { Row, Column, Repeat, Timeline, Bar, Value, Text, ProcessTable, GpuVideoBars, InferencePanel };
+enum class ViewWidget { Row, Column, Repeat, Timeline, Bar, Value, Text, ProcessTable, GpuProcessTable, GpuVideoBars, InferencePanel, Dmon };
 enum class ViewRepeat { None, Gpus, CpuCores, Inference };
 enum class ViewMetric {
   LlmEngine, LlmModel, LlmSource, LlmGeneration, LlmPrompt, LlmLastGeneration, LlmLastPrompt,
@@ -44,6 +44,8 @@ struct ViewNode {
   int processRows = 8;
   bool segmented = false;
   bool sortByRam = false;
+  std::string dmonGroups;
+  std::vector<bool> dmonVisible;  // Empty enables every column in the selected groups.
 };
 
 struct ViewDefinition {
@@ -51,6 +53,7 @@ struct ViewDefinition {
   ViewNode layout;
   int cpuProcessRows = 0;
   int ramProcessRows = 0;
+  bool gpuProcesses = false;
 };
 
 struct ViewEntry {
@@ -59,6 +62,9 @@ struct ViewEntry {
   std::optional<ViewDefinition> definition;
   std::string error;
   bool bundled = false;
+
+  // H. Bars uses the native monitoring renderer and has no JSON layout.
+  bool available() const { return definition.has_value() || id == kBarsView; }
 };
 
 struct ViewImportResult {
@@ -70,6 +76,8 @@ std::optional<ViewDefinition> parseCustomView(std::string_view text, std::string
 std::optional<ViewDefinition> loadCustomView(const std::filesystem::path& path, std::string& error,
                                             std::string* source = nullptr);
 const ViewEntry& systemOverview();
+const ViewEntry& dmonView();
+ViewEntry horizontalBars();
 std::vector<ViewEntry> loadCustomViews(const std::filesystem::path& userDirectory);
 ViewImportResult importCustomView(std::string_view source, const std::filesystem::path& userDirectory,
                                   const std::atomic<bool>& cancel);

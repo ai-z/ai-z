@@ -127,3 +127,29 @@ TEST_CASE("GPU snapshots preserve idle activity, units and absent fields") {
   REQUIRE(json.find("pcie_rx") == std::string::npos);
   REQUIRE(json.find("pcie_total") == std::string::npos);
 }
+
+TEST_CASE("GPU snapshots retain full counter precision and distinguish unavailable from idle") {
+  aiz::GpuTelemetry gpu;
+  gpu.energyMilliJoules = 9007199254740993ULL;
+  gpu.powerCapNs = 103948119200ULL;
+  gpu.hwThermalSlowdownNs = 0;
+  gpu.powerAverageWatts = 30.125;
+  gpu.powerInstantWatts = 42.75;
+  gpu.pcieReplayCount = 0;
+  gpu.bar1UsedBytes = 67108864;
+  gpu.jpegUtilPct = 0;
+  gpu.videoClockMHz = 2115;
+  const auto dev = aiz::gpuSnapshot(gpu);
+  const auto json = aiz::snapshotToJson({"test", {dev}});
+  REQUIRE(json.find(R"("energy": "9007199254740993 mJ")") != json.npos);
+  REQUIRE(json.find(R"("power_cap_time": "103948119200 ns")") != json.npos);
+  REQUIRE(json.find(R"("hw_thermal_slowdown_time": "0 ns")") != json.npos);
+  REQUIRE(json.find(R"("power_average": "30.125W")") != json.npos);
+  REQUIRE(json.find(R"("power_instant": "42.750W")") != json.npos);
+  REQUIRE(json.find(R"("pcie_replay_count": "0")") != json.npos);
+  REQUIRE(json.find(R"("bar1_used": "67108864 B")") != json.npos);
+  REQUIRE(json.find(R"("jpeg_util": "0%")") != json.npos);
+  REQUIRE(json.find(R"("video_clock": "2115MHz")") != json.npos);
+  REQUIRE(json.find("sw_thermal_slowdown_time") == json.npos);
+  REQUIRE(json.find("ofa_util") == json.npos);
+}

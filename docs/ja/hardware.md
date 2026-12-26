@@ -28,6 +28,6 @@ CPU は物理・論理コア数、キャッシュ容量、命令セットを確�
 
 ## 測定値が表示されない場合 {#missing-readings}
 
-ドライバー、権限、ビルド設定でセンサーが使えない場合があります。`ai-z --snapshot` を [GPU Fleet センサー](custom-views/index.md#gpu-board-sensors)や [AMD Linux ガイド](amd-linux.md)と照合してください。Windows の GPU 診断は [CLI リファレンス](cli.md#windows-diagnostics)をご覧ください。
+ドライバー、権限、ビルド設定でセンサーが使えない場合があります。`ai-z --snapshot` を [DMON センサー](custom-views/index.md#gpu-board-sensors)や [AMD Linux ガイド](amd-linux.md)と照合してください。Windows の GPU 診断は [CLI リファレンス](cli.md#windows-diagnostics)をご覧ください。
 
 検出された NPU は対応するテストがなくてもレポートに表示されます。ベンチマークの比較対象は CPU と GPU です。

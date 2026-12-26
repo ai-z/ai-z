@@ -27,6 +27,7 @@ namespace aiz {
 enum class Screen {
   Overview,
   Timelines,
+  Dmon,
   Custom,
   CustomPreview,
   CustomPicker,
@@ -39,13 +40,9 @@ enum class Screen {
 };
 
 constexpr bool isCustomDashboard(Screen screen) {
-  return screen == Screen::Overview || screen == Screen::Custom || screen == Screen::CustomPreview;
+  return screen == Screen::Overview || screen == Screen::Dmon ||
+         screen == Screen::Custom || screen == Screen::CustomPreview;
 }
-
-enum class TimelineView {
-  Timelines,
-  Bars,
-};
 
 enum class Command {
   None,
@@ -99,7 +96,7 @@ enum class Command {
   ConfigureView,
   ChooseCustomView,
   ViewTimelines,
-  ViewBars,
+  ViewDmon,
   ViewCustom,
   CycleCustomViews,
   CustomPageUp,
@@ -143,6 +140,7 @@ struct CustomGpuHistory {
   DashboardSeries pcieRx;
   DashboardSeries pcieTx;
   DashboardSeries pcieTotal;
+  DashboardSeries pcieLoad;
   DashboardSeries pcieGen;
   DashboardSeries pcieWidth;
   DashboardSeries pcieEstimated;
@@ -301,13 +299,23 @@ struct DashboardSample {
   CustomViewHistory customHistory;
 };
 
+struct DmonSample {
+  std::string time;
+  std::vector<GpuTelemetrySnapshot> gpus;
+};
+
+struct DmonView {
+  std::deque<DmonSample> samples;
+  int column = 0;
+  int rowsBack = 0;  // Zero follows the newest poll.
+};
+
 struct TuiState : DashboardSample {
   Screen screen = Screen::Overview;
   Screen settingsFrom = Screen::Overview;
   Config draft;
   Screen dashboard() const { return screen == Screen::ViewSettings ? settingsFrom : screen; }
   bool editingSettings() const { return screen == Screen::Config || screen == Screen::ViewSettings; }
-  TimelineView timelineView = TimelineView::Timelines;
   std::size_t cpuBarsPage = 0;
   int metricOffset = 0;
   std::string timelineDevice;
@@ -335,13 +343,19 @@ struct TuiState : DashboardSample {
   std::string customImportSource;
   std::string customImportError;
   int customScroll = 0;
-  std::vector<ViewEntry> customViews;
-  std::string cycledCustomView;
+  DmonView dmon;
+  void resetCustomScroll() {
+    customScroll = dmon.column = dmon.rowsBack = 0;
+  }
+  std::vector<ViewEntry> customViews{horizontalBars()};
+  std::string activeCustomId;
   std::string overrideViewId;
   std::optional<ViewDefinition> overrideView;
   std::size_t customGpuCount = 0;
   std::vector<CpuProcessInfo> customCpuProcesses;
   std::vector<CpuProcessInfo> customRamProcesses;
+  // Independent of the search, sort order and pause state on the Processes page.
+  std::vector<ProcessEntry> customGpuProcesses;
 
   BenchmarkView benchmarks;
 
@@ -349,12 +363,18 @@ struct TuiState : DashboardSample {
   std::optional<i18n::MsgId> promptNotice;
 
   ProcessView processes;
-  // The process filter is also the session's GPU focus on dashboards 1–3.
+  // The process filter also selects a GPU on the built-in dashboards.
   std::optional<std::size_t> selectedGpu() const {
     const auto index = processes.device;
     if (latest.gpus.size() < 2 || !index || *index < 0 ||
         static_cast<std::size_t>(*index) >= latest.gpus.size()) return std::nullopt;
     return static_cast<std::size_t>(*index);
+  }
+
+  // A focused DMON poll contributes one row. Imported tables always show every GPU.
+  std::optional<std::size_t> dmonFocus() const {
+    const auto view = editingSettings() ? settingsFrom : screen;
+    return view == Screen::Dmon || view == Screen::Overview ? selectedGpu() : std::nullopt;
   }
 
   // Device names for section titles (best-effort; may be empty until probed).
