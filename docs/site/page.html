@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ page.title }}{% if page.intro is undefined %} · {{ t.title }}{% endif %}{% endblock %}
+{% block title %}{{ page.title }}{% if page.intro is undefined %} · {{ t.title }}{% endif %}{% if base %} · {{ version }}{% endif %}{% endblock %}
 {% block description %}{{ page.description }}{% endblock %}
 {% block path %}{{ page.url }}{% endblock %}
 {% block head %}
@@ -18,6 +18,22 @@
     <div class="identity">
       {{ brand() }}
       <a class="docs-home" href="{{ routes[prefix + 'index.md'] }}">{{ t.docs }}</a>
+      {% if latest %}
+      <details class="versions">
+        <summary aria-label="{{ t.version }} · {{ version }}{% if not base %} · {{ t.latest }}{% endif %}">{{ version }} {{ icon("chevron") }}</summary>
+        <nav aria-label="{{ t.version }}">
+          {% for choice in versions %}
+          <a href="{{ choice.url }}" data-sections="{{ choice.sections | join(' ') }}"{% if choice.base == base %} aria-current="page"{% endif %}>
+            {{ choice.base[1:] or t.latest }}{% if choice.fallback %} (EN){% endif %}
+            {% if choice.overview %}<small>{{ t.nav.Overview }}</small>
+            {% elif not choice.base %}<small>{{ latest }}</small>
+            {% elif choice.base == '/master' %}<small>{{ t.development }}</small>
+            {% endif %}
+          </a>
+          {% endfor %}
+        </nav>
+      </details>
+      {% endif %}
     </div>
     <button type="button" id="search" data-index="{{ prefix }}search.json" aria-label="{{ t.search }}" aria-haspopup="dialog" hidden>{{ icon("search") }}<span>{{ t.short_search }}</span><kbd>Ctrl K</kbd></button>
     <div class="tools">
@@ -45,7 +61,7 @@
         {% if loop.changed(item.group) %}<p class="label">{{ item.group }}</p>{% endif %}
         <a href="{{ item.url }}" {% if page.url == item.url %}aria-current="page"{% endif %}>{{ icon(item.icon) }}{{ item.label }}{% if item.fallback %} (EN){% endif %}</a>
         {% endfor %}
-        <a class="version" href="https://github.com/ai-z/ai-z/releases">{{ icon("branch") }}{{ version or t.development }}{{ icon("external") }}</a>
+        <a class="version" href="https://github.com/ai-z/ai-z/releases">{{ icon("branch") }}{{ t.releases }}{{ icon("external") }}</a>
       </nav>
     </details>
     <details open class="contents">

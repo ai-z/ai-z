@@ -16,8 +16,12 @@ class BrowserTests(unittest.TestCase):
     def setUpClass(cls):
         directory = TemporaryDirectory()
         cls.addClassCleanup(directory.cleanup)
-        build.build(Path(directory.name), release=None)
-        handler = partial(SimpleHTTPRequestHandler, directory=directory.name)
+        output = Path(directory.name) / "site"
+        legacy = Path(directory.name) / "legacy"
+        build.write(legacy, "README.md", "# Earlier release\n")
+        build.write(legacy, "docs/custom-views/index.md", "# Custom views\n\n## LLM inference\n")
+        build.build(output, archives={"v2.0.0": build.ROOT, "v1.0.0": legacy})
+        handler = partial(SimpleHTTPRequestHandler, directory=str(output))
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         cls.addClassCleanup(server.server_close)
         Thread(target=server.serve_forever, daemon=True).start()
@@ -91,6 +95,42 @@ class BrowserTests(unittest.TestCase):
                 self.page.click(".languages summary")
                 self.page.click('.languages a[lang="zh-CN"]')
                 expect(self.page).to_have_url(self.origin + "/docs/zh-CN/custom-views/")
+
+    def test_version_and_language_switches(self):
+        for width in (1280, 390, 320):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 800})
+                self.page.goto("/docs/ja/custom-views/#llm-inference")
+                menu = self.page.locator(".versions")
+                expect(menu.locator("summary")).to_have_text("v2.0.0")
+                menu.locator("summary").click()
+                expect(menu.locator("nav")).to_be_in_viewport(ratio=1)
+                expect(menu.locator("[aria-current]")).to_contain_text("最新版")
+                menu.locator('a[href*="/master/"]').click()
+                expect(self.page).to_have_url(self.origin + "/master/docs/ja/custom-views/#llm-inference")
+                expect(menu.locator("summary")).to_have_text("master")
+                self.page.click(".languages summary")
+                self.page.click('.languages a[lang="en"]')
+                expect(self.page).to_have_url(self.origin + "/master/docs/custom-views/#llm-inference")
+                menu.locator("summary").click()
+                menu.locator('a[href*="/v1.0.0/"]').click()
+                expect(self.page).to_have_url(self.origin + "/v1.0.0/docs/custom-views/#llm-inference")
+
+    def test_version_fallbacks(self):
+        self.page.goto("/master/docs/ja/custom-views/#pcie-readings")
+        self.page.click(".versions summary")
+        target = self.page.locator('.versions a[href^="/v1.0.0/"]')
+        expect(target).to_contain_text("(EN)")
+        target.click()
+        expect(self.page).to_have_url(self.origin + "/v1.0.0/docs/custom-views/")
+        self.page.goto("/master/docs/monitoring/#choose-a-dashboard")
+        self.page.click(".versions summary")
+        expect(target).to_contain_text("Overview")
+        target.click()
+        expect(self.page).to_have_url(self.origin + "/v1.0.0/docs/")
+        self.page.click(".versions summary")
+        self.page.click('.versions a[href="/docs/"]')
+        expect(self.page).to_have_url(self.origin + "/docs/")
 
 
 if __name__ == "__main__":

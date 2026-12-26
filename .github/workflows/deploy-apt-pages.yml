@@ -1,8 +1,16 @@
 name: Deploy APT repo (GitHub Pages)
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - "docs/**"
+      - "screenshots/**"
+      - "examples/views/**"
+      - "assets/**"
+      - ".github/workflows/deploy-apt-pages.yml"
   workflow_run:
-    workflows: ["Build APT repo (artifact)"]
+    workflows: ["Build APT repo (artifact)", "Release"]
     types:
       - completed
   workflow_dispatch:
@@ -28,7 +36,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -42,14 +50,30 @@ jobs:
 
       - name: Checkout website sources
         uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: List published documentation versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "$latest" > "$RUNNER_TEMP/doc-releases"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r --arg latest "$latest" '.[] | select(.draft == false and .prerelease == false)
+              | .tag_name | select(. != $latest and test("^v[0-9]+[.][0-9]+[.][0-9]+$"))' |
+            sort -Vr >> "$RUNNER_TEMP/doc-releases"
 
       - name: Download APT repo artifact
-        id: apt
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID_INPUT: ${{ inputs.run_id }}
           TAG_INPUT: ${{ inputs.tag }}
-          RUN_ID_FROM_EVENT: ${{ github.event.workflow_run.id }}
+          RUN_ID_FROM_EVENT: ${{ github.event.workflow_run.name == 'Build APT repo (artifact)' && github.event.workflow_run.id || '' }}
         run: |
           set -euo pipefail
 
@@ -117,8 +141,11 @@ jobs:
                 exit 1
               fi
             fi
-          else
+          elif [[ -n "$RUN_ID_FROM_EVENT" ]]; then
             RUN_ID="$RUN_ID_FROM_EVENT"
+          else
+            # A docs change or published release reuses the latest release's APT repo.
+            RUN_ID="$(resolve_run_id_from_tag "$(head -n 1 "$RUNNER_TEMP/doc-releases")")"
           fi
 
           if [[ -z "${RUN_ID}" || "${RUN_ID}" == "null" ]]; then
@@ -147,7 +174,7 @@ jobs:
             echo "ERROR: Expected a successful APT build from $GITHUB_REPOSITORY." >&2
             exit 1
           fi
-          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "Using APT repository built from $source_sha"
 
           echo "Fetching artifacts for run: $RUN_ID"
           json="$(gh api -H 'Accept: application/vnd.github+json' \
@@ -182,23 +209,13 @@ jobs:
           echo "Published directory contents:" 
           find public -maxdepth 4 -type d -print | sed -n '1,120p'
 
-      - name: Checkout documentation for the APT build
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.apt.outputs.source_sha }}
-          path: release-source
-          persist-credentials: false
-          sparse-checkout: |
-            docs
-            examples/views
-            screenshots
-
       - name: Build homepage and documentation
         run: |
           set -euo pipefail
 
           python3 -m pip install --disable-pip-version-check --no-cache-dir -r docs/site/requirements.txt
-          python3 docs/site/build.py --output public --release-source release-source
+          mapfile -t releases < "$RUNNER_TEMP/doc-releases"
+          python3 docs/site/build.py --output public --releases "${releases[@]}"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

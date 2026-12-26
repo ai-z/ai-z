@@ -25,7 +25,7 @@ class DocumentationTests(unittest.TestCase):
         return BeautifulSoup(self.read(path + "index.html"), "html.parser")
 
     def assert_markdown_links(self):
-        for file in (self.output / "docs").rglob("*.md"):
+        for file in self.output.rglob("*.md"):
             path = "/" + file.relative_to(self.output).as_posix()
             html = markdown.markdown(self.read(path), extensions=["tables", "fenced_code", "attr_list"])
             for link in BeautifulSoup(html, "html.parser").select("a[href]"):
@@ -70,6 +70,8 @@ class DocumentationTests(unittest.TestCase):
         (source / "docs/zh-CN/python.md").unlink()
         with (source / "docs/python.md").open("a", encoding="utf-8") as guide:
             guide.write("\nA new section of the English guide.\n")
+        with (source / "docs/installation.md").open("a", encoding="utf-8") as guide:
+            guide.write("\nOriginal installation guide.\n")
         build.write(self.output, "dists/stable/main/binary-amd64/Packages", "Package: ai-z\nVersion: 1.0\n")
         with self.assertRaises(SystemExit) as failure:
             build.build(self.output, source, check=True)
@@ -87,6 +89,30 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("(EN)", page.select_one('.sidebar a[href="/docs/cli/"]').text)
         self.assertIsNone(self.page("/docs/cli/").select_one('link[hreflang="ja"]'))
         self.assertNotIn("/docs/ja/cli/", self.read("/docs/ja/search.json"))
+
+        self.assertIn("A new section", self.read("/docs/python.md"))
+        self.assertIn("A new section", self.read("/v1.0/docs/python.md"))
+        self.assertNotIn("A new section", self.read("/master/docs/python.md"))
+        self.assertEqual(self.read("/docs/installation.md"), self.read("/master/docs/installation.md"))
+        self.assertIn("Original installation guide", self.read("/v1.0/docs/installation.md"))
+        self.assertEqual(self.read("dists/stable/main/binary-amd64/Packages"), "Package: ai-z\nVersion: 1.0\n")
+
+        for base in ("", "/master", "/v1.0"):
+            with self.subTest(base=base):
+                prefix = base + "/docs/ja/"
+                guide = prefix + "custom-views/"
+                page = self.page(guide)
+                self.assertEqual(page.select_one(".versions [aria-current]")["href"], guide)
+                self.assertEqual(page.select_one('link[rel="canonical"]')["href"], build.ORIGIN + guide)
+                self.assertEqual(page.select_one('link[type="text/markdown"]')["href"], guide + "index.md")
+                self.assertEqual(page.select_one('#search')["data-index"], prefix + "search.json")
+                self.assertTrue(all(s["url"].startswith(prefix) for s in json.loads(self.read(prefix + "search.json"))))
+                self.assertIn(build.ORIGIN + guide + "index.md", self.read(prefix + "llms.txt"))
+                self.assertIn(build.ORIGIN + base + "/docs/index.md", self.read(base + "/llms.txt"))
+                self.assertIsNotNone(page.select_one(f'article a[href="{base}/examples/views/view.schema.json"]'))
+                self.assertIsNotNone(page.select_one(f'article img[src^="{base}/screenshots/"]'))
+                self.assertTrue(all(a["href"].startswith(base + "/docs/") for a in page.select(
+                    ".sidebar a:not(.version), .pager a, .languages a, a.docs-home")))
 
     def test_markdown_examples_stay_verbatim(self):
         examples = "`[example](cli.md)`\n\n```text\n[example](cli.md)\n```\n"
