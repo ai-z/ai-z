@@ -66,6 +66,12 @@ b (P-state or policy, power and cumulative energy), r (throttling durations),
 l (PCIe link, replays and BAR1 memory), a (JPEG, optical flow and video clock),
 h (AMD firmware sampling and throttling cycles) and x (voltages, regulator temperatures,
 SoC, fabric and DCLK frequencies, CPU-visible VRAM, GTT and PCIe details).
+Group i adds Intel engine activity, memory and Xe Link bandwidth, package power,
+energy, power limits, board temperatures and throttle reasons.
+Group q reports Intel RAS errors, offline memory pages, ECC mode and device health.
+Enable Intel EU profiling in F4 under Sampling, save and restart AI-Z, or set
+intelEuProfiling=true in config.ini. This requires access to GPU performance
+counters. An explicit ZET_ENABLE_METRICS=0 or 1 overrides the saved preference.
 Energy is in millijoules. Group r reports nanoseconds. Group h reports cycle counts.
 The default is puc. Use all for every group.
 .TP
@@ -125,6 +131,8 @@ Timelines.
 DMON. A timestamped row is added for each GPU at every poll.
 Use Left and Right to scroll columns, Up and Down to review history,
 and V to toggle metrics. Return to the bottom to follow new samples.
+Until a displayed GPU reports a value, the column stays hidden and
+its setting is greyed out. Zero counts as a reading.
 .TP
 .B 4
 Open Custom. The menu lists H. Bars and installed dashboards.

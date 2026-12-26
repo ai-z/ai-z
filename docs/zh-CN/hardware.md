@@ -16,9 +16,13 @@ Hardware 默认打开 **Details**，包括标为不可用的字段。按 **D** �
 
 ## GPU 规格 {#gpu-specifications}
 
+实时读数和驱动要求见 [Intel GPU](gpus/intel.md)、[AMD GPU](gpus/amd.md) 和 [NVIDIA GPU](gpus/nvidia.md)。
+
 支持的 NVIDIA 驱动可提供架构、最高频率、显存总线位宽、L2 缓存和 PCIe 链路上限。部分桌面 GeForce RTX 还显示 Tensor Core 和 RT Core 代际、显存类型及 AV1 支持情况。具体字段取决于型号和驱动。
 
 在 Linux 上，AMD 显卡可显示 GPU 架构（如 `gfx1201`）、计算单元数、显存类型和厂商、显存总线位宽、L2 和 L3 缓存、频率上限、功率限制、PCIe 链路速率、VBIOS 和 AV1 支持情况。AI-Z 从 AMD 驱动读取这些信息，若 AMD SMI 可用，还会从中获取数据。在 Windows 上，ADLX 可提供架构、驱动版本、显存类型、峰值带宽、PCIe 链路和 VBIOS 信息。具体字段取决于显卡、驱动和访问权限。
+
+Intel GPU 详情可包含 Sysman 提供的型号和驱动版本、分块和执行单元数量、显存总线位宽和通道数、GPU、媒体和显存的最高频率，以及当前和最大 PCIe 链路规格。AI-Z 按 PCI 地址匹配这些数据。
 
 | 指标 | 解读 |
 | --- | --- |

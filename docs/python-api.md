@@ -56,6 +56,18 @@ The unified inventory puts NVML devices first and adds remaining Linux DRM devic
 | `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | PCIe replays since reset and BAR1 usage and capacity in bytes |
 | `fan_rpm`, `fan_pct`, `throttled` | Fan speed, duty percentage and throttle flag |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | Combined or separate multimedia activity |
+| `compute_util_pct`, `render_util_pct`, `copy_util_pct`, `media_enhancement_util_pct`, `three_d_util_pct` | Busiest reported engine or group in each class (%) |
+| `eu_active_pct`, `eu_stall_pct`, `eu_idle_pct` | EU activity, stall and idle time (%) with profiling enabled |
+| `memory_bandwidth_pct` | Read and write bandwidth as a percentage of peak |
+| `memory_read_mbps`, `memory_write_mbps`, `xe_link_rx_mbps`, `xe_link_tx_mbps` | Memory and Xe Link throughput in MB/s |
+| `board_temp_c`, `regulator_temp_c` | Board and voltage regulator temperatures in °C |
+| `package_power_watts`, `package_energy_mj` | GPU package power in W and cumulative energy in mJ |
+| `power_burst_watts`, `power_peak_watts` | Burst and peak power limits in W |
+| `power_max_limit_watts` | Maximum configurable card power limit in W |
+| `vram_free_gib` | Free video memory in GiB |
+| `throttle_reason` | Reported GPU frequency limits |
+| `engine_util_pct`, `xe_link_mbps`, `ras_errors` | Dictionaries of engine activity (%), per-port rates (MB/s) and integer RAS counts. Missing counters have no key. |
+| `offline_memory_pages`, `ecc_enabled`, `device_health` | Offline memory page count, current ECC mode and device health |
 | `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC, fabric and DCLK frequencies in MHz |
 | `soc_voltage_mv`, `mem_voltage_mv` | SoC and memory voltages in mV |
 | `vr_gfx_temp_c`, `vr_soc_temp_c`, `vr_mem_temp_c` | Voltage regulator temperatures for graphics, SoC and memory in °C |
@@ -67,6 +79,8 @@ The unified inventory puts NVML devices first and adds remaining Linux DRM devic
 | `pcie_rx_mbps`, `pcie_tx_mbps` | Directional throughput in AI-Z MB/s |
 | `pcie_capacity_gbps`, `pcie_total_gbps` | Link capacity per direction and measured combined throughput, in decimal GB/s |
 | `pcie_estimated`, `pcie_status` | Estimate flag and [counter availability](custom-views/index.md#pcie-readings) |
+
+Set `ZET_ENABLE_METRICS=1` before starting Python for [Intel EU profiling](cli.md#gpu-monitoring). AI-Z reads the Level Zero metrics stream directly. Unavailable percentages are `None`. The Python bindings leave your process environment unchanged and ignore the CLI’s `intelEuProfiling` setting.
 
 ## HardwareInfo
 

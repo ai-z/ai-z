@@ -56,6 +56,18 @@
 | `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | 复位以来的 PCIe 重传次数以及 BAR1 占用量和总容量（字节） |
 | `fan_rpm`, `fan_pct`, `throttled` | 风扇转速、占空比和降频标志 |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | 合并或独立的多媒体活动率 |
+| `compute_util_pct`, `render_util_pct`, `copy_util_pct`, `media_enhancement_util_pct`, `three_d_util_pct` | 各类中最繁忙的引擎或引擎组活动率（%） |
+| `eu_active_pct`, `eu_stall_pct`, `eu_idle_pct` | 启用性能分析时的 EU 活动、停顿和空闲时间占比（%） |
+| `memory_bandwidth_pct` | 读写带宽总和占峰值的百分比 |
+| `memory_read_mbps`, `memory_write_mbps`, `xe_link_rx_mbps`, `xe_link_tx_mbps` | 显存和 Xe Link 吞吐量（MB/s） |
+| `board_temp_c`, `regulator_temp_c` | 板卡和稳压器温度（°C） |
+| `package_power_watts`, `package_energy_mj` | GPU 封装功耗（W）和累计能耗（mJ） |
+| `power_burst_watts`, `power_peak_watts` | 突发和峰值功率限制（W） |
+| `power_max_limit_watts` | 可配置的整卡功率上限最大值（W） |
+| `vram_free_gib` | 可用显存（GiB） |
+| `throttle_reason` | 报告的 GPU 降频原因 |
+| `engine_util_pct`, `xe_link_mbps`, `ras_errors` | 引擎活动率（%）、各端口速率（MB/s）和 RAS 错误数（整数）的字典。不可用的计数器没有对应的键。 |
+| `offline_memory_pages`, `ecc_enabled`, `device_health` | 离线显存页数、当前 ECC 模式和设备健康状态 |
 | `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC、互连和DCLK 频率（MHz） |
 | `soc_voltage_mv`, `mem_voltage_mv` | SoC 和显存电压（mV） |
 | `vr_gfx_temp_c`, `vr_soc_temp_c`, `vr_mem_temp_c` | 图形核心、SoC 和显存稳压器温度（°C） |
@@ -67,6 +79,8 @@
 | `pcie_rx_mbps`, `pcie_tx_mbps` | 分方向吞吐量（AI-Z MB/s） |
 | `pcie_capacity_gbps`, `pcie_total_gbps` | 单向链路容量和实测双向总吞吐量（十进制 GB/s） |
 | `pcie_estimated`, `pcie_status` | 估算标志和[计数器可用性](custom-views/index.md#pcie-readings) |
+
+如需使用 [Intel EU 性能分析](cli.md#gpu-monitoring)，请在启动 Python 前设置 `ZET_ENABLE_METRICS=1`。AI-Z 直接读取 Level Zero 指标流。无法获取的时间占比为 `None`。Python 绑定不会修改进程环境，也不使用 CLI 中的 `intelEuProfiling` 设置。
 
 ## HardwareInfo {#hardwareinfo}
 

@@ -16,9 +16,13 @@ Check CPU physical and logical core counts, cache sizes and instruction sets. Fo
 
 ## GPU specifications
 
+For live readings and driver requirements, see [Intel GPUs](gpus/intel.md), [AMD GPUs](gpus/amd.md) and [NVIDIA GPUs](gpus/nvidia.md).
+
 Supported NVIDIA drivers can expose architecture, maximum clocks, memory bus width, L2 cache and PCIe link limits. Some desktop GeForce RTX models also show Tensor Core and RT Core generations, memory type and AV1 support. Fields depend on the model and what the driver reports.
 
 On Linux, AMD cards can show the GPU architecture (such as `gfx1201`), compute units, VRAM type and vendor, bus width, L2 and L3 caches, clock limits, power limits, PCIe speeds, VBIOS and AV1 support. AI-Z uses the AMD driver and, when available, AMD SMI. On Windows, ADLX can supply the architecture, driver version, memory type, peak bandwidth, PCIe link and VBIOS. The fields depend on the card, driver and permissions.
+
+Intel GPU details can include the Sysman model and driver, tile and execution unit counts, memory bus width and channels, maximum GPU, media and memory clocks, and current and maximum PCIe links. AI-Z matches these readings by PCI address.
 
 | Reading | How to interpret it |
 | --- | --- |

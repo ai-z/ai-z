@@ -77,6 +77,8 @@ Custom（`4`）で **H. Bars** を選ぶと同じ枠で現在値を確認でき�
 
 `F4` または `C` で測定、指標の色、温度単位、言語、推論ソースを設定します。起動時の `--lang` または `AI_Z_LANG` は保存済みの言語より優先されます。
 
+[Intel EU の時間割合](../gpus/intel.md#enable-eu-profiling)を測定するには、**F4 → Sampling** で **Intel EU profiling** を有効にして **S** で保存し、AI-Z を再起動します。
+
 **Appearance** の **Color theme** を選びスペースで **Colorful** を試します。CPU は青、GPU は緑、メモリは紫、受信は青緑、送信はピンクです。`S` で全ビューに適用し、`Esc` でキャンセルします。既定は **Classic** です。
 
 ## コーディング支援ツールを使う {#use-a-coding-assistant}
@@ -107,6 +109,8 @@ Custom（`4`）で **H. Bars** を選ぶと同じ枠で現在値を確認でき�
 - `←` と `→` で指標の列を横にスクロールします。時刻と GPU 番号は固定されます。列範囲の横の矢印は、その方向にまだ列があることを示します。
 - `↑` と `↓` で 1 行ずつ、`Page Up` と `Page Down` で 1 画面ずつ履歴を確認できます。最下部に戻ると再び最新の測定値を追跡します。
 - `V` で指標を個別に選択できます。`Tab` でセクションを移動し、`Space` で指標の表示を切り替え、`S` で保存します。選択内容は履歴全体に適用されます。
+
+`V` の設定では、まだ値を取得できていない GPU メトリックはグレーの `N/A` で表示され、切り替えられません。対話画面の DMON テーブルには、表示対象の GPU からゼロを含む値を初めて取得した時点で列が現れます。**All GPUs** では 1 台でも値を取得できれば表示されます。GPU を選択した場合はその 1 台だけが対象です。その後、一時的に値が欠けても、値が `-` になるだけでセッション中は設定を変更できます。GPU を切り替えても保存済みの設定は維持されます。`ai-z dmon` コマンドと CSV には指定した列がすべて出力されます。
 
 DMON のグループは [`ai-z dmon -s all`](../cli.md#gpu-monitoring) と共通です。取得できない値は `-` です。JSON では反復の外で `{"type":"dmon","groups":"all"}` を使います。`all` の代わりにグループ文字を表示順に指定できます。例えば `baxh` で電力、メディア、ボードとリンクの追加センサー、AMD のスロットリングサイクル数を表示します。
 
@@ -227,8 +231,22 @@ Linux では 5 秒ごとにユーザーのプロセスを調べ、待ち受け�
 | `gpu.gtt.used` | `value`, `timeline` | GPU のグラフィックス変換テーブル経由のシステムメモリ使用量（GiB） |
 | `gpu.gtt.total` | `value` | GTT 容量（GiB） |
 | `gpu.video.activity` | `value`, `timeline`, `bar` | マルチメディアエンジン全体の稼働率（%） |
+| `gpu.compute.usage`, `gpu.render.usage`, `gpu.copy.usage`, `gpu.media.enhancement`, `gpu.3d.usage` | `value`, `timeline`, `bar` | 各クラスで最も稼働しているエンジンまたはグループの稼働率（%） |
+| `gpu.eu.active`, `gpu.eu.stall`, `gpu.eu.idle` | `value`, `timeline`, `bar` | プロファイリング時の EU 稼働、ストール、アイドルの時間割合（%） |
+| `gpu.memory.bandwidth` | `value`, `timeline`, `bar` | 読み書き帯域幅の合計がピーク値に占める割合（%） |
+| `gpu.memory.read`, `gpu.memory.write`, `gpu.xelink.rx`, `gpu.xelink.tx` | `value`, `timeline` | メモリと Xe Link のスループット（MB/s） |
+| `gpu.temperature.board`, `gpu.temperature.regulator` | `value`, `timeline` | ボードと電圧レギュレーターの温度（°C） |
+| `gpu.power.package` | `value`, `timeline` | GPU パッケージの電力（W） |
+| `gpu.energy.package` | `value` | パッケージの累積消費エネルギー（mJ） |
+| `gpu.power.burst`, `gpu.power.peak` | `value` | バーストとピークの電力上限（W） |
+| `gpu.power.max_limit` | `value` | カードに設定できる電力上限の最大値（W） |
+| `gpu.vram.free` | `value` | 空きビデオメモリ（GiB） |
+| `gpu.throttle.reason` | `value` | GPU クロックの制限要因 |
+| `gpu.memory.offline`, `gpu.ecc.enabled`, `gpu.health` | `value` | オフラインのメモリページ数、現在の ECC モード、デバイスの健全性 |
 | `gpu.throttled` | `value` | ファームウェアがスロットリングを報告しているか |
 | `gpu.ecc.correctable`, `gpu.ecc.uncorrectable`, `gpu.ecc.deferred` | `value` | 報告された ECC エラー数 |
+
+Intel GPU では Level Zero Sysman でデバイス全体のエンジン使用率を測定します。Linux の [DRM クライアントによる代替測定](../cli.md#gpu-monitoring) では、他のユーザーの負荷が含まれないことがあります。
 
 Linux では取得可能なら AMD SMI がデバイスの ECC 合計を返します。代替の sysfs はメモリコントローラーが対象です。スロットリングの原因は複数あり、フラグだけで過熱とは断定できません。**F5** でプロセス別の描画と計算、VRAM、GTT を確認できます。詳細は [Linux での AMD 対応](../amd-linux.md)をご覧ください。
 
@@ -254,13 +272,13 @@ RX と TX は従来どおり 1 MB が 1,048,576 バイトの MB/s です。容�
 
 Timelines と H. Bars で PCIe の片方を有効にすると、個別カウンターがない GPU では合算速度か診断も表示します。方向別の合計には RX と TX を個別に報告する GPU だけを含めます。
 
-対応する NVIDIA GPU は NVML、Linux 上の対応 Intel GPU は Level Zero Sysman を使います。Intel ではビルド時に Level Zero ヘッダー（Ubuntu で vcpkg を使わない場合は `libze-dev`）が必要で、Intel Level Zero ドライバーも必要です。Xe ドライバーの Arc Pro B60 などカウンターが root 専用の場合、信頼できる AI-Z を明示的に `sudo` で実行します。リポジトリのルートでの例を示します。
+対応する NVIDIA GPU は NVML、Linux 上の対応 Intel GPU は Level Zero Sysman を使います。64 ビット版は API 宣言を同梱し、実行時に Intel Level Zero ドライバーを読み込みます。Xe ドライバーの Arc Pro B60 などカウンターが root 専用の場合、信頼できる AI-Z を明示的に `sudo` で実行します。リポジトリのルートでの例を示します。
 
 ```sh
 sudo ./build/ai-z --view examples/views/dmon.json
 ```
 
-別のサービスや `xpu-smi` は不要です。読み取れない場合、DMON には `-`、個別の値のウィジェットには `N/A` と表示されます。
+別のサービスや `xpu-smi` は不要です。読み取れない場合、`ai-z dmon` コマンドには `-`、個別の値のウィジェットには `N/A` と表示されます。
 
 ## プリセットとスキーマ {#presets-and-schema}
 

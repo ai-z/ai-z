@@ -56,6 +56,18 @@
 | `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | リセット以降の PCIe 再送回数と BAR1 の使用量、総容量（バイト） |
 | `fan_rpm`, `fan_pct`, `throttled` | ファン回転数、デューティ比、スロットリングフラグ |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | 統合または個別のマルチメディア稼働率 |
+| `compute_util_pct`, `render_util_pct`, `copy_util_pct`, `media_enhancement_util_pct`, `three_d_util_pct` | 各クラスで最も稼働しているエンジンまたはグループの稼働率（%） |
+| `eu_active_pct`, `eu_stall_pct`, `eu_idle_pct` | プロファイリング時の EU 稼働、ストール、アイドルの時間割合（%） |
+| `memory_bandwidth_pct` | 読み書き帯域幅の合計がピーク値に占める割合（%） |
+| `memory_read_mbps`, `memory_write_mbps`, `xe_link_rx_mbps`, `xe_link_tx_mbps` | メモリと Xe Link のスループット（MB/s） |
+| `board_temp_c`, `regulator_temp_c` | ボードと電圧レギュレーターの温度（°C） |
+| `package_power_watts`, `package_energy_mj` | GPU パッケージの電力（W）と累積消費エネルギー（mJ） |
+| `power_burst_watts`, `power_peak_watts` | バーストとピークの電力上限（W） |
+| `power_max_limit_watts` | カードに設定できる電力上限の最大値（W） |
+| `vram_free_gib` | 空きビデオメモリ（GiB） |
+| `throttle_reason` | GPU クロックの制限要因 |
+| `engine_util_pct`, `xe_link_mbps`, `ras_errors` | エンジン稼働率（%）、ポート別レート（MB/s）、RAS エラー数（整数）の辞書。利用できないカウンターのキーは含まれません。 |
+| `offline_memory_pages`, `ecc_enabled`, `device_health` | オフラインのメモリページ数、現在の ECC モード、デバイスの健全性 |
 | `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC、ファブリック、DCLK の周波数（MHz） |
 | `soc_voltage_mv`, `mem_voltage_mv` | SoC とメモリの電圧（mV） |
 | `vr_gfx_temp_c`, `vr_soc_temp_c`, `vr_mem_temp_c` | グラフィックス、SoC、メモリの電圧レギュレーターの温度（°C） |
@@ -67,6 +79,8 @@
 | `pcie_rx_mbps`, `pcie_tx_mbps` | 方向別スループット（AI-Z MB/s） |
 | `pcie_capacity_gbps`, `pcie_total_gbps` | 片方向のリンク容量と実測の双方向合計スループット（10 進 GB/s） |
 | `pcie_estimated`, `pcie_status` | 推定フラグと[カウンターの可用性](custom-views/index.md#pcie-readings) |
+
+[Intel EU プロファイリング](cli.md#gpu-monitoring)を使うには、Python の起動前に `ZET_ENABLE_METRICS=1` を設定してください。AI-Z は Level Zero のメトリックストリームを直接読み取ります。取得できない割合は `None` になります。Python バインディングではプロセスの環境を変更せず、CLI の `intelEuProfiling` 設定は使用しません。
 
 ## HardwareInfo {#hardwareinfo}
 

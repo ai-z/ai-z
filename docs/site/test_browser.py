@@ -49,6 +49,27 @@ class BrowserTests(unittest.TestCase):
                 self.page.click("#search")
                 self.assertEqual(self.search(compact, prefix + target), self.search(spaced, prefix + target))
 
+    def test_gpu_guides(self):
+        self.page.goto("/docs/")
+        sidebar = self.page.locator(".sidebar")
+        group = sidebar.get_by_text("GPUs", exact=True)
+        expect(group).to_be_visible()
+        for i, vendor in enumerate(("Intel", "AMD", "NVIDIA"), start=1):
+            link = group.locator(f"xpath=following-sibling::*[{i}]")
+            expect(link).to_have_text(vendor + " GPUs")
+            expect(link).to_have_attribute("href", f"/docs/gpus/{vendor.lower()}/")
+        sidebar.get_by_text("Intel GPUs", exact=True).click()
+        expect(self.page.locator("h1")).to_have_text("Intel GPUs")
+        self.page.click("#search")
+        target = "/docs/gpus/intel/#engines-and-execution-units"
+        self.search("eustall", target)
+        self.page.click(f'#results a[href="{target}"]')
+        expect(self.page.locator("#engines-and-execution-units")).to_be_in_viewport()
+        self.page.click(".languages summary")
+        self.page.click('.languages a[lang="ja"]')
+        expect(self.page).to_have_url(self.origin + "/docs/ja/gpus/intel/#engines-and-execution-units")
+        expect(self.page.locator("td").get_by_text("eustall", exact=True)).to_be_visible()
+
     def test_switch_near_end_of_guide(self):
         self.page.set_viewport_size({"width": 390, "height": 800})
         self.page.goto("/docs/#connect-a-coding-assistant")

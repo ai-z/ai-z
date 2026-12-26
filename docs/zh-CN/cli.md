@@ -51,6 +51,22 @@ ai-z dmon -o DT -s umt --csv > gpu.csv
 | `a` | JPEG 和光流引擎利用率（百分比）以及视频时钟频率（MHz） |
 | `h` | AMD 固件采样总周期数以及受功耗和温度限制的周期数 |
 | `x` | 图形核心、SoC 和显存电压，稳压器温度，SoC、互连和 DCLK 时钟频率，CPU 可见显存和 GTT，以及 PCIe 容量、负载和状态 |
+| `i` | Intel 引擎和执行单元（EU）活动率、显存和 Xe Link 带宽、封装功耗和能耗、突发和峰值功率限制、板卡和稳压器温度、降频原因 |
+| `q` | Intel RAS 错误、离线显存页数、ECC 模式和设备健康状态。`_cor` 表示可纠正，`_unc` 表示不可纠正。显存 ECC 错误数见 `e` 组。 |
+
+使用 Intel GPU 时，可运行 `ai-z dmon -s uciq -c 3 --csv`。AI-Z 在运行时加载 Level Zero Sysman。Linux 还会读取 `xe` 或 `i915` 的 sysfs 和 hwmon。Windows 通过 IGCL 匹配显卡。可用计数器取决于驱动、硬件和权限。首次采样为速率计算建立基准。单次快照或 Python 调用会在需要时进行一次短暂的额外采样。
+
+使用 Sysman 引擎计数器时，`engsrc` 列显示 `device`。如果 Linux 上无法使用这些计数器，`clients` 表示仅统计 AI-Z 能通过 `/proc` 读取的 DRM 客户端。其他用户或短时进程的负载可能未计入。快照和 Python 会在 `source` 末尾加上 `+fdinfo`。GPU 整体利用率仍单独测量。
+
+组 `i` 还显示可用显存（`free`，MiB）和可配置的整卡功率上限最大值（`maxlim`，W）。在可纠正和不可纠正错误的计数均可用时，组 `q` 会分别显示缓存和非计算单元的错误总数（`cache_tot`、`noncomp_tot`）。
+
+`memrd` 和 `memwr` 使用十进制 MB/s。`membw` 为两者之和除以峰值带宽，驱动未提供峰值时该项不可用。`vram` 表示显存容量占用率。`xerx` 和 `xetx` 汇总可读取的 Xe Link 端口流量。`pkgpwr` 和 `pkgmj` 表示 GPU 封装的功耗和能耗，应与整卡数据分开看。`reason` 可同时显示多种 GPU 降频原因，例如 `PL1+thermal`。
+
+要通过 Level Zero 原生接口启用执行单元性能分析，请打开 **F4 → 采样 → Intel EU 性能分析**，按 **空格键** 启用，按 **S** 保存并重启 AI-Z。也可以在 `config.ini` 中设置 `intelEuProfiling=true`。此选项默认关闭，适用于仪表板、`dmon` 的 `i` 组和快照。
+
+启动时显式设置的 `ZET_ENABLE_METRICS=0` 或 `ZET_ENABLE_METRICS=1` 优先于保存的设置。驱动必须提供兼容的基于时间采样的指标组，并允许访问 GPU 性能计数器。其他性能分析工具可能已占用这些计数器。单次测试方法见 [Linux Xe 权限](gpus/intel.md#linux-xe-permissions)。
+
+`euact`、`eustall` 和 `euidle` 分别显示执行单元的活动、停顿和空闲时间占比。AI-Z 直接读取 EU 或 XVE 计数器。如果驱动仅提供活动和停顿占比，AI-Z 会用 100% 减去两者之和来计算空闲占比。首次采样时打开指标流。`ai-z dmon` 命令用 `-` 表示不可用的读数。
 
 在 Linux 上使用 AMD 显卡时，可运行 `ai-z dmon -s ubalhx -c 2 --csv`。`pstate` 列可以显示 `auto` 等策略。`h` 和 `x` 组的单位与含义见 [Linux 上的 AMD GPU](amd-linux.md)。
 
@@ -71,6 +87,8 @@ ai-z --snapshot > snapshot.json
 JSON 对象包含 UTC 时间戳 `timestamp` 和 `devices` 数组。按 `device_type` 选择条目。读数包含单位字符串，缺少字段表示数据不可用。对 GPU 而言，`vram_util` 和旧字段 `mem_util` 表示显存占用率，`memory_activity` 表示内存控制器活动。
 
 在支持的 GPU 上，`energy` 以 mJ 为单位，`power_cap_time` 等降频时长以 ns 为单位，`bar1_used` 和 `bar1_total` 以字节为单位。
+
+Intel 快照包含各引擎的 `engine_*` 活动率、各端口的 `xe_link_port_*` 速率（MB/s）和 `ras_*` 整数计数。`memory_bandwidth_util` 表示带宽利用率。
 
 ```python
 import json
