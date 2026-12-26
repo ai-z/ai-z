@@ -17,6 +17,10 @@ void updateProcesses(TuiState& state, std::vector<ProcessEntry> rows);
 void filterProcesses(ProcessView& view);
 void cycleGpu(ProcessView& view, std::size_t count);
 std::string ramAmount(double usedGiB, double totalGiB, int width, std::optional<double> pct = {});
+inline bool intelMediaSource(const GpuTelemetrySnapshot& gpu) {
+  return gpu.source == "level-zero" || gpu.source == "igcl" || gpu.source.ends_with("+fdinfo");
+}
+
 void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::time_point now = SampleClock::now());
 double dashboardRateScale(double peak);
 std::wstring sparkline(const Timeline& history, int space, double scale);

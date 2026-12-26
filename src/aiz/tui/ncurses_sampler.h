@@ -4,7 +4,6 @@
 #include "../metrics/nvidia_gpm.h"
 #if defined(AI_Z_PLATFORM_LINUX)
 #include "../metrics/amd_pcie.h"
-#include <aiz/metrics/intel_level_zero.h>
 #endif
 
 #include <aiz/metrics/linux_gpu_sysfs.h>
@@ -21,6 +20,9 @@ namespace aiz::ncurses {
 struct GpuReadOptions {
   bool smActivity = true;
   bool pcieTraffic = true;
+  bool intelBandwidth = true;
+  bool intelRas = true;
+  bool intelEu = true;
   nvml::CounterSelection counters{};
 };
 
@@ -39,8 +41,8 @@ private:
   const std::vector<LinuxGpuDevice>& devices_;
   GpuReadOptions options_;
   std::vector<std::optional<NvmlSmSampler>> smCounters_;
+  std::vector<IntelGpuSampler> intel_;
 #if defined(AI_Z_PLATFORM_LINUX)
-  std::vector<IntelLevelZeroPcieRateSampler> intelPcie_;
   std::vector<AmdPcieSampler> amdPcie_;
 #elif defined(AI_Z_PLATFORM_WINDOWS)
   bool coInited_ = false;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 
@@ -53,6 +54,35 @@ struct GpuSensors : GpuDeviceCounters {
   std::optional<double> vrSocTempC;
   std::optional<double> vrMemTempC;
   std::optional<double> videoActivityPct;  // Combined multimedia engine activity
+  std::optional<double> computeUtilPct;
+  std::optional<double> renderUtilPct;
+  std::optional<double> copyUtilPct;
+  std::optional<double> mediaEnhancementUtilPct;
+  std::optional<double> threeDUtilPct;
+  std::optional<double> euActivePct;
+  std::optional<double> euStallPct;
+  std::optional<double> euIdlePct;
+  // Decimal MB/s. Bandwidth saturation is distinct from controller busy time.
+  std::optional<double> memoryReadMBps;
+  std::optional<double> memoryWriteMBps;
+  std::optional<double> memoryBandwidthPct;
+  std::optional<double> xeLinkRxMBps;
+  std::optional<double> xeLinkTxMBps;
+  std::optional<double> packagePowerWatts;
+  std::optional<std::uint64_t> packageEnergyMilliJoules;
+  std::optional<double> powerBurstWatts;
+  std::optional<double> powerPeakWatts;
+  std::optional<double> powerMaxLimitWatts;
+  std::optional<double> boardTempC;
+  std::optional<double> regulatorTempC;
+  std::optional<std::uint64_t> offlineMemoryPages;
+  std::optional<bool> eccEnabled;
+  std::optional<std::string> deviceHealth;
+  std::string throttleReason;
+  // Variable numbers of engine instances, fabric ports and RAS categories.
+  std::map<std::string, double> engineUtilPct;
+  std::map<std::string, double> xeLinkMBps;
+  std::map<std::string, std::uint64_t> rasErrors;
   std::optional<double> visibleVramUsedGiB;  // CPU-visible subset of VRAM
   std::optional<double> visibleVramTotalGiB;
   // AMD firmware sampling cycles. These have no fixed duration in ns.
@@ -92,6 +122,12 @@ struct GpuSensors : GpuDeviceCounters {
 
   // Short reason when PCIe link fields are unavailable (e.g. "ADLX missing").
   std::string pcieLinkNote;
+
+  std::optional<double> vramFreeGiB() const {
+    if (vramTotalGiB && vramUsedGiB && *vramTotalGiB > 0 && *vramUsedGiB >= 0 && *vramUsedGiB <= *vramTotalGiB)
+      return *vramTotalGiB - *vramUsedGiB;
+    return {};
+  }
 
   std::optional<double> pcieCapacityGBps() const {
     if (!pcieLinkGen || !pcieLinkWidth || !*pcieLinkWidth) return std::nullopt;

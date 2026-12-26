@@ -1,4 +1,5 @@
 #include <aiz/metrics/intel_igcl.h>
+#include "intel_gpu.h"
 #include <aiz/metrics/windows_d3dkmt.h>
 
 #if defined(_WIN32)
@@ -11,6 +12,8 @@
 #include <igcl_api.h>
 
 #include <algorithm>
+#include <cmath>
+#include <iomanip>
 #include <chrono>
 #include <unordered_map>
 #include <vector>
@@ -33,6 +36,7 @@ struct IgclSample {
 };
 
 struct IgclDeviceInfo {
+  IntelAdapterLuid luid{};
   ctl_device_adapter_handle_t handle = nullptr;
   ctl_device_adapter_properties_t props{};
 };
@@ -163,7 +167,10 @@ static bool ensureIgclInitLocked(IgclState& st) {
     di.props = {};
     di.props.Size = sizeof(di.props);
     di.props.Version = 2;
+    di.props.pDeviceID = &di.luid;
+    di.props.device_id_size = sizeof(di.luid);
     if (ctlGetDeviceProperties(h, &di.props) == CTL_RESULT_SUCCESS) {
+      di.props.pDeviceID = nullptr;
       st.devices.push_back(di);
     }
   }
@@ -172,31 +179,22 @@ static bool ensureIgclInitLocked(IgclState& st) {
 }
 
 static std::optional<ctl_device_adapter_handle_t> findDeviceLocked(const IgclState& st, const IntelAdapterPciIds& ids) {
-  if (ids.vendorId != 0x8086 || ids.deviceId == 0) return std::nullopt;
-
-  ctl_device_adapter_handle_t best = nullptr;
+  if (ids.vendorId != 0x8086) return {};
+  ctl_device_adapter_handle_t match = nullptr;
   for (const auto& d : st.devices) {
     if (d.props.pci_vendor_id != ids.vendorId) continue;
-    if (d.props.pci_device_id != ids.deviceId) continue;
-    if (ids.subSysId != 0 && d.props.pci_subsys_id != 0 && d.props.pci_subsys_id != ids.subSysId) continue;
-    if (ids.revisionId != 0 && d.props.rev_id != 0 && d.props.rev_id != ids.revisionId) continue;
-    best = d.handle;
-    break;
-  }
-
-  if (best) return std::optional<ctl_device_adapter_handle_t>(best);
-
-  // Fallback: if we can't match PCI IDs, but there is exactly one Intel device,
-  // use it. This avoids dropping telemetry on single-GPU systems with mismatched IDs.
-  ctl_device_adapter_handle_t firstIntel = nullptr;
-  for (const auto& d : st.devices) {
-    if (d.props.pci_vendor_id == 0x8086) {
-      firstIntel = d.handle;
-      break;
+    if (ids.luid && (d.luid.lowPart || d.luid.highPart)) {
+      if (d.luid.lowPart == ids.luid->lowPart && d.luid.highPart == ids.luid->highPart) return d.handle;
+      continue;
     }
+    if (!ids.deviceId || d.props.pci_device_id != ids.deviceId) continue;
+    if (ids.subSysId && d.props.pci_subsys_id && d.props.pci_subsys_id != (ids.subSysId >> 16)) continue;
+    if (ids.revisionId && d.props.rev_id && d.props.rev_id != ids.revisionId) continue;
+    if (match) return {};  // Identical cards require a LUID.
+    match = d.handle;
   }
-  if (!firstIntel) return std::nullopt;
-  return std::optional<ctl_device_adapter_handle_t>(firstIntel);
+  if (!match) return {};
+  return match;
 }
 
 static std::optional<double> readTemperatureForDevice(ctl_device_adapter_handle_t h) {
@@ -374,9 +372,31 @@ std::string igclDiagnosticsDetailed() {
 #endif
 }
 
-std::optional<IgclGpuTelemetry> readIgclTelemetryForDxgi(const std::optional<IntelAdapterLuid>&) {
-  // Deprecated shim: prefer PCI matching via readIgclTelemetryForPciIds().
-  return std::nullopt;
+std::optional<IgclGpuTelemetry> readIgclTelemetryForDxgi(const std::optional<IntelAdapterLuid>& luid) {
+  return readIgclTelemetryForPciIds({.vendorId = 0x8086, .luid = luid});
+}
+
+std::string intelPciForLuid(std::uint64_t luid) {
+#if defined(AI_Z_HAS_IGCL_HEADERS) && AI_Z_HAS_IGCL_HEADERS
+  auto& st = igclState();
+  std::lock_guard<std::mutex> lock(st.mu);
+  if (!ensureIgclInitLocked(st) || !luid) return {};
+  IntelAdapterPciIds ids;
+  ids.vendorId = 0x8086;
+  ids.luid = IntelAdapterLuid{static_cast<std::uint32_t>(luid), static_cast<std::int32_t>(luid >> 32)};
+  const auto dev = findDeviceLocked(st, ids);
+  ctl_pci_properties_t props{};
+  props.Size = sizeof(props);
+  if (!dev || ctlPciGetProperties(*dev, &props) != CTL_RESULT_SUCCESS) return {};
+  const auto& a = props.address;
+  if (a.bus > 255 || a.device > 31 || a.function > 7) return {};
+  std::ostringstream out;
+  out << std::hex << std::setfill('0') << std::setw(4) << a.domain << ':' << std::setw(2) << a.bus
+      << ':' << std::setw(2) << a.device << '.' << a.function;
+  return out.str();
+#else
+  return {};
+#endif
 }
 
 std::optional<IgclGpuTelemetry> readIgclTelemetryForPciIds(const IntelAdapterPciIds& ids) {
@@ -408,22 +428,35 @@ std::optional<IgclGpuTelemetry> readIgclTelemetryForPciIds(const IntelAdapterPci
     if (temp) out.tempC = *temp;
 
     const auto clk = toDouble(p.gpuCurrentClockFrequency);
-    if (clk) out.gpuClockMHz = static_cast<unsigned int>(std::max(0.0, *clk));
+    if (clk && *clk >= 0 && *clk < UINT32_MAX) out.gpuClockMHz = static_cast<unsigned>(*clk);
+    const auto memClock = toDouble(p.vramCurrentClockFrequency);
+    if (memClock && *memClock >= 0 && *memClock < UINT32_MAX) out.memClockMHz = static_cast<unsigned>(*memClock);
+    const auto voltage = [](const ctl_oc_telemetry_item_t& item) -> std::optional<unsigned> {
+      const auto value = toDouble(item);
+      if (!value || !(*value >= 0 && *value < UINT16_MAX)) return {};
+      if (item.units == CTL_UNITS_VOLTAGE_VOLTS) return static_cast<unsigned>(std::round(*value * 1000));
+      if (item.units == CTL_UNITS_VOLTAGE_MILLIVOLTS) return static_cast<unsigned>(std::round(*value));
+      return {};
+    };
+    out.voltageMv = voltage(p.gpuVoltage);
+    out.memVoltageMv = voltage(p.vramVoltage);
 
     ts = toDouble(p.timeStamp);
     energy = toDouble(p.gpuEnergyCounter);
+    if (energy && *energy >= 0 && *energy < UINT64_MAX / 1000 && p.gpuEnergyCounter.units == CTL_UNITS_ENERGY_JOULES)
+      out.energyMilliJoules = static_cast<std::uint64_t>(*energy * 1000);
     globalAct = toDouble(p.globalActivityCounter);
     mediaAct = toDouble(p.mediaActivityCounter);
 
     // Read VRAM temperature.
     const auto vramTemp = toDouble(p.vramCurrentTemperature);
-    if (vramTemp && *vramTemp > 0.0) out.vramTempC = *vramTemp;
+    if (vramTemp && *vramTemp >= 0.0 && *vramTemp < 200) out.vramTempC = *vramTemp;
 
     // Read fan speed (first supported fan).
     for (int i = 0; i < CTL_FAN_COUNT; ++i) {
       if (p.fanSpeed[i].bSupported) {
         const auto fan = toDouble(p.fanSpeed[i]);
-        if (fan && *fan >= 0.0) {
+        if (fan && *fan >= 0.0 && *fan < UINT32_MAX && p.fanSpeed[i].units == CTL_UNITS_ANGULAR_SPEED_RPM) {
           out.fanSpeedRpm = *fan;
           break;
         }
@@ -433,14 +466,15 @@ std::optional<IgclGpuTelemetry> readIgclTelemetryForPciIds(const IntelAdapterPci
     // Read VRAM bandwidth counters (for calculating MB/s).
     // Use the instantaneous bandwidth fields if available (version > 0).
     const auto vramReadBw = toDouble(p.vramReadBandwidth);
-    if (vramReadBw && *vramReadBw >= 0.0) {
+    if (vramReadBw && *vramReadBw >= 0.0 && p.vramReadBandwidth.units == CTL_UNITS_BANDWIDTH_MBPS) {
       out.vramReadBandwidthMBps = *vramReadBw;
     }
     const auto vramWriteBw = toDouble(p.vramWriteBandwidth);
-    if (vramWriteBw && *vramWriteBw >= 0.0) {
+    if (vramWriteBw && *vramWriteBw >= 0.0 && p.vramWriteBandwidth.units == CTL_UNITS_BANDWIDTH_MBPS) {
       out.vramWriteBandwidthMBps = *vramWriteBw;
     }
 
+    out.throttled = p.gpuPowerLimited || p.gpuTemperatureLimited || p.gpuCurrentLimited || p.gpuVoltageLimited;
     // Read throttle state from limiting flags.
     // Priority: power > thermal > current > voltage > utilization (idle)
     if (p.gpuPowerLimited) {
@@ -478,6 +512,11 @@ std::optional<IgclGpuTelemetry> readIgclTelemetryForPciIds(const IntelAdapterPci
       }
     }
 
+    if (ts && mediaAct && s.lastTimestampS >= 0 && *ts > s.lastTimestampS &&
+        s.lastMediaActivityS >= 0 && *mediaAct >= s.lastMediaActivityS) {
+      out.mediaActivityPct = std::min(100.0, 100 * (*mediaAct - s.lastMediaActivityS) / (*ts - s.lastTimestampS));
+    }
+
     // Calculate VRAM bandwidth from counters if instantaneous values unavailable.
     if (ts && s.lastTimestampS >= 0.0) {
       const double dt = *ts - s.lastTimestampS;
@@ -485,25 +524,23 @@ std::optional<IgclGpuTelemetry> readIgclTelemetryForPciIds(const IntelAdapterPci
         if (!out.vramReadBandwidthMBps && vramReadBytes && s.lastVramReadBandwidthBytes >= 0.0) {
           const double db = *vramReadBytes - s.lastVramReadBandwidthBytes;
           if (db >= 0.0) {
-            out.vramReadBandwidthMBps = (db / dt) / (1024.0 * 1024.0);
+            out.vramReadBandwidthMBps = (db / dt) / 1e6;
           }
         }
         if (!out.vramWriteBandwidthMBps && vramWriteBytes && s.lastVramWriteBandwidthBytes >= 0.0) {
           const double db = *vramWriteBytes - s.lastVramWriteBandwidthBytes;
           if (db >= 0.0) {
-            out.vramWriteBandwidthMBps = (db / dt) / (1024.0 * 1024.0);
+            out.vramWriteBandwidthMBps = (db / dt) / 1e6;
           }
         }
       }
     }
 
-    // Update sample state.
-    if (ts) s.lastTimestampS = *ts;
-    if (energy) s.lastGpuEnergyJ = *energy;
-    if (globalAct) s.lastGlobalActivityS = *globalAct;
-    if (mediaAct) s.lastMediaActivityS = *mediaAct;
-    if (vramReadBytes) s.lastVramReadBandwidthBytes = *vramReadBytes;
-    if (vramWriteBytes) s.lastVramWriteBandwidthBytes = *vramWriteBytes;
+    // Never span a gap in just one counter using a shorter timestamp delta.
+    s = {ts.value_or(-1), energy.value_or(-1), globalAct.value_or(-1), mediaAct.value_or(-1),
+         vramReadBytes.value_or(-1), vramWriteBytes.value_or(-1)};
+  } else {
+    st.samples.erase(*dev);
   }
 
   if (!out.tempC) {
@@ -526,7 +563,7 @@ std::optional<IgclGpuTelemetry> readIgclTelemetryForPciIds(const IntelAdapterPci
     if (pci->gen > 0) out.pcieLinkGen = pci->gen;
   }
 
-  if (!out.tempC && !out.powerW && !out.gpuClockMHz && !out.gpuUtilPct) return std::nullopt;
+  if (!powerOk && !out.tempC && !out.gpuClockMHz && !out.memClockMHz && !out.pcieLinkWidth && !out.pcieLinkGen) return {};
   return out;
 #else
   (void)ids;

@@ -51,6 +51,22 @@ ai-z dmon -o DT -s umt --csv > gpu.csv
 | `a` | JPEG とオプティカルフローエンジンの稼働率（パーセント）、ビデオクロック周波数（MHz） |
 | `h` | AMD ファームウェアの総サンプル数と電力・温度制限が作動したサイクル数 |
 | `x` | グラフィックス、SoC、メモリの電圧、電圧レギュレーターの温度、SoC、ファブリック、DCLK の周波数、CPU から見える VRAM と GTT、PCIe の容量、負荷、状態 |
+| `i` | Intel エンジンと実行ユニット（EU）の稼働率、メモリと Xe Link の帯域幅、パッケージ電力と消費エネルギー、バーストおよびピーク電力の上限、ボードとレギュレーターの温度、スロットリングの原因 |
+| `q` | Intel RAS エラー、オフラインのメモリページ数、ECC モード、デバイスの健全性。`_cor` は訂正可能、`_unc` は訂正不能を示します。メモリ ECC エラー数は `e` グループに表示されます。 |
+
+Intel GPU では `ai-z dmon -s uciq -c 3 --csv` を試してください。AI-Z は実行時に Level Zero Sysman を読み込みます。Linux では `xe` または `i915` の sysfs と hwmon も使います。Windows では IGCL でアダプターを照合します。利用できるカウンターはドライバー、ハードウェア、権限によって異なります。初回の測定でレート計算の基準値を取得します。単発のスナップショットや Python 呼び出しでは、必要に応じて短い追加測定を行います。
+
+Sysman のエンジンカウンターを使う場合、`engsrc` 列には `device` と表示されます。Linux でこれらのカウンターが利用できない場合、`clients` は AI-Z が `/proc` で読み取れる DRM クライアントだけを集計した値を示します。他のユーザーや短時間で終了するプロセスの負荷が含まれないことがあります。スナップショットと Python では `source` の末尾に `+fdinfo` が付きます。GPU 全体の使用率は別に測定します。
+
+グループ `i` には空き VRAM（`free`、MiB）とカードに設定できる電力上限の最大値（`maxlim`、W）も表示されます。グループ `q` では、訂正可能なエラー数と訂正不能なエラー数が両方取得できる場合に、キャッシュと非演算部分のそれぞれの合計（`cache_tot`、`noncomp_tot`）を表示します。
+
+`memrd` と `memwr` の単位は十進の MB/s です。`membw` は両者の合計をピーク帯域幅で割った値です。ドライバーがピーク値を返さない場合は表示されません。`vram` は容量の使用率です。`xerx` と `xetx` は測定できた Xe Link ポートの合計です。`pkgpwr` と `pkgmj` は GPU パッケージの値です。カード全体の電力や消費エネルギーとは区別してください。`reason` には `PL1+thermal` など複数のクロック制限要因が表示されます。
+
+Level Zero で実行ユニットを測定するには、**F4 → Sampling → Intel EU profiling** を開き、**Space** で有効にして **S** で保存し、AI-Z を再起動します。`config.ini` で `intelEuProfiling=true` と設定することもできます。既定では無効で、ダッシュボード、`dmon` のグループ `i`、スナップショットに適用されます。
+
+起動時に `ZET_ENABLE_METRICS=0` または `ZET_ENABLE_METRICS=1` を明示すると、保存した設定より優先されます。ドライバーが時間ベースの対応メトリックグループを公開し、GPU パフォーマンスカウンターへのアクセスを許可している必要があります。他のプロファイラーがカウンターを使用中の場合もあります。一度だけ試す手順は [Linux の Xe ドライバーの権限](gpus/intel.md#linux-xe-permissions)をご覧ください。
+
+`euact`、`eustall`、`euidle` は、実行ユニットの稼働、ストール、アイドルの時間割合を示します。AI-Z は EU または XVE カウンターを直接読み取ります。稼働とストールの割合のみ取得できる場合、100% からその合計を引いてアイドルの割合を求めます。初回の測定でストリームを開きます。`ai-z dmon` コマンドは取得できない値を `-` と表示します。
 
 Linux で AMD GPU を使う場合は `ai-z dmon -s ubalhx -c 2 --csv` を試してください。`pstate` 列には `auto` などのポリシーが表示されることがあります。`h` と `x` の単位と意味は [Linux 上の AMD GPU](amd-linux.md) を参照してください。
 
@@ -71,6 +87,8 @@ ai-z --snapshot > snapshot.json
 JSON オブジェクトには UTC の `timestamp` と `devices` 配列が含まれます。`device_type` で項目を選びます。測定値には単位が付き、フィールドの欠落は取得不能を示します。GPU の `vram_util` と旧フィールド `mem_util` は VRAM 占有率、`memory_activity` はメモリコントローラーの稼働率です。
 
 対応 GPU では `energy` の単位は mJ、`power_cap_time` などのスロットリング時間は ns、`bar1_used` と `bar1_total` はバイトです。
+
+Intel のスナップショットにはエンジン別の `engine_*` 稼働率、ポート別の `xe_link_port_*` レート（MB/s）、`ras_*` の整数カウントが含まれます。`memory_bandwidth_util` は帯域幅の使用率です。
 
 ```python
 import json

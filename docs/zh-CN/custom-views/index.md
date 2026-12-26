@@ -77,6 +77,8 @@ AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timeli
 
 按 `F4` 或 `C` 打开应用设置，调整采样、指标颜色、温度单位、语言和推理数据源。启动时显式指定的 `--lang` 或 `AI_Z_LANG` 优先于已保存的语言。
 
+如需采集 [Intel EU 时间占比](../gpus/intel.md#enable-eu-profiling)，请在 **F4 → 采样** 中启用 **Intel EU 性能分析**，按 **S** 保存并重启 AI-Z。
+
 在 **Appearance** 下选中 **Color theme**，按空格预览 **Colorful**。CPU 图为蓝色，GPU 为绿色，内存为紫色，收发流量分别为青色和粉色。按 `S` 将主题用于所有视图，按 `Esc` 取消。默认为 **Classic**。
 
 ## 使用编程助手 {#use-a-coding-assistant}
@@ -107,6 +109,8 @@ AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timeli
 - 按 `←` 或 `→` 横向滚动指标列，时间和 GPU 编号保持固定。列范围旁的箭头表示该方向还有更多指标。
 - 按 `↑` 或 `↓` 逐行查看历史记录，或按 `Page Up` 和 `Page Down` 翻页。回到底部后，表格会继续自动跟随最新读数。
 - 按 `V` 单独选择指标。`Tab` 跳到下一组，按 `Space` 切换当前指标的显示状态，`S` 保存。选择会应用到全部历史记录。
+
+按 `V` 打开设置时，尚无读数的 GPU 指标以灰色的「不可用」（英文界面为 `N/A`）显示，无法切换。交互式 DMON 表格在显示范围内的 GPU 首次报告数值（包括零）时才显示相应列。选择「所有 GPU」时，只要有一张卡报告数值即可。选择单张卡时只看该卡的读数。之后若读数暂时缺失，表格会显示 `-`，本次会话中仍可切换该指标。切换 GPU 会保留已保存的设置。`ai-z dmon` 命令和 CSV 输出会保留所有指定的列。
 
 DMON 使用与 [`ai-z dmon -s all`](../cli.md#gpu-monitoring) 相同的分组。短横线（`-`）表示读数不可用。在 JSON 的重复块外使用 `{"type":"dmon","groups":"all"}`。可按显示顺序用组字母替换 `all`，例如 `baxh` 显示功耗、媒体引擎、额外的板卡和链路传感器以及 AMD 降频周期数。
 
@@ -227,8 +231,22 @@ Linux 上，AI-Z 每五秒检查一次当前用户的进程，将监听套接字
 | `gpu.gtt.used` | `value`, `timeline` | 通过 GPU 图形地址转换表使用的系统内存（GiB） |
 | `gpu.gtt.total` | `value` | GTT 容量（GiB） |
 | `gpu.video.activity` | `value`, `timeline`, `bar` | 多媒体引擎总活动率（%） |
+| `gpu.compute.usage`, `gpu.render.usage`, `gpu.copy.usage`, `gpu.media.enhancement`, `gpu.3d.usage` | `value`, `timeline`, `bar` | 各类中最繁忙的引擎或引擎组活动率（%） |
+| `gpu.eu.active`, `gpu.eu.stall`, `gpu.eu.idle` | `value`, `timeline`, `bar` | 启用性能分析时的 EU 活动、停顿和空闲时间占比（%） |
+| `gpu.memory.bandwidth` | `value`, `timeline`, `bar` | 读写带宽总和占峰值的百分比 |
+| `gpu.memory.read`, `gpu.memory.write`, `gpu.xelink.rx`, `gpu.xelink.tx` | `value`, `timeline` | 显存和 Xe Link 吞吐量（MB/s） |
+| `gpu.temperature.board`, `gpu.temperature.regulator` | `value`, `timeline` | 板卡和稳压器温度（°C） |
+| `gpu.power.package` | `value`, `timeline` | GPU 封装功耗（W） |
+| `gpu.energy.package` | `value` | 封装累计能耗（mJ） |
+| `gpu.power.burst`, `gpu.power.peak` | `value` | 突发和峰值功率限制（W） |
+| `gpu.power.max_limit` | `value` | 可配置的整卡功率上限最大值（W） |
+| `gpu.vram.free` | `value` | 可用显存（GiB） |
+| `gpu.throttle.reason` | `value` | 报告的 GPU 降频原因 |
+| `gpu.memory.offline`, `gpu.ecc.enabled`, `gpu.health` | `value` | 离线显存页数、当前 ECC 模式和设备健康状态 |
 | `gpu.throttled` | `value` | 固件是否报告任何降频标志 |
 | `gpu.ecc.correctable`, `gpu.ecc.uncorrectable`, `gpu.ecc.deferred` | `value` | 报告的 ECC 错误数 |
+
+Intel GPU 使用 Level Zero Sysman 测量整个设备的引擎利用率。在 Linux 上，[通过 DRM 客户端采样](../cli.md#gpu-monitoring) 时可能遗漏其他用户的负载。
 
 Linux 上 AMD SMI 可用时提供设备 ECC 错误总数，回退到 sysfs 时仅统计内存控制器。降频原因多样，单凭标志不能判定过热。按 **F5** 查看各进程的图形和计算活动、显存及 GTT。详见 [Linux 上的 AMD 支持](../amd-linux.md)。
 
@@ -254,13 +272,13 @@ RX 和 TX 组件沿用 AI-Z 的 MB/s 定义，每 MB 为 1,048,576 字节。容�
 
 在 Timelines 和 H. Bars 中，启用任一 PCIe 方向也会为没有独立计数器的设备显示合计速率或诊断信息。分方向总量只统计分别报告 RX 和 TX 的 GPU。
 
-支持的 NVIDIA GPU 使用 NVML，Linux 上支持的 Intel GPU 使用 Level Zero Sysman。Intel 需要构建时具备 Level Zero 头文件（Ubuntu 上不用 vcpkg 时为 `libze-dev`），并安装 Intel Level Zero 驱动。若 Intel 计数器仅限 root 读取（如使用 Xe 驱动的 Arc Pro B60），请明确使用 `sudo` 运行可信的 AI-Z 构建。例如，在仓库根目录执行以下命令。
+支持的 NVIDIA GPU 使用 NVML，Linux 上支持的 Intel GPU 使用 Level Zero Sysman。64 位版本内置 API 声明，在运行时加载 Intel Level Zero 驱动。若 Intel 计数器仅限 root 读取（如使用 Xe 驱动的 Arc Pro B60），请明确使用 `sudo` 运行可信的 AI-Z 构建。例如，在仓库根目录执行以下命令。
 
 ```sh
 sudo ./build/ai-z --view examples/views/dmon.json
 ```
 
-无需额外服务或安装 `xpu-smi`。计数器不可读时，DMON 显示 `-`，单个数值组件显示 `N/A`。
+无需额外服务或安装 `xpu-smi`。计数器不可读时，`ai-z dmon` 命令输出 `-`，单个数值组件显示 `N/A`。
 
 ## 预设和架构定义 {#presets-and-schema}
 

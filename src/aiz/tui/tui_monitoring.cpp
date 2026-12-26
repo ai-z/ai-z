@@ -8,6 +8,11 @@
 
 namespace aiz {
 
+bool DmonView::available(std::string_view column, std::optional<std::size_t> focus) const {
+  if (focus) return *focus < reported.size() && reported[*focus].contains(column);
+  return std::any_of(reported.begin(), reported.end(), [&](const auto& gpu) { return gpu.contains(column); });
+}
+
 static void ensureTimelineCapacity(Timeline& tl, std::size_t desiredCapacity) {
   if (tl.capacity() >= desiredCapacity) return;
   Timeline resized(desiredCapacity);
@@ -65,9 +70,11 @@ void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::tim
   // Save the complete poll once, including integer counters that cannot be
   // recovered from graph samples. Redrawing or changing columns never polls.
   auto& table = state.dmon;
-  if (!table.samples.empty() && table.samples.back().gpus.size() != gpuCount) {
+  if (table.reported.size() != gpuCount) {
+    table.reported.assign(gpuCount, {});
     table.samples.clear();
     table.rowsBack = 0;
+    table.column = 0;
   }
   if (gpuCount) {
     table.samples.push_back({dmon::sampleTime(), latest.gpus});
@@ -81,6 +88,7 @@ void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::tim
   for (std::size_t i = 0; i < gpuCount; ++i) {
     auto& series = history.gpus[i];
     const auto& gpu = latest.gpus[i];
+    dmon::recordReportedColumns(gpu, table.reported[i]);
     push(series.usage, gpu.utilPct);
     push(series.smActivity, gpu.smActivePct);
     push(series.power, gpu.watts);
@@ -98,6 +106,22 @@ void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::tim
     push(series.fanRpm, gpu.fanRpm);
     push(series.fanPct, gpu.fanPct);
     push(series.gttUsedGiB, gpu.gttUsedGiB);
+    push(series.computeUtilPct, gpu.computeUtilPct);
+    push(series.renderUtilPct, gpu.renderUtilPct);
+    push(series.copyUtilPct, gpu.copyUtilPct);
+    push(series.mediaEnhancementUtilPct, gpu.mediaEnhancementUtilPct);
+    push(series.threeDUtilPct, gpu.threeDUtilPct);
+    push(series.euActivePct, gpu.euActivePct);
+    push(series.euStallPct, gpu.euStallPct);
+    push(series.euIdlePct, gpu.euIdlePct);
+    push(series.memoryReadMBps, gpu.memoryReadMBps);
+    push(series.memoryWriteMBps, gpu.memoryWriteMBps);
+    push(series.memoryBandwidthPct, gpu.memoryBandwidthPct);
+    push(series.xeLinkRxMBps, gpu.xeLinkRxMBps);
+    push(series.xeLinkTxMBps, gpu.xeLinkTxMBps);
+    push(series.packagePowerWatts, gpu.packagePowerWatts);
+    push(series.boardTempC, gpu.boardTempC);
+    push(series.regulatorTempC, gpu.regulatorTempC);
     push(series.videoActivityPct, gpu.videoActivityPct);
     push(series.pcieRx, gpu.pcieRxMBps);
     push(series.pcieTx, gpu.pcieTxMBps);
@@ -566,7 +590,8 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
     const bool enc = enabled(cfg.showGpuEnc, cfg.showGpuEncBars);
     const bool dec = enabled(cfg.showGpuDec, cfg.showGpuDecBars);
     if ((enc || dec) && gpu.hasCombinedVideoOnly()) {
-      add(ViewMetric::GpuVideo, "Video (VCN)", gpu.videoActivityPct, "%", h ? &h->videoActivityPct : nullptr);
+      add(ViewMetric::GpuVideo, intelMediaSource(gpu) ? "Media" : "Video (VCN)", gpu.videoActivityPct, "%",
+          h ? &h->videoActivityPct : nullptr);
     } else {
       if (enc) add(ViewMetric::GpuEncoderUsage, "Enc", gpu.encoderUtilPct, "%", h ? &h->encoderUsage : nullptr);
       if (dec) add(ViewMetric::GpuDecoderUsage, "Dec", gpu.decoderUtilPct, "%", h ? &h->decoderUsage : nullptr);
@@ -1388,7 +1413,7 @@ void drawGpuActivity(Frame& out, const DevicePage& page, const TimelineDevice& d
     if (!live.encoderUtilPct && !live.decoderUtilPct &&
         available(live.videoActivityPct, &CustomGpuHistory::videoActivityPct)) {
       if (cfg.showGpuEncBars || cfg.showGpuDecBars)
-        bar(primary >= 10 ? L"Video" : L"VCN", live.videoActivityPct, accent(cfg, ViewMetric::GpuVideo));
+        bar(primary >= 10 ? L"Video" : L"Vid", live.videoActivityPct, accent(cfg, ViewMetric::GpuVideo));
     } else {
       if (cfg.showGpuEncBars && available(live.encoderUtilPct, &CustomGpuHistory::encoderUsage))
         bar(L"Enc", live.encoderUtilPct, accent(cfg, ViewMetric::GpuEncoderUsage));

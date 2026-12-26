@@ -22,6 +22,7 @@ struct Setting {
   std::wstring value;
   std::function<void(Config&, int)> change;
   int textField = -1;
+  bool available = true;
 };
 
 using Rows = std::vector<Setting>;
@@ -62,6 +63,10 @@ void appRows(Rows& rows, const Config& cfg, const TuiState& state) {
     [](Config& c, int d) { c.refreshMs = cycle(c.refreshMs, d, {250u, 500u, 1000u, 2000u, 5000u}); }});
   rows.push_back({sample, label(MsgId::SettingsHistory), std::to_wstring(cfg.timelineSamples),
     [](Config& c, int d) { c.timelineSamples = cycle(c.timelineSamples, d, {60u, 120u, 240u, 480u, 960u}); }});
+#if defined(AI_Z_HAS_LEVEL_ZERO_SYSMAN)
+  rows.push_back({sample, label(MsgId::SettingsIntelEuProfiling), toggle(cfg.intelEuProfiling),
+    [](Config& c, int) { c.intelEuProfiling = !c.intelEuProfiling; }});
+#endif
   rows.push_back({display, label(MsgId::SettingsColorTheme),
     label(cfg.colorTheme == ColorTheme::Colorful ? MsgId::ThemeColorful : MsgId::ThemeClassic),
     [](Config& c, int d) { c.colorTheme = cycle(c.colorTheme, d, {ColorTheme::Classic, ColorTheme::Colorful}); }});
@@ -99,37 +104,57 @@ struct Metric {
   MsgId label;
   bool Config::*timeline;
   bool Config::*bar;
+  std::string_view column = {};
 };
 
 constexpr Metric metrics[] = {
   {MsgId::ConfigToggleCpuUsage, &Config::showCpu, &Config::showCpuBars},
   {MsgId::ConfigToggleCpuHotCoreUsage, &Config::showCpuHot, &Config::showCpuHotBars},
   {MsgId::ConfigToggleRamUsage, &Config::showRam, &Config::showRamBars},
-  {MsgId::ConfigToggleGpuUsage, &Config::showGpu, &Config::showGpuBars},
-  {MsgId::ConfigToggleGpuMemCtrl, &Config::showGpuMem, &Config::showGpuMemBars},
-  {MsgId::ConfigToggleVramUsage, &Config::showVram, &Config::showVramBars},
-  {MsgId::ConfigToggleGpuClock, &Config::showGpuClock, &Config::showGpuClockBars},
-  {MsgId::ConfigToggleGpuMemClock, &Config::showGpuMemClock, &Config::showGpuMemClockBars},
-  {MsgId::ConfigToggleGpuEnc, &Config::showGpuEnc, &Config::showGpuEncBars},
-  {MsgId::ConfigToggleGpuDec, &Config::showGpuDec, &Config::showGpuDecBars},
-  {MsgId::ConfigTogglePcieRx, &Config::showPcieRx, &Config::showPcieRxBars},
-  {MsgId::ConfigTogglePcieTx, &Config::showPcieTx, &Config::showPcieTxBars},
+  {MsgId::ConfigToggleGpuUsage, &Config::showGpu, &Config::showGpuBars, "util"},
+  {MsgId::ConfigToggleGpuMemCtrl, &Config::showGpuMem, &Config::showGpuMemBars, "mem"},
+  {MsgId::ConfigToggleVramUsage, &Config::showVram, &Config::showVramBars, "vram"},
+  {MsgId::ConfigToggleGpuClock, &Config::showGpuClock, &Config::showGpuClockBars, "pclk"},
+  {MsgId::ConfigToggleGpuMemClock, &Config::showGpuMemClock, &Config::showGpuMemClockBars, "mclk"},
+  {MsgId::ConfigToggleGpuEnc, &Config::showGpuEnc, &Config::showGpuEncBars, "enc"},
+  {MsgId::ConfigToggleGpuDec, &Config::showGpuDec, &Config::showGpuDecBars, "dec"},
+  {MsgId::ConfigTogglePcieRx, &Config::showPcieRx, &Config::showPcieRxBars, "rxpci"},
+  {MsgId::ConfigTogglePcieTx, &Config::showPcieTx, &Config::showPcieTxBars, "txpci"},
   {MsgId::ConfigToggleDiskRead, &Config::showDiskRead, &Config::showDiskReadBars},
   {MsgId::ConfigToggleDiskWrite, &Config::showDiskWrite, &Config::showDiskWriteBars},
   {MsgId::ConfigToggleNetRx, &Config::showNetRx, &Config::showNetRxBars},
   {MsgId::ConfigToggleNetTx, &Config::showNetTx, &Config::showNetTxBars},
 };
 
-void metricRows(Rows& rows, const Config& cfg, bool bars) {
-  const auto add = [&](MsgId section, MsgId name, bool Config::*field) {
-    rows.push_back({label(section), label(name), toggle(cfg.*field),
-      [field](Config& c, int) { c.*field = !(c.*field); }});
+void metricRows(Rows& rows, const TuiState& state, bool bars) {
+  const auto& cfg = state.draft;
+  const auto focus = state.selectedGpu();
+  const auto available = [&](std::string_view column) {
+    if (column.empty() || state.dmon.available(column, focus)) return true;
+    // Either switch also controls the shared chart on combined-only devices.
+    if (column == "enc" || column == "dec") {
+      for (std::size_t i = 0; i < state.dmon.reported.size(); ++i) {
+        if (focus && i != *focus) continue;
+        const auto& gpu = state.dmon.reported[i];
+        if (gpu.contains("vid") && !gpu.contains("enc") && !gpu.contains("dec")) return true;
+      }
+    }
+    if (column == "rxpci" || column == "txpci") {
+      if (!focus && state.latest.pcieRx && state.latest.pcieRx->label == "pdh")
+        return column == "rxpci" || state.latest.pcieTx.has_value();
+      return state.dmon.available("pcie", focus);
+    }
+    return false;
   };
-  for (const auto& m : metrics) add(MsgId::SettingsMetrics, m.label, bars ? m.bar : m.timeline);
+  const auto add = [&](MsgId section, MsgId name, bool Config::*field, std::string_view column = {}) {
+    rows.push_back({label(section), label(name), toggle(cfg.*field),
+      [field](Config& c, int) { c.*field = !(c.*field); }, -1, available(column)});
+  };
+  for (const auto& m : metrics) add(MsgId::SettingsMetrics, m.label, bars ? m.bar : m.timeline, m.column);
   if (bars) return;
 
-  add(MsgId::SettingsMetrics, MsgId::ConfigGpuPower, &Config::showGpuPower);
-  add(MsgId::SettingsMetrics, MsgId::ConfigGpuTemp, &Config::showGpuTemp);
+  add(MsgId::SettingsMetrics, MsgId::ConfigGpuPower, &Config::showGpuPower, "pwr");
+  add(MsgId::SettingsMetrics, MsgId::ConfigGpuTemp, &Config::showGpuTemp, "gtemp");
   add(MsgId::SettingsMetrics, MsgId::SettingsInference, &Config::showInference);
   add(MsgId::SettingsCharts, MsgId::SettingsCompact, &Config::compactGraphs);
   const wchar_t* styles[] = {L"Block", L"Braille", L"Smooth"};
@@ -142,7 +167,7 @@ void metricRows(Rows& rows, const Config& cfg, bool bars) {
   rows.push_back({label(MsgId::SettingsCharts), label(MsgId::ConfigReadonlyPeakWindow),
     std::to_wstring(cfg.peakWindowSec) + L" s",
     [](Config& c, int d) { c.peakWindowSec = cycle(c.peakWindowSec, d, {10u, 30u, 60u, 120u}); }});
-  add(MsgId::SettingsCharts, MsgId::SettingsPcieOverlay, &Config::showPcieOverlay);
+  add(MsgId::SettingsCharts, MsgId::SettingsPcieOverlay, &Config::showPcieOverlay, "link");
 }
 
 std::string viewId(const TuiState& state, const Config& cfg) {
@@ -165,6 +190,8 @@ std::wstring dmonSection(char group) {
     case 'r': return label(MsgId::DmonLimits);
     case 'l': return label(MsgId::DmonLink);
     case 'a': return label(MsgId::DmonMedia);
+    case 'i': return L"Intel GPU";
+    case 'q': return L"Intel RAS";
     case 'x': return label(MsgId::DmonExtra);
     default: return L"DMON";
   }
@@ -177,6 +204,7 @@ struct DashboardOptions {
   const Config::ViewOptions& values;
   bool fahrenheit;
   Rows* rows;
+  const TuiState& state;
   Rows details;
   bool combinedPcie = false;
   bool directionalPcie = false;
@@ -222,7 +250,8 @@ struct DashboardOptions {
           if (rows) {
             auto title = wideText(col.name);
             if (col.unit != "-") title += L" (" + wideText(col.unit) + L")";
-            rows->push_back({dmonSection(group), title, toggle(enabled), change(key, initial, enabled, 0, 1)});
+            rows->push_back({dmonSection(group), title, toggle(enabled), change(key, initial, enabled, 0, 1),
+                             -1, state.dmon.available(col.name, state.dmonFocus())});
           }
         }
       }
@@ -302,14 +331,14 @@ std::optional<ViewDefinition> configuredDashboard(const TuiState& state, const C
   const auto saved = cfg.viewOptions.find(id);
   if (!rows && saved == cfg.viewOptions.end() && id != kSystemOverview) return result;
   static const Config::ViewOptions empty;
-  DashboardOptions options{id, saved == cfg.viewOptions.end() ? empty : saved->second, cfg.fahrenheit, rows, {}};
+  DashboardOptions options{id, saved == cfg.viewOptions.end() ? empty : saved->second, cfg.fahrenheit, rows, state, {}};
   if (id == kSystemOverview) {
     const auto focus = state.selectedGpu();
-    for (std::size_t i = 0; i < state.latest.gpus.size(); ++i) {
+    for (std::size_t i = 0; i < state.dmon.reported.size(); ++i) {
       if (focus && i != *focus) continue;
-      const auto& gpu = state.latest.gpus[i];
-      if (gpu.pcieRxMBps || gpu.pcieTxMBps) options.directionalPcie = true;
-      else if (gpu.pcieCombinedGBps) options.combinedPcie = true;
+      const auto& gpu = state.dmon.reported[i];
+      if (gpu.contains("rxpci") || gpu.contains("txpci")) options.directionalPcie = true;
+      else if (gpu.contains("pcie")) options.combinedPcie = true;
     }
   }
   if (!options.apply(result->layout, "")) result->layout = ViewNode{.type = ViewWidget::Column};
@@ -325,7 +354,7 @@ Rows settingsRows(const TuiState& state) {
   if (state.screen == Screen::Config) appRows(rows, state.draft, state);
   else if (state.settingsFrom == Screen::Llm) inferenceRows(rows, state.draft);
   else if (state.settingsFrom == Screen::Timelines || isBarsView(state, state.draft))
-    metricRows(rows, state.draft, state.settingsFrom == Screen::Custom);
+    metricRows(rows, state, state.settingsFrom == Screen::Custom);
   else configuredDashboard(state, state.draft, &rows);
   return rows;
 }
@@ -336,6 +365,9 @@ void resetSettings(TuiState& state) {
   if (state.screen == Screen::Config) {
     draft.refreshMs = defaults.refreshMs;
     draft.timelineSamples = defaults.timelineSamples;
+#if defined(AI_Z_HAS_LEVEL_ZERO_SYSMAN)
+    draft.intelEuProfiling = defaults.intelEuProfiling;
+#endif
     draft.language.clear();
     draft.fahrenheit = false;
     draft.colorTheme = defaults.colorTheme;
@@ -415,6 +447,7 @@ void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
   }
   if (cmd == Command::Activate || cmd == Command::Toggle || cmd == Command::Left || cmd == Command::Right) {
     const auto& row = rows[cursor];
+    if (!row.available) return;
     if (row.change) row.change(state.draft, cmd == Command::Left ? -1 : 1);
     else {
       state.inferenceSel = row.textField;
@@ -602,14 +635,16 @@ void renderSettings(Frame& out, const TuiState& state) {
       const auto rule = gap > 0 ? L" " + std::wstring(gap, L'─') : std::wstring{};
       write(y++, row.section + rule, Style::Section);
     }
-    const bool active = i == cursor;
-    const int valueSpace = std::min(static_cast<int>(textWidth(row.value)), available / 2);
-    const auto value = clipToWidth(row.value, valueSpace);
-    const auto name = clipToWidth((active ? L"> " : L"  ") + row.name, std::max(0, available - valueSpace - 1));
+    const bool active = i == cursor && row.available;
+    const auto valueText = row.available ? std::wstring_view(row.value) : tr(MsgId::CustomUnavailable);
+    const int valueSpace = std::min(static_cast<int>(textWidth(valueText)), available / 2);
+    const auto value = clipToWidth(valueText, valueSpace);
+    const auto name = clipToWidth((i == cursor ? L"> " : L"  ") + row.name, std::max(0, available - valueSpace - 1));
     if (active) write(y, std::wstring(available, L' '), Style::FooterActive);
-    write(y, name, active ? Style::FooterActive : Style::Default);
+    write(y, name, !row.available ? Style::Muted : active ? Style::FooterActive : Style::Default);
+    if (i == cursor && !row.available) write(y, L">", Style::FooterKey);
     drawText(out, x + pad + available - static_cast<int>(textWidth(value)), y, value,
-             active ? Style::FooterActive : row.value == toggle(false) ? Style::Muted : Style::Value);
+             active ? Style::FooterActive : !row.available || row.value == toggle(false) ? Style::Muted : Style::Value);
     ++y;
   }
   if (global && !state.latest.inference.empty() && y < listEnd) {

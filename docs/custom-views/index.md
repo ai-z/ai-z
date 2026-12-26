@@ -77,6 +77,8 @@ Custom views get controls from their JSON layout. Give a row or column a title t
 
 Press `F4` or `C` for app settings, including sampling, metric colors, temperature units, language and inference sources. An explicit `--lang` or `AI_Z_LANG` takes precedence over the saved language at startup.
 
+To collect [Intel EU percentages](../gpus/intel.md#enable-eu-profiling), enable **Intel EU profiling** under **F4 → Sampling**, press **S** and restart AI-Z.
+
 Under **Appearance**, select **Color theme** and press Space to preview **Colorful**. CPU graphs turn blue, GPU graphs green and memory graphs purple. Incoming and outgoing traffic use teal and pink. Press `S` to keep the theme across views or `Esc` to cancel. **Classic** is the default.
 
 ## Use a coding assistant
@@ -107,6 +109,8 @@ Press `3` to open **DMON**. It lists GPU indices and names, then appends a times
 - Press `←` or `→` to scroll through metric columns. The time and GPU index stay in place. An arrow beside the column range indicates more metrics in that direction.
 - Press `↑` or `↓` to review individual rows, or `Page Up` and `Page Down` to move by a screen. Return to the bottom to resume following live samples.
 - Press `V` to choose individual metrics. Use `Tab` to jump between sections, `Space` to toggle a metric and `S` to save. The selection applies to the entire history.
+
+In `V`, GPU metrics that have no readings appear in grey as `N/A` and cannot be toggled. Interactive DMON tables hide each column until a displayed GPU reports a value, including zero. With **All GPUs**, one GPU is enough. With a single GPU selected, only that card counts. A later gap shows `-` and leaves the control available for the session. Switching GPUs preserves your saved choices. The `ai-z dmon` command and CSV keep all requested columns.
 
 DMON uses the same groups as [`ai-z dmon -s all`](../cli.md#gpu-monitoring). A dash (`-`) means unavailable. In JSON, use `{"type":"dmon","groups":"all"}` outside repeats. Replace `all` with group letters in display order. For example, `baxh` shows power, media, extra board and link sensors, and AMD throttle cycles.
 
@@ -227,8 +231,22 @@ Press `3` to open **DMON** or run `./build/ai-z --view examples/views/dmon.json`
 | `gpu.gtt.used` | `value`, `timeline` | System memory used through the GPU's Graphics Translation Table, in GiB |
 | `gpu.gtt.total` | `value` | GTT capacity in GiB |
 | `gpu.video.activity` | `value`, `timeline`, `bar` | Combined multimedia engine activity in percent |
+| `gpu.compute.usage`, `gpu.render.usage`, `gpu.copy.usage`, `gpu.media.enhancement`, `gpu.3d.usage` | `value`, `timeline`, `bar` | Busiest reported engine or group in each class (%) |
+| `gpu.eu.active`, `gpu.eu.stall`, `gpu.eu.idle` | `value`, `timeline`, `bar` | EU activity, stall and idle time (%) with profiling enabled |
+| `gpu.memory.bandwidth` | `value`, `timeline`, `bar` | Read and write bandwidth as a percentage of peak |
+| `gpu.memory.read`, `gpu.memory.write`, `gpu.xelink.rx`, `gpu.xelink.tx` | `value`, `timeline` | Memory and Xe Link throughput in MB/s |
+| `gpu.temperature.board`, `gpu.temperature.regulator` | `value`, `timeline` | Board and voltage regulator temperatures in °C |
+| `gpu.power.package` | `value`, `timeline` | GPU package power in W |
+| `gpu.energy.package` | `value` | Cumulative package energy in mJ |
+| `gpu.power.burst`, `gpu.power.peak` | `value` | Burst and peak power limits in W |
+| `gpu.power.max_limit` | `value` | Maximum configurable card power limit in W |
+| `gpu.vram.free` | `value` | Free video memory in GiB |
+| `gpu.throttle.reason` | `value` | Reported GPU frequency limits |
+| `gpu.memory.offline`, `gpu.ecc.enabled`, `gpu.health` | `value` | Offline memory page count, current ECC mode and device health |
 | `gpu.throttled` | `value` | Whether the firmware reports any throttle flag |
 | `gpu.ecc.correctable`, `gpu.ecc.uncorrectable`, `gpu.ecc.deferred` | `value` | Reported ECC error counts |
+
+Intel uses Level Zero Sysman for device-wide engine activity. On Linux, the [DRM client fallback](../cli.md#gpu-monitoring) can miss activity from other users.
 
 On Linux, AMD SMI supplies device ECC totals when available. The sysfs fallback covers the memory controller. A throttle flag can have several causes, so it alone cannot establish overheating. Press **F5** for per-process graphics and compute activity, VRAM and GTT. See [AMD support on Linux](../amd-linux.md) for details.
 
@@ -254,13 +272,13 @@ The RX and TX widgets retain AI-Z's existing MB/s convention of 1,048,576 bytes 
 
 In Timelines and H. Bars, enabling either PCIe direction also shows the combined rate or diagnostic for adapters without separate counters. Directional totals include only GPUs reporting separate RX and TX.
 
-Supported NVIDIA GPUs use NVML and supported Intel GPUs on Linux use Level Zero Sysman. Intel support requires a build with Level Zero headers (`libze-dev` on Ubuntu without vcpkg) and an installed Intel Level Zero driver. On systems where Intel's counters are root-only (such as the Arc Pro B60 with the Xe driver), run a trusted AI-Z build explicitly with `sudo`. From the repository root, for example:
+Supported NVIDIA GPUs use NVML and supported Intel GPUs on Linux use Level Zero Sysman. The 64-bit build includes the API declarations and loads the Intel Level Zero driver at runtime. On systems where Intel's counters are root-only (such as the Arc Pro B60 with the Xe driver), run a trusted AI-Z build explicitly with `sudo`. From the repository root, for example:
 
 ```sh
 sudo ./build/ai-z --view examples/views/dmon.json
 ```
 
-AI-Z reads these counters without a separate service or `xpu-smi`. If access is unavailable, DMON shows `-` and individual value widgets show `N/A`.
+AI-Z reads these counters without a separate service or `xpu-smi`. If access is unavailable, `ai-z dmon` prints `-` and individual value widgets show `N/A`.
 
 ## Presets and schema
 

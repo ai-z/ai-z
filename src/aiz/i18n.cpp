@@ -43,6 +43,7 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::Quit: return L"Quit";
     case MsgId::SettingsSampling: return L"Sampling";
     case MsgId::SettingsHistory: return L"History (samples)";
+    case MsgId::SettingsIntelEuProfiling: return L"Intel EU profiling (restart)";
     case MsgId::SettingsAppearance: return L"Appearance";
     case MsgId::SettingsColorTheme: return L"Color theme";
     case MsgId::ThemeClassic: return L"Classic";
@@ -359,6 +360,7 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::Quit: return L"退出";
     case MsgId::SettingsSampling: return L"采样";
     case MsgId::SettingsHistory: return L"历史采样数";
+    case MsgId::SettingsIntelEuProfiling: return L"Intel EU 性能分析（重启生效）";
     case MsgId::SettingsAppearance: return L"外观";
     case MsgId::SettingsColorTheme: return L"配色主题";
     case MsgId::ThemeClassic: return L"经典";

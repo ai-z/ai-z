@@ -1,7 +1,7 @@
 #include <aiz/metrics/linux_gpu_sysfs.h>
 
 #include <aiz/metrics/amd_rocm_smi.h>
-#include <aiz/metrics/intel_level_zero.h>
+#include "intel_gpu.h"
 
 #if defined(AI_Z_PLATFORM_LINUX)
 #include "amd_pcie.h"
@@ -14,7 +14,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <map>
+#include <thread>
+#include <utility>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -30,18 +31,13 @@ static std::optional<double> readDouble(const fs::path& p) {
   const auto s = readTextFile(p);
   if (!s) return std::nullopt;
   try {
-    return std::stod(*s);
+    std::size_t end = 0;
+    const auto value = std::stod(*s, &end);
+    if (end == s->size()) return value;
+    return std::nullopt;
   } catch (...) {
     return std::nullopt;
   }
-}
-
-static std::optional<fs::path> firstExisting(const std::vector<fs::path>& paths) {
-  for (const auto& p : paths) {
-    std::error_code ec;
-    if (fs::exists(p, ec) && !ec) return p;
-  }
-  return std::nullopt;
 }
 
 static GpuVendor vendorFromHex(const std::string& v) {
@@ -246,97 +242,189 @@ static void fillAmdTelemetry(const fs::path& devPath, LinuxGpuTelemetry& t) {
   if (!t.watts) t.watts = t.powerAverageWatts ? t.powerAverageWatts : t.powerInstantWatts;
 }
 
-struct XeIdleSample {
-  std::chrono::steady_clock::time_point timestamp;
-  std::vector<std::uint64_t> idleMs;
-};
+// Keep idle and hwmon baselines by file. Directory iteration order can change
+// between samples, and two readers may poll the same device independently.
+static void fillIntelSysfs(const LinuxGpuDevice& device, LinuxGpuTelemetry& t, IntelGpuSampler& sampler) {
+  const fs::path path(device.sysfsDevicePath);
+  if (path.empty()) return;
+  const auto previous = std::exchange(sampler.sysfs, {});
+  const auto rate = [&](const fs::path& file, std::uint64_t value) -> std::optional<double> {
+    using namespace std::chrono;
+    const auto now = static_cast<std::uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
+    sampler.sysfs[file.string()] = {now, value};
+    const auto it = previous.find(file.string());
+    if (it == previous.end() || now <= it->second.time || value < it->second.value) return {};
+    return static_cast<double>(value - it->second.value) / (now - it->second.time);
+  };
 
-static std::vector<std::uint64_t> readXeIdleResidencies(const fs::path& devPath) {
-  std::vector<std::uint64_t> idleMs;
-  std::error_code ec;
-  for (const auto& tile : fs::directory_iterator(devPath, ec)) {
-    if (ec || !tile.is_directory()) continue;
-    const auto tileName = tile.path().filename().string();
-    if (tileName.rfind("tile", 0) != 0) continue;
-
-    for (const auto& gt : fs::directory_iterator(tile.path(), ec)) {
-      if (ec || !gt.is_directory()) continue;
-      const auto gtName = gt.path().filename().string();
-      if (gtName.rfind("gt", 0) != 0) continue;
-      if (const auto value = readU64(gt.path() / "gtidle" / "idle_residency_ms")) {
-        idleMs.push_back(*value);
+  if (!t.utilPct) {
+    for (const auto* name : {"gt_busy_percent", "gt/gt0/rps_busy_percent", "gt/gt0/busy_percent"}) {
+      if (const auto u = readDouble(path / name); u && *u >= 0 && *u <= 100) {
+        t.utilPct = *u;
+        break;
       }
     }
   }
-  return idleMs;
-}
-
-static std::optional<double> readXeUtilization(const fs::path& devPath) {
-  const auto idleMs = readXeIdleResidencies(devPath);
-  if (idleMs.empty()) return std::nullopt;
-
-  static std::map<std::string, XeIdleSample> previousSamples;
-  const auto now = std::chrono::steady_clock::now();
-  const auto key = devPath.string();
-  const auto previous = previousSamples.find(key);
-  if (previous == previousSamples.end() || previous->second.idleMs.size() != idleMs.size()) {
-    previousSamples[key] = XeIdleSample{now, idleMs};
-    return std::nullopt;
-  }
-
-  const double elapsedMs = std::chrono::duration<double, std::milli>(now - previous->second.timestamp).count();
-  if (elapsedMs <= 0.0) return std::nullopt;
-
-  double busiestGt = 0.0;
-  for (std::size_t index = 0; index < idleMs.size(); ++index) {
-    const std::uint64_t idleDelta = idleMs[index] - previous->second.idleMs[index];
-    const double busyPct = 100.0 * (1.0 - static_cast<double>(idleDelta) / elapsedMs);
-    busiestGt = std::max(busiestGt, std::clamp(busyPct, 0.0, 100.0));
-  }
-
-  previousSamples[key] = XeIdleSample{now, idleMs};
-  return busiestGt;
-}
-
-static void fillIntelTelemetry(const fs::path& devPath, const std::string& driver, LinuxGpuTelemetry& t) {
-  t.source = (driver.empty() ? std::string("intel-sysfs") : (driver + "-sysfs"));
-
-  // Utilization files vary across kernels/drivers; probe a small set.
-  const auto utilPath = firstExisting({
-      devPath / "gt_busy_percent",
-      devPath / "gt" / "gt0" / "rps_busy_percent",
-      devPath / "gt" / "gt0" / "busy_percent",
-  });
-  if (utilPath) {
-    if (const auto u = readDouble(*utilPath)) {
-      t.utilPct = *u;
+  const auto clock = [&](const fs::path& file, std::optional<unsigned>& mhz) {
+    if (const auto n = readU64(file); n && *n < UINT32_MAX && (!mhz || *n > *mhz)) mhz = *n;
+  };
+  if (!t.gpuClockMHz) {
+    clock(path / "gt/gt0/rps_act_freq_mhz", t.gpuClockMHz);
+    if (!device.drmCard.empty()) {
+      const auto card = path / "drm" / device.drmCard;
+      clock(card / "gt/gt0/rps_act_freq_mhz", t.gpuClockMHz);
+      if (!t.gpuClockMHz) clock(card / "gt_act_freq_mhz", t.gpuClockMHz);
     }
   }
-  if (!t.utilPct && driver == "xe") {
-    t.utilPct = readXeUtilization(devPath);
-  }
-
-  // dGPU VRAM exists on some Intel parts/drivers (xe); on iGPU, this often won't exist.
-  if (const auto used = readU64(devPath / "mem_info_vram_used")) {
-    t.vramUsedGiB = static_cast<double>(*used) / (1024.0 * 1024.0 * 1024.0);
-  }
-  if (const auto total = readU64(devPath / "mem_info_vram_total")) {
-    t.vramTotalGiB = static_cast<double>(*total) / (1024.0 * 1024.0 * 1024.0);
-  }
-  if ((!t.vramUsedGiB || !t.vramTotalGiB) && driver == "xe") {
-    const auto pciSlotName = readPciSlotFromUevent(devPath);
-    if (pciSlotName) {
-      if (const auto memory = readIntelLevelZeroMemoryForPci(*pciSlotName)) {
-        t.vramUsedGiB = memory->usedGiB;
-        t.vramTotalGiB = memory->totalGiB;
+  if (device.driver == "xe" && (!t.utilPct || !t.gpuClockMHz || !t.videoClockMHz || !t.throttled)) {
+    std::optional<double> busiest;
+    std::optional<unsigned> gpuClock, mediaClock;
+    std::optional<bool> throttled;
+    unsigned reasons = 0;
+    constexpr const char* flags[] = {"pl1", "pl2", "pl4", "thermal", "prochot", "ratl", "vr_tdc", "vr_thermalert"};
+    std::error_code ec;
+    for (const auto& tile : fs::directory_iterator(path, ec)) {
+      if (!tile.path().filename().string().starts_with("tile")) continue;
+      for (const auto& gt : fs::directory_iterator(tile.path(), ec)) {
+        if (!gt.path().filename().string().starts_with("gt")) continue;
+        const auto freq = gt.path() / "freq0";
+        const auto type = readTextFile(gt.path() / "type");
+        const auto engines = gt.path() / "engines";
+        const bool media = type == "media" || (!type &&
+            (fs::exists(engines / "vcs", ec) || fs::exists(engines / "vecs", ec)) &&
+            !fs::exists(engines / "rcs", ec) && !fs::exists(engines / "ccs", ec));
+        if (media ? !t.videoClockMHz : !t.gpuClockMHz)
+          clock(freq / "act_freq", media ? mediaClock : gpuClock);
+        if (!t.throttled && !media) {
+          if (auto n = readU64(freq / "throttle/status"); n && *n <= 1) {
+            throttled = throttled.value_or(false) || *n;
+            if (*n) {
+              for (unsigned i = 0; i < std::size(flags); ++i) {
+                if (readU64(freq / "throttle" / (std::string("reason_") + flags[i])) == 1) reasons |= 1U << i;
+              }
+            }
+          }
+        }
+        if (t.utilPct) continue;
+        const auto file = gt.path() / "gtidle/idle_residency_ms";
+        const auto idle = readU64(file);
+        if (!idle || *idle == UINT64_MAX) continue;
+        if (const auto delta = rate(file, *idle)) {
+          const double busy = std::clamp(100.0 * (1.0 - *delta * 1000), 0.0, 100.0);
+          if (!busiest || busy > *busiest) busiest = busy;
+        }
+      }
+    }
+    if (!t.utilPct) t.utilPct = busiest;
+    if (!t.gpuClockMHz) t.gpuClockMHz = gpuClock;
+    if (!t.videoClockMHz) t.videoClockMHz = mediaClock;
+    if (throttled) {
+      t.throttled = throttled;
+      if (!*throttled) t.throttleReason = "none";
+      for (unsigned i = 0; i < std::size(flags); ++i) {
+        if (!(reasons & (1U << i))) continue;
+        if (!t.throttleReason.empty()) t.throttleReason += '+';
+        t.throttleReason += i < 3 ? "PL" + std::string(flags[i] + 2) : flags[i];
       }
     }
   }
-
-  fillTempPowerFromHwmon(devPath, t);
+  const auto memory = [&](const char* name, std::optional<double>& dst) {
+    if (dst) return;
+    if (auto n = readU64(path / name); n && *n != UINT64_MAX) dst = static_cast<double>(*n) / (1ULL << 30);
+  };
+  memory("mem_info_vram_used", t.vramUsedGiB);
+  memory("mem_info_vram_total", t.vramTotalGiB);
+  if (!t.pcieLinkGen || !t.pcieLinkWidth) {
+    if (auto link = readSysfsPcieLink(path, false)) {
+      t.pcieLinkGen = link->generation;
+      t.pcieLinkWidth = link->width;
+    }
+  }
+  if (const auto hw = findHwmonDir(path)) {
+    for (int i = 1; i <= 3; ++i) {
+      const auto stem = "temp" + std::to_string(i);
+      const auto label = readTextFile(*hw / (stem + "_label"));
+      auto* dst = label == "vram" || label == "mem" ? &t.memoryTempC :
+                  label == "gpu" || label == "pkg" || (!label && i == 1) ? &t.tempC : nullptr;
+      if (dst && !*dst) {
+        if (auto n = readU64(*hw / (stem + "_input")); n && *n < 200000) *dst = *n / 1000.0;
+      }
+    }
+    if (!t.fanRpm) {
+      if (auto n = readU64(*hw / "fan1_input"); n && *n < UINT32_MAX) t.fanRpm = *n;
+    }
+    if (!t.voltageMv) {
+      if (auto n = readU64(*hw / "in0_input"); n && *n < UINT16_MAX) t.voltageMv = *n;
+    }
+    for (int i = 1; i <= 2; ++i) {
+      const auto suffix = std::to_string(i);
+      const auto power = "power" + suffix;
+      const auto energy = "energy" + suffix;
+      const auto label = readTextFile(*hw / (power + "_label"));
+      if (label == "card" || (!label && i == 1)) {
+        const auto watts = [&](const char* field, std::optional<double>& dst) {
+          if (dst) return;
+          if (auto n = readU64(*hw / (power + field)); n && *n != UINT64_MAX) dst = *n / 1e6;
+        };
+        watts("_average", t.powerAverageWatts);
+        watts("_input", t.powerInstantWatts);
+        watts("_max", t.powerLimitWatts);
+        watts("_cap", t.powerLimitWatts);
+        watts("_crit", t.powerPeakWatts);
+      }
+      auto domain = readTextFile(*hw / (energy + "_label"));
+      if (!domain) domain = label;
+      const bool package = domain == "pkg";
+      if (!package && domain != "card" && (domain || i != 1)) continue;
+      auto& mj = package ? t.packageEnergyMilliJoules : t.energyMilliJoules;
+      auto& avg = package ? t.packagePowerWatts : t.powerAverageWatts;
+      if (mj) continue;
+      const auto file = *hw / (energy + "_input");
+      if (auto n = readU64(file); n && *n != UINT64_MAX) {
+        mj = *n / 1000;
+        if (!avg) avg = rate(file, *n);
+      }
+    }
+  }
+  if (!t.watts) t.watts = t.powerAverageWatts ? t.powerAverageWatts : t.powerInstantWatts;
 }
 
 }  // namespace
+
+std::optional<LinuxGpuTelemetry> sampleIntelGpu(const LinuxGpuDevice& device, IntelGpuSampler* sampler,
+                                                IntelReadOptions options) {
+  IntelGpuSampler once;
+  auto& state = sampler ? *sampler : once;
+  auto pci = device.pciSlotName;
+  if (pci.empty() && !device.sysfsDevicePath.empty()) pci = readPciSlotFromUevent(device.sysfsDevicePath).value_or("");
+  const auto sample = [&]() {
+    LinuxGpuTelemetry t;
+    fillIntelSysman(pci, t, state, options);
+    fillIntelSysfs(device, t, state);
+    std::error_code ec;
+    if (options.engines && !state.hasEngines && !pci.empty() && fs::exists("/dev/dri", ec))
+      state.drm.read(pci, t);
+    else
+      state.drm = {};
+    return t;
+  };
+  auto t = sample();
+  // Snapshot and Python callers have no preceding poll for delta counters.
+  if (!sampler && state.primed()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    t = sample();
+  }
+  if (t.source.empty()) {
+    if (!t.utilPct && !t.vramUsedGiB && !t.vramTotalGiB && !t.watts && !t.tempC && !t.memoryTempC &&
+        !t.gpuClockMHz && !t.videoClockMHz && !t.voltageMv && !t.throttled && !t.fanRpm && !t.pcieLinkGen &&
+        !t.energyMilliJoules && !t.packageEnergyMilliJoules && !t.powerLimitWatts && !t.powerPeakWatts &&
+        t.engineUtilPct.empty()) return {};
+    t.source = (device.driver.empty() ? "intel" : device.driver) + std::string("-sysfs");
+  }
+  if (!state.drm.rates.empty() && !t.engineUtilPct.empty()) t.source += "+fdinfo";
+  if (t.name.empty()) t.name = device.name;
+  return t;
+}
 
 LinuxGpuTelemetry sampleAmdGpu(const LinuxGpuDevice& device, AmdPcieSampler* sampler, bool traffic) {
   auto t = readAmdSmi(device.pciSlotName);
@@ -459,7 +547,7 @@ std::optional<LinuxGpuTelemetry> readLinuxGpuTelemetry(const std::vector<LinuxGp
   if (gpus[index].vendor == GpuVendor::Amd || gpus[index].driver == "amdgpu") {
     return sampleAmdGpu(gpus[index], nullptr);
   } else if (gpus[index].vendor == GpuVendor::Intel || gpus[index].driver == "i915" || gpus[index].driver == "xe") {
-    fillIntelTelemetry(devPath, gpus[index].driver, t);
+    return sampleIntelGpu(gpus[index], nullptr);
   } else {
     // Unknown vendor: still try generic temp/power from hwmon.
     t.source = "sysfs";

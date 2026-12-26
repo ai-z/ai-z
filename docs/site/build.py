@@ -33,6 +33,11 @@ NAV = {
         ("custom-views/index.md", "Custom views", "grid"),
         ("assistants.md", "Coding assistants", "sparkles"),
     ],
+    "GPUs": [
+        ("gpus/intel.md", "Intel GPUs", "card"),
+        ("gpus/amd.md", "AMD GPUs", "card"),
+        ("gpus/nvidia.md", "NVIDIA GPUs", "card"),
+    ],
     "Benchmarks": [
         ("benchmarks.md", "Run benchmarks", "gauge"),
         ("methodology.md", "Under the hood", "layers"),
@@ -94,7 +99,9 @@ def read_guides(source, locales):
     legacy = source != ROOT and not (source / "docs/index.md").exists()
     for entries in NAV.values():
         for filename, _, _ in entries:
-            if legacy and filename != "index.md" and not (source / "docs" / filename).exists():
+            # Releases that predate the GPU guides still use the current site builder.
+            optional = legacy or (source != ROOT and filename.startswith("gpus/"))
+            if optional and filename != "index.md" and not (source / "docs" / filename).exists():
                 continue
             # Installation options can change between releases, e.g. a new Ubuntu PPA.
             root = ROOT if filename == "installation.md" else source

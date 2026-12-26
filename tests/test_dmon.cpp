@@ -233,7 +233,7 @@ TEST_CASE("dmon exposes extra board counters only in selected groups and preserv
 TEST_CASE("dmon reports AMD power policy, firmware cycles and board measurements per GPU") {
   Options opts;
   REQUIRE(parseArgs(opts, {"-s", "all"}).empty());
-  REQUIRE(opts.groups.ends_with("hx"));
+  REQUIRE(opts.groups.ends_with("hxiq"));
   REQUIRE(parseArgs(opts, {"-s", "bahx", "--csv", "-c", "1", "-i", "1,2"}).empty());
   std::ostringstream out, error;
   auto read = [](unsigned id) {
@@ -271,4 +271,43 @@ TEST_CASE("dmon reports AMD power policy, firmware cycles and board measurements
                        "1,auto,-,0.000,11.500,-,34,-,0,7000,-,0,32,-,-,650,815,1267,27,23,28,417,582,25,"
                        "0,256,1024,4096,-,-,-\n"
                        "2,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-\n");
+}
+
+TEST_CASE("Intel dmon preserves units, missing engines and exact RAS counts across adapters") {
+  Options opts;
+  REQUIRE(parseArgs(opts, {"-s", "iq", "--csv", "-c", "1", "-i", "1,2"}).empty());
+  std::ostringstream out, err;
+  const auto read = [](unsigned id) {
+    GpuTelemetry gpu;
+    if (id == 2) {
+      gpu.computeUtilPct = 0;
+      gpu.source = "level-zero+fdinfo";
+      gpu.engineUtilPct["client_ccs"] = 0;
+      gpu.euActivePct = 12.5;
+      gpu.powerMaxLimitWatts = 300;
+      gpu.vramTotalGiB = gpu.vramUsedGiB = 2;
+      gpu.memoryReadMBps = 101.25;
+      gpu.memoryWriteMBps = 0;
+      gpu.xeLinkTxMBps = 500;
+      gpu.packageEnergyMilliJoules = 9007199254740993ULL;
+      gpu.regulatorTempC = 52;
+      gpu.throttleReason = "PL1+thermal";
+      gpu.rasErrors["reset_uncorrectable"] = 0;
+      gpu.rasErrors["programming_correctable"] = 9007199254740993ULL;
+    }
+    return gpu;
+  };
+  REQUIRE(monitor(opts, mixedGpus(), read, out, err) == 0);
+  std::istringstream csv(out.str());
+  std::string line;
+  REQUIRE(std::getline(csv, line));
+  REQUIRE(line.starts_with("gpu,compute[%],render[%],copy[%],enhance[%],3d[%],euact[%],eustall[%],euidle[%],"
+                           "memrd[MB/s],memwr[MB/s],membw[%],xerx[MB/s],xetx[MB/s],pkgpwr[W],pkgmj[mJ],"
+                           "burst[W],peak[W],board[C],vrtemp[C],reason,engsrc,maxlim[W],free[MiB],reset_cor[count],reset_unc[count]"));
+  REQUIRE(std::getline(csv, line));
+  REQUIRE(line.starts_with("1,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-"));
+  REQUIRE(std::getline(csv, line));
+  REQUIRE(line.starts_with("2,0.0,-,-,-,-,12.5,-,-,101.2,0.0,-,-,500.0,-,9007199254740993,-,-,-,52,"
+                           "PL1+thermal,clients,300.0,0,-,0,9007199254740993,"));
+  REQUIRE(!std::getline(csv, line));
 }

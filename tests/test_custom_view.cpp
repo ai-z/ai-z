@@ -3,10 +3,12 @@
 #include <nlohmann/json.hpp>
 
 #include "../src/aiz/agent.h"
+#include "../src/aiz/dmon_columns.h"
 #include "../src/aiz/tui/tui_widgets.h"
 #include "test_framework.h"
 
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -308,6 +310,7 @@ TEST_CASE("DMON scrolls through every metric while pinning time and GPU index") 
   state.gpuDeviceNames = {"Test Adapter"};
   auto& gpu = state.latest.gpus.emplace_back();
   gpu.source = "nvml";
+  gpu.rasErrors["soc_internal_uncorrectable"] = 12345;
   gpu.pstate = "P2";
   gpu.energyMilliJoules = 987654321;
   gpu.powerCapNs = 103948119200ULL;
@@ -319,20 +322,23 @@ TEST_CASE("DMON scrolls through every metric while pinning time and GPU index") 
   aiz::applyCommand(state, cfg, aiz::Command::ViewDmon);
   aiz::Frame frame;
   aiz::updateDashboardHistory(state, cfg);
+  // Simulate a complete set of earlier readings to exercise scrolling across the full catalog.
+  for (const auto& column : aiz::dmon::dashboardColumns(aiz::dmon::groups, {}, false))
+    state.dmon.reported[0].insert(column.name);
   const aiz::Viewport size{80, 24};
   aiz::renderFrame(frame, size, state, cfg, false);
   REQUIRE(shows(frame, L"GPU 0 = Test Adapter"));
-  REQUIRE(rowText(frame, 2).find(L"/65 →") != std::wstring::npos);
+  REQUIRE(rowText(frame, 2).find(L"/117 →") != std::wstring::npos);
   const auto stamp = rowText(frame, 5).substr(0, 16);
   REQUIRE(stamp.substr(12) == L"   0");
   std::wstring fields;
   bool cap = false, videoClock = false, pstate = false;
-  for (int n = 0; n < 65; ++n) {
+  for (int n = 0; n < 117; ++n) {
     REQUIRE(rowText(frame, 3).starts_with(L"        time gpu "));
     REQUIRE(rowText(frame, 4).starts_with(L"HH:MM:SS.mmm Idx "));
     REQUIRE(rowText(frame, 5).starts_with(stamp));
     std::wistringstream names(rowText(frame, 3).substr(17));
-    const bool last = shows(frame, L"pcie_mode");
+    const bool last = shows(frame, L"soc_unc");
     for (std::wstring name; names >> name;) {
       fields += name + L" ";
       if (!last) break;
@@ -347,24 +353,172 @@ TEST_CASE("DMON scrolls through every metric while pinning time and GPU index") 
   REQUIRE(cap);
   REQUIRE(videoClock);
   REQUIRE(pstate);
-  REQUIRE(shows(frame, L"RX/TX"));
+  REQUIRE(shows(frame, L"12345"));
   REQUIRE(rowText(frame, 2).starts_with(L"← "));
   REQUIRE(rowText(frame, 2).find(L"→") == std::wstring::npos);
   REQUIRE(fields == L"pwr gtemp mtemp hot util mem enc dec vid sm mclk pclk used total vram rxpci txpci pcie est "
                     L"ecc_cor ecc_unc ecc_def throt fan rpm pstate limit avgpwr instpwr energy pwrcap thermal "
                     L"swtherm hwtherm hwbrake gen lanes replays bar1 bar1total jpeg ofa vclk samples prochot ppt "
                     L"socketthm vrthm hbmthm volt socvolt memvolt vrgfx vrsoc vrmem socclk fclk dclk visused vistotal gtt gtttotal "
-                    L"cap link pcie_mode ");
+                    L"cap link pcie_mode compute render copy enhance 3d euact eustall euidle memrd memwr membw xerx xetx "
+                    L"pkgpwr pkgmj burst peak board vrtemp reason engsrc maxlim free reset_cor reset_unc prog_cor prog_unc drv_cor drv_unc "
+                    L"comp_cor comp_unc noncomp_cor noncomp_unc noncomp_tot cache_cor cache_unc cache_tot disp_cor disp_unc scale_cor scale_unc "
+                    L"l3fab_cor l3fab_unc pcie_cor pcie_unc fabric_cor fabric_unc offline ecc_on health soc_cor soc_unc ");
   const aiz::Viewport small{36, 10};
-  for (int n = 0; n < 65; ++n) aiz::applyCommand(state, cfg, aiz::Command::Right, small);
+  for (int n = 0; n < 117; ++n) aiz::applyCommand(state, cfg, aiz::Command::Right, small);
   aiz::renderFrame(frame, small, state, cfg, false);
-  REQUIRE(shows(frame, L"pcie_mode"));
-  REQUIRE(shows(frame, L"RX/TX"));
-  for (int n = 0; n < 65; ++n) aiz::applyCommand(state, cfg, aiz::Command::Left, small);
+  REQUIRE(shows(frame, L"soc_unc"));
+  REQUIRE(shows(frame, L"12345"));
+  for (int n = 0; n < 117; ++n) aiz::applyCommand(state, cfg, aiz::Command::Left, small);
   aiz::renderFrame(frame, small, state, cfg, false);
   REQUIRE(shows(frame, L"pwr"));
   REQUIRE(rowText(frame, 2).find(L"←") == std::wstring::npos);
   REQUIRE(state.dmon.samples.size() == 1);
+}
+
+TEST_CASE("DMON hides unreported fields and locks muted settings until the first valid reading") {
+  TemporaryConfig temp;
+  aiz::Config cfg;
+  cfg.timelineSamples = 1;
+  aiz::TuiState state;
+  state.customGpuCount = 1;
+  auto& gpu = state.latest.gpus.emplace_back();
+  gpu.watts = std::numeric_limits<double>::quiet_NaN();
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  const auto draw = [&] { aiz::renderFrame(frame, {80, 24}, state, cfg, false); };
+  press(aiz::Command::ViewDmon);
+  aiz::updateDashboardHistory(state, cfg);
+  draw();
+  REQUIRE(shows(frame, L"N/A"));
+  REQUIRE(!shows(frame, L"pwr"));
+  press(aiz::Command::ConfigureView);
+  draw();
+  REQUIRE(showsReading(frame, L"> pwr (W)", L"N/A"));
+  for (int y = 0; y < frame.height; ++y) {
+    const auto row = rowText(frame, y);
+    if (row.find(L"> pwr") == row.npos) continue;
+    REQUIRE(frame.at(row.find(L"pwr"), y).style == static_cast<std::uint16_t>(aiz::Style::Muted));
+    REQUIRE(frame.at(row.find(L"N/A"), y).style == static_cast<std::uint16_t>(aiz::Style::Muted));
+  }
+  for (auto cmd : {aiz::Command::Toggle, aiz::Command::Activate, aiz::Command::Left, aiz::Command::Right}) {
+    press(cmd);
+    REQUIRE(state.draft.viewOptions.empty());
+    REQUIRE(!state.inferenceEditing);
+  }
+  gpu.watts = 0;
+  gpu.throttled = false;
+  gpu.euActivePct = 0;
+  aiz::updateDashboardHistory(state, cfg);
+  draw();
+  REQUIRE(showsReading(frame, L"> pwr (W)", L"[x]"));
+  press(aiz::Command::Back);
+  draw();
+  REQUIRE(shows(frame, L"Columns 1–3/3"));
+  REQUIRE(showsReading(frame, L"throt", L"euact"));
+  REQUIRE(shows(frame, L"0.0"));
+  gpu = {};
+  aiz::updateDashboardHistory(state, cfg);
+  draw();
+  REQUIRE(shows(frame, L"Columns 1–3/3"));
+  REQUIRE(shows(frame, L"pwr"));
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::Right);
+  REQUIRE(state.draft.viewOptions.at("builtin:dmon").at("dmon.p.pwr") == 0);
+}
+
+TEST_CASE("DMON follows GPU focus without changing saved preferences or restricting imported tables") {
+  TemporaryConfig temp;
+  aiz::Config cfg;
+  aiz::TuiState state;
+  state.customGpuCount = 2;
+  state.latest.gpus.resize(2);
+  state.latest.gpus[0].tempC = 30;
+  state.latest.gpus[1].watts = 0;
+  aiz::updateDashboardHistory(state, cfg);
+  state.customViews = {userView(R"({"version":1,"title":"Board","layout":{"type":"dmon","groups":"p"}})",
+                                "user:board.json")};
+  cfg.customView = state.customViews.front().id;
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) {
+    aiz::applyCommand(state, cfg, cmd);
+    aiz::renderFrame(frame, {80, 24}, state, cfg, false);
+  };
+  press(aiz::Command::ViewDmon);
+  REQUIRE(showsReading(frame, L"pwr", L"gtemp"));
+  press(aiz::Command::CycleGpu);
+  REQUIRE(shows(frame, L"gtemp"));
+  REQUIRE(!shows(frame, L"pwr"));
+  press(aiz::Command::ConfigureView);
+  REQUIRE(showsReading(frame, L"> pwr (W)", L"N/A"));
+  REQUIRE(showsReading(frame, L"gtemp (C)", L"[x]"));
+  press(aiz::Command::Back);
+  press(aiz::Command::ViewCustom);
+  REQUIRE(showsReading(frame, L"pwr", L"gtemp"));
+  press(aiz::Command::ConfigureView);
+  REQUIRE(showsReading(frame, L"> pwr (W)", L"[x]"));
+  press(aiz::Command::Back);
+  press(aiz::Command::ViewDmon);
+  press(aiz::Command::CycleGpu);
+  REQUIRE(!shows(frame, L"gtemp"));
+  REQUIRE(shows(frame, L"pwr"));
+  press(aiz::Command::ConfigureView);
+  press(aiz::Command::Toggle);
+  press(aiz::Command::Save);
+  press(aiz::Command::CycleGpu);
+  press(aiz::Command::CycleGpu);
+  press(aiz::Command::ConfigureView);
+  REQUIRE(showsReading(frame, L"> pwr (W)", L"N/A"));
+  press(aiz::Command::Toggle);
+  press(aiz::Command::Save);
+  REQUIRE(aiz::Config::load().viewOptions.at("builtin:dmon").at("dmon.p.pwr") == 0);
+  press(aiz::Command::CycleGpu);
+  press(aiz::Command::ConfigureView);
+  REQUIRE(showsReading(frame, L"> pwr (W)", L"[ ]"));
+}
+
+TEST_CASE("Timelines and H. Bars lock absent GPU metrics and allow combined video and PCIe controls") {
+  TemporaryConfig temp;
+  aiz::Config cfg;
+  cfg.customView = aiz::kBarsView;
+  aiz::TuiState state;
+  state.customGpuCount = 2;
+  state.latest.gpus.resize(2);
+  state.latest.gpus[0].videoActivityPct = 0;
+  state.latest.gpus[0].pcieCombinedGBps = 0;
+  state.latest.gpus[1].videoActivityPct = 15;
+  state.latest.gpus[1].encoderUtilPct = 12;
+  state.latest.gpus[1].pciePermissionDenied = true;
+  aiz::updateDashboardHistory(state, cfg);
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  for (const auto view : {aiz::Command::ViewTimelines, aiz::Command::ViewCustom}) {
+    const bool bars = view == aiz::Command::ViewCustom;
+    state.processes.device.reset();
+    press(view);
+    press(aiz::Command::ConfigureView);
+    aiz::Frame frame;
+    aiz::renderFrame(frame, {80, 30}, state, cfg, false);
+    REQUIRE(showsReading(frame, L"GPU usage", L"N/A"));
+    REQUIRE(showsReading(frame, L"GPU encoder", L"["));
+    REQUIRE(showsReading(frame, L"PCIe TX", L"["));
+    state.configSel = 3;
+    press(aiz::Command::Toggle);
+    REQUIRE(state.draft.showGpu == cfg.showGpu);
+    REQUIRE(state.draft.showGpuBars == cfg.showGpuBars);
+    state.configSel = 8;
+    press(aiz::Command::Toggle);
+    REQUIRE((state.draft.showGpuEncBars != cfg.showGpuEncBars) == bars);
+    REQUIRE((state.draft.showGpuEnc != cfg.showGpuEnc) == !bars);
+    press(aiz::Command::Back);
+    state.processes.device = 1;
+    press(aiz::Command::ConfigureView);
+    aiz::renderFrame(frame, {80, 30}, state, cfg, false);
+    REQUIRE(showsReading(frame, L"GPU encoder", L"["));
+    REQUIRE(showsReading(frame, L"GPU decoder", L"N/A"));
+    REQUIRE(showsReading(frame, L"PCIe RX", L"N/A"));
+    REQUIRE(showsReading(frame, L"PCIe TX", L"N/A"));
+    press(aiz::Command::Back);
+  }
 }
 
 TEST_CASE("DMON appends each GPU once per poll and preserves the history position until live again") {
@@ -430,6 +584,11 @@ TEST_CASE("Built-in DMON keeps GPU indices, column selection and focused history
   state.customGpuCount = 2;
   state.latest.gpus.resize(2);
   state.gpuDeviceNames = {"First adapter", "Second adapter"};
+  auto& second = state.latest.gpus[1];
+  second.watts = second.tempC = second.memoryTempC = second.hotspotC = 40;
+  second.utilPct = second.memActivityPct = second.videoActivityPct = 0;
+  second.pcieRxMBps = second.pcieTxMBps = 10;
+  aiz::updateDashboardHistory(state, cfg);
   aiz::Frame frame;
   const aiz::Viewport size{80, 12};
   const auto render = [&] { aiz::renderFrame(frame, size, state, cfg, false); };
@@ -480,25 +639,27 @@ TEST_CASE("DMON group selection keeps large counters, missing readings and zero 
   state.latest.gpus[1].ofaUtilPct = 17;
   state.latest.gpus[1].eccCorrectable = 9007199254740993ULL;
   state.latest.gpus[1].eccUncorrectable = 0;
+  aiz::updateDashboardHistory(state, cfg);
   aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
   aiz::Frame frame;
   aiz::renderFrame(frame, {84, 12}, state, cfg, false);
   const auto heading = rowText(frame, 4);
-  REQUIRE(heading.starts_with(L"        time gpu jpeg ofa  vclk"));
+  REQUIRE(heading.starts_with(L"        time gpu jpeg ofa "));
+  REQUIRE(heading.find(L"vclk") == heading.npos);
   REQUIRE(heading.find(L"jpeg") == heading.rfind(L"jpeg"));
   REQUIRE(heading.find(L"util") == heading.npos);
-  REQUIRE(rowText(frame, 6).substr(13).starts_with(L"  0    0   -     -"));
-  REQUIRE(rowText(frame, 7).substr(13).starts_with(L"  1    -  17     -"));
+  REQUIRE(rowText(frame, 6).substr(13).starts_with(L"  0    0   -"));
+  REQUIRE(rowText(frame, 7).substr(13).starts_with(L"  1    -  17"));
   REQUIRE(rowText(frame, 7).find(L"9007199254740993") + 16 == heading.find(L"ecc_cor") + 7);
   REQUIRE(rowText(frame, 7).at(heading.find(L"ecc_unc") + 6) == L'0');
 
   state.latest.gpus[1].eccCorrectable = std::numeric_limits<std::uint64_t>::max();
   aiz::updateDashboardHistory(state, cfg);
   const aiz::Viewport narrow{24, 12};
-  for (int i = 0; i < 3; ++i) aiz::applyCommand(state, cfg, aiz::Command::Right, narrow);
+  for (int i = 0; i < 2; ++i) aiz::applyCommand(state, cfg, aiz::Command::Right, narrow);
   aiz::renderFrame(frame, narrow, state, cfg, false);
   REQUIRE(shows(frame, L"ecc_cor"));
-  REQUIRE(rowText(frame, 7) == L"  1 18446744073709551615");
+  REQUIRE(rowText(frame, 9) == L"  1 18446744073709551615");
 }
 
 TEST_CASE("DMON can re-enable a single metric from a hidden group with its previous samples") {
@@ -1175,6 +1336,9 @@ TEST_CASE("Overview previews and saves its DMON columns and GPU rows independent
   aiz::TuiState state;
   state.customGpuCount = 1;
   state.latest.gpus.resize(1);
+  state.latest.gpus[0].utilPct = 50;
+  state.latest.gpus[0].pcieRxMBps = 0;
+  aiz::updateDashboardHistory(state, cfg);
   for (int i = 1; i <= 5; ++i)
     state.customGpuProcesses.push_back({i, "worker-" + std::to_string(i), "", 0, 0, double(10 - i), 1, {}, 0});
   aiz::Frame frame;
@@ -1269,6 +1433,35 @@ TEST_CASE("App settings, Timelines and H. Bars save or cancel independently") {
   REQUIRE(!cfg.showCpu);
   REQUIRE(!cfg.fahrenheit);
 }
+
+#if defined(AI_Z_HAS_LEVEL_ZERO_SYSMAN)
+TEST_CASE("Intel profiling is an app sampling preference applied on restart") {
+  TemporaryConfig temp;
+  aiz::Config cfg;
+  aiz::TuiState state;
+  aiz::Frame frame;
+  const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
+  const auto edit = [&] {
+    press(aiz::Command::NavConfig);
+    press(aiz::Command::Down);
+    press(aiz::Command::Down);
+    press(aiz::Command::Toggle);
+  };
+  edit();
+  aiz::renderFrame(frame, {80, 24}, state, cfg, false);
+  REQUIRE(showsReading(frame, L"Intel EU profiling (restart)", L"[x]"));
+  REQUIRE(!cfg.intelEuProfiling);
+  press(aiz::Command::Back);
+  REQUIRE(!aiz::Config::load().intelEuProfiling);
+  edit();
+  press(aiz::Command::Save);
+  REQUIRE(aiz::Config::load().intelEuProfiling);
+  press(aiz::Command::NavConfig);
+  press(aiz::Command::Defaults);
+  press(aiz::Command::Save);
+  REQUIRE(!aiz::Config::load().intelEuProfiling);
+}
+#endif
 
 TEST_CASE("Colorful is an app preference with preview, cancel, save and reset") {
   TemporaryConfig temp;
@@ -1383,7 +1576,14 @@ TEST_CASE("DMON settings survive a restart without affecting other dashboards") 
   aiz::Frame frame;
   const auto press = [&](aiz::Command cmd) { aiz::applyCommand(state, cfg, cmd); };
   state.latest.gpus.resize(1);
-  state.latest.gpus[0].tempC = 30;
+  auto& gpu = state.latest.gpus[0];
+  gpu.tempC = 30;
+  gpu.memoryTempC = 40;
+  gpu.watts = 8;
+  gpu.pcieRxMBps = gpu.pcieTxMBps = 0;
+  gpu.pcieLinkGen = 4;
+  gpu.pcieLinkWidth = 8;
+  aiz::updateDashboardHistory(state, cfg);
   state.customViews = aiz::loadCustomViews({});
   cfg.fahrenheit = true;
   state.customGpuCount = 1;
@@ -1394,7 +1594,7 @@ TEST_CASE("DMON settings survive a restart without affecting other dashboards") 
   REQUIRE(shows(frame, L"rxpci"));
   press(aiz::Command::ConfigureView);
   aiz::renderFrame(frame, {80, 24}, state, cfg, false);
-  REQUIRE(shows(frame, L"1/65"));
+  REQUIRE(shows(frame, L"1/117"));
   REQUIRE(showsReading(frame, L"> pwr (W)", L"[x]"));
   press(aiz::Command::Down);
   press(aiz::Command::Toggle);
@@ -1406,7 +1606,7 @@ TEST_CASE("DMON settings survive a restart without affecting other dashboards") 
   for (int i = 0; i < 60; ++i) press(aiz::Command::Down);
   press(aiz::Command::Toggle);
   aiz::renderFrame(frame, {80, 24}, state, cfg, false);
-  REQUIRE(shows(frame, L"65/65"));
+  REQUIRE(shows(frame, L"65/117"));
   REQUIRE(showsReading(frame, L"> pcie_mode", L"[ ]"));
   press(aiz::Command::Save);
   cfg = aiz::Config::load();
@@ -1416,10 +1616,62 @@ TEST_CASE("DMON settings survive a restart without affecting other dashboards") 
   REQUIRE(!shows(frame, L"gtemp"));
   REQUIRE(shows(frame, L"pwr"));
   REQUIRE(shows(frame, L"mtemp"));
-  REQUIRE(shows(frame, L"/63 →"));
+  REQUIRE(shows(frame, L"/10"));
   aiz::renderFrame(frame, {600, 12}, state, cfg, false);
   REQUIRE(!shows(frame, L"pcie_mode"));
   REQUIRE(shows(frame, L"link"));
   REQUIRE(shows(frame, L"rxpci"));
   REQUIRE(cfg.viewOptions.count("builtin:dmon") == 1);
+}
+
+TEST_CASE("Intel custom views keep bandwidth gaps and combined video scoped to the selected adapter") {
+  std::string error;
+  REQUIRE(!aiz::parseCustomView(R"({"version":1,"title":"Test","layout":{
+    "type":"bar","metric":"gpu.memory.read","label":"Rate"}})", error));
+  aiz::Config cfg;
+  aiz::TuiState state;
+  state.overrideView = aiz::parseCustomView(R"({
+    "version":1,"title":"Test","layout":{"type":"repeat","source":"gpus","maxColumns":2,
+      "item":{"type":"column","children":[
+        {"type":"timeline","label":"Read","metric":"gpu.memory.read","height":3},
+        {"type":"bar","label":"Compute","metric":"gpu.compute.usage"},
+        {"type":"bar","label":"BW","metric":"gpu.memory.bandwidth"},
+        {"type":"value","label":"Reason","metric":"gpu.throttle.reason"},
+        {"type":"value","label":"Free","metric":"gpu.vram.free"},
+        {"type":"value","label":"Max","metric":"gpu.power.max_limit"},
+        {"type":"gpuVideoBars"}
+      ]}}
+  })", error);
+  REQUIRE(state.overrideView);
+  state.customGpuCount = 2;
+  state.latest.gpus.resize(2);
+  auto& first = state.latest.gpus[0];
+  first.source = "level-zero+fdinfo";
+  first.videoActivityPct = 32;
+  first.computeUtilPct = 0;
+  first.memoryReadMBps = 18;
+  first.memoryBandwidthPct = 50;
+  first.throttleReason = "thermal";
+  first.vramTotalGiB = 8;
+  first.vramUsedGiB = 6;
+  first.powerMaxLimitWatts = 225;
+  state.latest.gpus[1].memoryReadMBps = 0;
+  aiz::updateDashboardHistory(state, cfg);
+  first.memoryReadMBps.reset();
+  state.latest.gpus[1].memoryReadMBps = 27;
+  aiz::updateDashboardHistory(state, cfg);
+  REQUIRE(state.customHistory.gpus[0].memoryReadMBps.values().front() == 18);
+  REQUIRE(std::isnan(state.customHistory.gpus[0].memoryReadMBps.values().back()));
+  REQUIRE(state.customHistory.gpus[1].memoryReadMBps.values().front() == 0);
+  REQUIRE(state.customHistory.gpus[1].memoryReadMBps.values().back() == 27);
+  aiz::Frame frame;
+  aiz::applyCommand(state, cfg, aiz::Command::ViewCustom);
+  aiz::renderFrame(frame, {132, 32}, state, cfg, false);
+  REQUIRE(shows(frame, L"Compute: 0.0%"));
+  REQUIRE(shows(frame, L"Compute: N/A"));
+  REQUIRE(shows(frame, L"BW: 50.0%"));
+  REQUIRE(shows(frame, L"Reason: thermal"));
+  REQUIRE(shows(frame, L"Free: 2.0 GiB"));
+  REQUIRE(shows(frame, L"Max: 225.0 W"));
+  REQUIRE(shows(frame, L"Media: 32.0%"));
 }

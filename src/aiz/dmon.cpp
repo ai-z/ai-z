@@ -1,7 +1,10 @@
 #include "dmon.h"
 #include "dmon_columns.h"
 #include "hw/nvidia_specs.h"
+#include "metrics/intel_gpu.h"
 #include "tui/ncurses_sampler.h"
+
+#include <aiz/config/config.h>
 
 #include <algorithm>
 #include <charconv>
@@ -49,6 +52,11 @@ A dash means the device did not report a reading.
                          h  AMD firmware sampling and throttling cycle counts
                          x  Voltages, regulator temperatures, SoC, fabric and DCLK clocks,
                             CPU-visible VRAM, GTT and PCIe capacity, load and status
+                         i  Intel engines, execution units, memory bandwidth, free VRAM, Xe Link,
+                            package power and energy, limits, temperatures and throttle reasons
+                            engsrc=clients covers only readable Linux DRM clients
+                            Enable Intel EU profiling in F4 > Sampling or set ZET_ENABLE_METRICS=1
+                         q  Intel RAS errors, offline pages, ECC mode and device health
   -o, --options DT     Include local date (D), time (T) or both (DT)
       --format LIST    Combine csv, noheader and nounit with commas
       --csv            Shortcut for --format csv
@@ -212,6 +220,67 @@ void metricFields(std::string_view selected, const GpuTelemetrySnapshot& gpu, co
         field(10, "vrthm", "cycles", integer(gpu.vrThermalCycles));
         field(10, "hbmthm", "cycles", integer(gpu.hbmThermalCycles));
         break;
+      case 'i':
+        field(7, "compute", "%", decimal(gpu.computeUtilPct, 1));
+        field(6, "render", "%", decimal(gpu.renderUtilPct, 1));
+        field(5, "copy", "%", decimal(gpu.copyUtilPct, 1));
+        field(7, "enhance", "%", decimal(gpu.mediaEnhancementUtilPct, 1));
+        field(5, "3d", "%", decimal(gpu.threeDUtilPct, 1));
+        field(5, "euact", "%", decimal(gpu.euActivePct, 1));
+        field(7, "eustall", "%", decimal(gpu.euStallPct, 1));
+        field(6, "euidle", "%", decimal(gpu.euIdlePct, 1));
+        field(10, "memrd", "MB/s", decimal(gpu.memoryReadMBps, 1));
+        field(10, "memwr", "MB/s", decimal(gpu.memoryWriteMBps, 1));
+        field(5, "membw", "%", decimal(gpu.memoryBandwidthPct, 1));
+        field(10, "xerx", "MB/s", decimal(gpu.xeLinkRxMBps, 1));
+        field(10, "xetx", "MB/s", decimal(gpu.xeLinkTxMBps, 1));
+        field(7, "pkgpwr", "W", decimal(gpu.packagePowerWatts, 1));
+        field(14, "pkgmj", "mJ", integer(gpu.packageEnergyMilliJoules));
+        field(7, "burst", "W", decimal(gpu.powerBurstWatts, 1));
+        field(7, "peak", "W", decimal(gpu.powerPeakWatts, 1));
+        temperature(5, "board", gpu.boardTempC);
+        temperature(6, "vrtemp", gpu.regulatorTempC);
+        field(12, "reason", "-", gpu.throttleReason.empty() ? "-" : gpu.throttleReason);
+        field(7, "engsrc", "-", gpu.engineUtilPct.empty() ? "-" : gpu.source.ends_with("+fdinfo") ? "clients" : "device");
+        field(7, "maxlim", "W", decimal(gpu.powerMaxLimitWatts, 1));
+        field(7, "free", "MiB", decimal(gpu.vramFreeGiB(), 0, 1024));
+        break;
+      case 'q': {
+        const auto ras = [&](std::string_view column, const char* key) {
+          const auto it = gpu.rasErrors.find(key);
+          field(12, column, "count", it == gpu.rasErrors.end() ? "-" : std::to_string(it->second));
+        };
+        ras("reset_cor", "reset_correctable");
+        ras("reset_unc", "reset_uncorrectable");
+        ras("prog_cor", "programming_correctable");
+        ras("prog_unc", "programming_uncorrectable");
+        ras("drv_cor", "driver_correctable");
+        ras("drv_unc", "driver_uncorrectable");
+        ras("comp_cor", "compute_correctable");
+        ras("comp_unc", "compute_uncorrectable");
+        ras("noncomp_cor", "non_compute_correctable");
+        ras("noncomp_unc", "non_compute_uncorrectable");
+        ras("noncomp_tot", "non_compute_total");
+        ras("cache_cor", "cache_correctable");
+        ras("cache_unc", "cache_uncorrectable");
+        ras("cache_tot", "cache_total");
+        ras("disp_cor", "display_correctable");
+        ras("disp_unc", "display_uncorrectable");
+        ras("scale_cor", "scale_correctable");
+        ras("scale_unc", "scale_uncorrectable");
+        ras("l3fab_cor", "l3_fabric_correctable");
+        ras("l3fab_unc", "l3_fabric_uncorrectable");
+        ras("pcie_cor", "pcie_correctable");
+        ras("pcie_unc", "pcie_uncorrectable");
+        ras("fabric_cor", "fabric_correctable");
+        ras("fabric_unc", "fabric_uncorrectable");
+        field(8, "offline", "pages", integer(gpu.offlineMemoryPages));
+        field(6, "ecc_on", "-", integer(gpu.eccEnabled));
+        field(8, "health", "-", gpu.deviceHealth.value_or("-"));
+        ras("soc_cor", "soc_internal_correctable");
+        ras("soc_unc", "soc_internal_uncorrectable");
+        break;
+      }
       case 'x': {
         field(5, "volt", "mV", integer(gpu.voltageMv));
         field(7, "socvolt", "mV", integer(gpu.socVoltageMv));
@@ -297,6 +366,13 @@ std::string sampleTime() {
   std::snprintf(text, sizeof(text), "%02d:%02d:%02d.%03d", stamp.tm_hour, stamp.tm_min, stamp.tm_sec,
                 static_cast<int>(ms));
   return text;
+}
+
+void recordReportedColumns(const GpuTelemetrySnapshot& gpu, std::set<std::string_view>& reported) {
+  // Use the same missing-value rules as the table, including derived fields and counters.
+  metricFields(groups, gpu, [&](int, std::string_view name, std::string_view, std::string_view value) {
+    if (!value.empty() && value != "-") reported.insert(name);
+  });
 }
 
 std::vector<Column> dashboardColumns(std::string_view selected, const GpuTelemetrySnapshot& gpu, bool fahrenheit) {
@@ -443,11 +519,14 @@ int run(int argc, char** argv) {
 #endif
   interrupted = 0;
   const auto previous = std::signal(SIGINT, stop);
-  const auto inventory = detectBenchmarkGpus();
   const auto selected = [&](char group) { return opts.groups.find(group) != std::string::npos; };
+  if (selected('i')) configureIntelEuProfiling(Config::load().intelEuProfiling);
+  const auto inventory = detectBenchmarkGpus();
   ncurses::GpuReader reader(inventory.nvmlCount, inventory.drm,
                             {.smActivity = selected('u'),
                              .pcieTraffic = selected('t') || selected('x'),
+                             .intelBandwidth = selected('i'), .intelRas = selected('e') || selected('q'),
+                             .intelEu = selected('i'),
                              .counters = {.power = selected('b'), .durations = selected('r'),
                                           .pcieLink = selected('l') || selected('x'), .media = selected('a'),
                                           .fan = selected('f'), .throttling = selected('v')}});

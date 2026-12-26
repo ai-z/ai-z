@@ -3,6 +3,7 @@
 #include "nvidia_specs.h"
 #include "../bench/gpu_identity.h"
 #include "../metrics/gpu_inventory.h"
+#include "../metrics/intel_gpu.h"
 
 #include <aiz/dyn/cuda.h>
 #include <aiz/metrics/amd_adlx.h>
@@ -220,6 +221,7 @@ GpuInventory detectGpus() {
     if (info.adapterLuid) {
       const auto luid = *info.adapterLuid;
       device.luid = (static_cast<std::uint64_t>(luid.highPart) << 32) | luid.lowPart;
+      if (device.vendor == GpuVendor::Intel) device.pciSlotName = intelPciForLuid(*device.luid);
     }
     adapters.push_back(std::move(device));
   }
@@ -329,6 +331,14 @@ static void appendDxgiGpus(std::vector<std::string>& lines, const std::vector<Dx
       }
     }
 
+    if (bench::gpuVendor(gpu.vendorId) == GpuVendor::Intel && gpu.adapterLuid) {
+      const auto luid = *gpu.adapterLuid;
+      auto pci = intelPciForLuid((static_cast<std::uint64_t>(luid.highPart) << 32) | luid.lowPart);
+      if (!pci.empty()) {
+        lines.push_back(indent + std::string("PCI address: ") + pci);
+        appendIntelSpecs(lines, pci);
+      }
+    }
     if (bench::gpuVendor(gpu.vendorId) == GpuVendor::Amd) {
       auto specs = hw::readAdlxSpecs(gpu.adapterLuid);
       if (gpu.deviceId < UINT16_MAX) specs.deviceId = gpu.deviceId;

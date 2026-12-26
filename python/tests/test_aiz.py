@@ -263,11 +263,23 @@ def test_gpu_sensor_fields():
                 "vr_gfx_temp_c", "vr_soc_temp_c", "vr_mem_temp_c", "visible_vram_used_gib",
                 "visible_vram_total_gib", "sample_cycles", "prochot_cycles", "ppt_cycles",
                 "socket_thermal_cycles", "vr_thermal_cycles", "hbm_thermal_cycles",
+                "compute_util_pct", "render_util_pct", "copy_util_pct",
+                "media_enhancement_util_pct", "three_d_util_pct", "eu_active_pct",
+                "eu_stall_pct", "eu_idle_pct", "memory_read_mbps",
+                "memory_write_mbps", "memory_bandwidth_pct", "xe_link_rx_mbps",
+                "xe_link_tx_mbps", "package_power_watts", "package_energy_mj",
+                "power_burst_watts", "power_peak_watts", "board_temp_c",
+                "power_max_limit_watts", "vram_free_gib",
+                "offline_memory_pages", "ecc_enabled", "device_health",
+                "regulator_temp_c", "throttle_reason",
                 "gtt_used_gib", "gtt_total_gib", "ecc_correctable",
                 "ecc_uncorrectable", "ecc_deferred", "pcie_link_gen",
                 "pcie_link_width", "pcie_capacity_gbps", "pcie_total_gbps",
                 "pcie_rx_mbps", "pcie_tx_mbps"):
         assert getattr(empty, key) is None
+    assert empty.engine_util_pct == {}
+    assert empty.xe_link_mbps == {}
+    assert empty.ras_errors == {}
 
     for index, gpu in enumerate(aiz.sample_all_gpus()):
         assert gpu.index == index

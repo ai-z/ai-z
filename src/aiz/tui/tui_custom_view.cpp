@@ -127,6 +127,33 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
     case ViewMetric::GpuGttUsed: return gpu ? number(gpu->gttUsedGiB, "GiB") : Reading{};
     case ViewMetric::GpuGttTotal: return gpu ? number(gpu->gttTotalGiB, "GiB") : Reading{};
     case ViewMetric::GpuVideo: return gpu ? number(gpu->videoActivityPct, "%") : Reading{};
+    case ViewMetric::GpuCompute: return gpu ? number(gpu->computeUtilPct, "%") : Reading{};
+    case ViewMetric::GpuRender: return gpu ? number(gpu->renderUtilPct, "%") : Reading{};
+    case ViewMetric::GpuCopy: return gpu ? number(gpu->copyUtilPct, "%") : Reading{};
+    case ViewMetric::GpuMediaEnhancement: return gpu ? number(gpu->mediaEnhancementUtilPct, "%") : Reading{};
+    case ViewMetric::GpuThreeD: return gpu ? number(gpu->threeDUtilPct, "%") : Reading{};
+    case ViewMetric::GpuEuActive: return gpu ? number(gpu->euActivePct, "%") : Reading{};
+    case ViewMetric::GpuEuStall: return gpu ? number(gpu->euStallPct, "%") : Reading{};
+    case ViewMetric::GpuEuIdle: return gpu ? number(gpu->euIdlePct, "%") : Reading{};
+    case ViewMetric::GpuMemoryRead: return gpu ? number(gpu->memoryReadMBps, "MB/s") : Reading{};
+    case ViewMetric::GpuMemoryWrite: return gpu ? number(gpu->memoryWriteMBps, "MB/s") : Reading{};
+    case ViewMetric::GpuMemoryBandwidth: return gpu ? number(gpu->memoryBandwidthPct, "%") : Reading{};
+    case ViewMetric::GpuXeRx: return gpu ? number(gpu->xeLinkRxMBps, "MB/s") : Reading{};
+    case ViewMetric::GpuXeTx: return gpu ? number(gpu->xeLinkTxMBps, "MB/s") : Reading{};
+    case ViewMetric::GpuPackagePower: return gpu ? number(gpu->packagePowerWatts, "W") : Reading{};
+    case ViewMetric::GpuPackageEnergy: return gpu && gpu->packageEnergyMilliJoules ? text(std::to_string(*gpu->packageEnergyMilliJoules) + " mJ") : Reading{};
+    case ViewMetric::GpuBurst: return gpu ? number(gpu->powerBurstWatts, "W") : Reading{};
+    case ViewMetric::GpuPeak: return gpu ? number(gpu->powerPeakWatts, "W") : Reading{};
+    case ViewMetric::GpuMaxLimit: return gpu ? number(gpu->powerMaxLimitWatts, "W") : Reading{};
+    case ViewMetric::GpuVramFree: return gpu ? number(gpu->vramFreeGiB(), "GiB") : Reading{};
+    case ViewMetric::GpuBoardTemp: return gpu ? number(gpu->boardTempC, degreesC) : Reading{};
+    case ViewMetric::GpuRegulatorTemp: return gpu ? number(gpu->regulatorTempC, degreesC) : Reading{};
+    case ViewMetric::GpuThrottleReason: return gpu ? text(gpu->throttleReason) : Reading{};
+    case ViewMetric::GpuOfflinePages:
+      return gpu && gpu->offlineMemoryPages ? text(std::to_string(*gpu->offlineMemoryPages)) : Reading{};
+    case ViewMetric::GpuEccEnabled:
+      return gpu && gpu->eccEnabled ? text(*gpu->eccEnabled ? "Yes" : "No") : Reading{};
+    case ViewMetric::GpuHealth: return gpu && gpu->deviceHealth ? text(*gpu->deviceHealth) : Reading{};
     case ViewMetric::GpuThrottled:
       return gpu && gpu->throttled ? text(*gpu->throttled ? "Yes" : "No") : Reading{};
     case ViewMetric::GpuEccCorrected:
@@ -176,6 +203,22 @@ const DashboardSeries* timelineFor(const TuiState& state, ViewMetric metric, Bin
     case ViewMetric::GpuFanRpm: return gpu ? &gpu->fanRpm : nullptr;
     case ViewMetric::GpuFanPct: return gpu ? &gpu->fanPct : nullptr;
     case ViewMetric::GpuGttUsed: return gpu ? &gpu->gttUsedGiB : nullptr;
+    case ViewMetric::GpuCompute: return gpu ? &gpu->computeUtilPct : nullptr;
+    case ViewMetric::GpuRender: return gpu ? &gpu->renderUtilPct : nullptr;
+    case ViewMetric::GpuCopy: return gpu ? &gpu->copyUtilPct : nullptr;
+    case ViewMetric::GpuMediaEnhancement: return gpu ? &gpu->mediaEnhancementUtilPct : nullptr;
+    case ViewMetric::GpuThreeD: return gpu ? &gpu->threeDUtilPct : nullptr;
+    case ViewMetric::GpuEuActive: return gpu ? &gpu->euActivePct : nullptr;
+    case ViewMetric::GpuEuStall: return gpu ? &gpu->euStallPct : nullptr;
+    case ViewMetric::GpuEuIdle: return gpu ? &gpu->euIdlePct : nullptr;
+    case ViewMetric::GpuMemoryRead: return gpu ? &gpu->memoryReadMBps : nullptr;
+    case ViewMetric::GpuMemoryWrite: return gpu ? &gpu->memoryWriteMBps : nullptr;
+    case ViewMetric::GpuMemoryBandwidth: return gpu ? &gpu->memoryBandwidthPct : nullptr;
+    case ViewMetric::GpuXeRx: return gpu ? &gpu->xeLinkRxMBps : nullptr;
+    case ViewMetric::GpuXeTx: return gpu ? &gpu->xeLinkTxMBps : nullptr;
+    case ViewMetric::GpuPackagePower: return gpu ? &gpu->packagePowerWatts : nullptr;
+    case ViewMetric::GpuBoardTemp: return gpu ? &gpu->boardTempC : nullptr;
+    case ViewMetric::GpuRegulatorTemp: return gpu ? &gpu->regulatorTempC : nullptr;
     case ViewMetric::GpuVideo: return gpu ? &gpu->videoActivityPct : nullptr;
     case ViewMetric::GpuPcieRx: return gpu ? &gpu->pcieRx : nullptr;
     case ViewMetric::GpuPcieTx: return gpu ? &gpu->pcieTx : nullptr;
@@ -553,6 +596,7 @@ int dmonTable(const CustomCanvas* canvas, const TuiState& state, const Config& c
   int widest = 0;
   for (int i = 0; i < static_cast<int>(fields.size()); ++i) {
     if (!node.dmonVisible.empty() && !node.dmonVisible[i]) continue;
+    if (!state.dmon.available(fields[i].name, focus)) continue;
     visible.push_back(i);
     if (overview) fields[i].width = std::min(fields[i].width, 7);
     for (const auto& row : rows)
@@ -560,7 +604,10 @@ int dmonTable(const CustomCanvas* canvas, const TuiState& state, const Config& c
     widest = std::max(widest, fields[i].width);
   }
   const int columns = static_cast<int>(visible.size());
-  if (!columns) return height;
+  if (!columns) {
+    if (canvas) canvas->text(x, y, w, msg::tr(MsgId::CustomUnavailable), Style::Muted);
+    return height;
+  }
   const int indexWidth = std::max(3, static_cast<int>(std::to_string(count - 1).size()));
   // On narrow screens preserve the full counter before reserving space for time.
   int timeRoom = w - indexWidth - widest - 2;
@@ -642,12 +689,14 @@ int layout(const ViewNode& node, const TuiState& state, const Config& cfg, const
   if (node.type == ViewWidget::GpuVideoBars) {
     // Keep explicitly requested encoder/decoder metrics independent. Only
     // this widget changes which bars it draws for the current adapter.
+    static const ViewNode media{.type = ViewWidget::Bar, .label = "Media", .metric = ViewMetric::GpuVideo};
     static const ViewNode video{.type = ViewWidget::Bar, .label = "Video (VCN)", .metric = ViewMetric::GpuVideo};
     static const ViewNode encoder{.type = ViewWidget::Bar, .label = "Encoder", .metric = ViewMetric::GpuEncoderUsage};
     static const ViewNode decoder{.type = ViewWidget::Bar, .label = "Decoder", .metric = ViewMetric::GpuDecoderUsage};
     if (binding.gpu < state.customGpuCount && binding.gpu < state.latest.gpus.size() &&
         state.latest.gpus[binding.gpu].hasCombinedVideoOnly()) {
-      return layout(video, state, cfg, canvas, binding, x, y, w);
+      const auto& bar = intelMediaSource(state.latest.gpus[binding.gpu]) ? media : video;
+      return layout(bar, state, cfg, canvas, binding, x, y, w);
     }
     const int first = layout(encoder, state, cfg, canvas, binding, x, y, w);
     return first + layout(decoder, state, cfg, canvas, binding, x, y + first, w);

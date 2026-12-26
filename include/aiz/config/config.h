@@ -89,6 +89,7 @@ struct Config {
   // Sampling
   std::uint32_t refreshMs = 500;
   std::uint32_t timelineSamples = 120;
+  bool intelEuProfiling = false;
 
   bool fahrenheit = false;
   std::string language;  // Empty follows the system locale.

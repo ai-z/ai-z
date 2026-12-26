@@ -44,7 +44,27 @@ TEST_CASE("Config::load returns defaults when no config exists") {
   REQUIRE(cfg.showVramBars == true);
   REQUIRE(cfg.refreshMs == 500);
   REQUIRE(cfg.timelineSamples == 120);
+  REQUIRE(!cfg.intelEuProfiling);
   REQUIRE(cfg.timelineAgg == aiz::TimelineAgg::Max);
+}
+
+TEST_CASE("Intel EU profiling survives saved config and unrelated invalid display values") {
+  const auto temp = makeTempDir();
+  setEnvVar("XDG_CONFIG_HOME", temp.string());
+  fs::create_directories(temp / "ai-z");
+  std::ofstream(temp / "ai-z/config.ini") << "refreshMs=bad\ntimelineSamples=\npeakWindowSec=999999999999999999999\n"
+                                            "intelEuProfiling=yes\n";
+  auto cfg = aiz::Config::load();
+  REQUIRE(cfg.intelEuProfiling);
+  REQUIRE(cfg.refreshMs == 500);
+  REQUIRE(cfg.timelineSamples == 120);
+  REQUIRE(cfg.peakWindowSec == 30);
+  REQUIRE(cfg.save());
+  REQUIRE(aiz::Config::load().intelEuProfiling);
+  cfg.intelEuProfiling = false;
+  REQUIRE(cfg.save());
+  REQUIRE(!aiz::Config::load().intelEuProfiling);
+  fs::remove_all(temp);
 }
 
 TEST_CASE("Config::load parses basic toggles and backward-compat keys") {

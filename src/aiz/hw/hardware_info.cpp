@@ -27,7 +27,7 @@
 #include "../dyn/opencl_library.h"
 #include "../dyn/rocm_library.h"
 #include "../metrics/gpu_inventory.h"
-#include <aiz/metrics/intel_level_zero.h>
+#include "../metrics/intel_gpu.h"
 #include "../bench/gpu_devices.h"
 
 namespace aiz {
@@ -138,6 +138,7 @@ GpuDetails readDrmGpuDetails(const GpuInventory& inventory, unsigned index) {
   }
   details.memoryGiB = static_cast<double>(bytes) / (1ULL << 30);
   if (dev->vendor == GpuVendor::Intel) {
+    if (details.name.empty()) details.name = intelDeviceName(dev->pciSlotName);
     if (!bytes && !dev->pciSlotName.empty()) {
       if (auto memory = readIntelLevelZeroMemoryForPci(dev->pciSlotName)) details.memoryGiB = memory->totalGiB;
     }
@@ -187,6 +188,7 @@ static void appendDrmGpuDetails(HardwareInfo& info, const GpuInventory& inventor
       lines.push_back(" Memory: " + size.str());
       if (i == 0) info.vramSummary = size.str();
     }
+    if (dev.vendor == GpuVendor::Intel) appendIntelSpecs(lines, dev.pciSlotName);
     if (dev.vendor == GpuVendor::Amd) {
       auto specs = hw::readAmdSmiSpecs(dev.pciSlotName);
       hw::fillAmdLinuxSpecs(specs, dev);

@@ -14,6 +14,9 @@
     "label": { "type": "string", "minLength": 1, "maxLength": 80 },
     "percentMetric": {
       "enum": [
+        "gpu.compute.usage", "gpu.render.usage", "gpu.copy.usage", "gpu.media.enhancement",
+        "gpu.3d.usage", "gpu.eu.active", "gpu.eu.stall", "gpu.eu.idle",
+        "gpu.memory.bandwidth",
         "llm.kv.usage", "cpu.usage", "cpu.hottestCore", "cpu.core.usage", "ram.usage", "gpu.usage", "gpu.vram.usage",
         "gpu.memory.activity", "gpu.encoder.usage", "gpu.decoder.usage", "gpu.fan.usage", "gpu.video.activity"
       ]
@@ -23,6 +26,10 @@
         "cpu.usage", "cpu.hottestCore", "ram.usage", "gpu.usage", "gpu.power",
         "gpu.memory.activity", "gpu.encoder.usage", "gpu.decoder.usage",
         "gpu.temperature.hotspot", "gpu.temperature.memory", "gpu.voltage", "gpu.fan.rpm", "gpu.fan.usage", "gpu.gtt.used", "gpu.video.activity",
+        "gpu.compute.usage", "gpu.render.usage", "gpu.copy.usage", "gpu.media.enhancement",
+        "gpu.3d.usage", "gpu.eu.active", "gpu.eu.stall", "gpu.eu.idle",
+        "gpu.memory.read", "gpu.memory.write", "gpu.memory.bandwidth", "gpu.xelink.rx",
+        "gpu.xelink.tx", "gpu.power.package", "gpu.temperature.board", "gpu.temperature.regulator",
         "gpu.memory.clock", "gpu.pcie.rx", "gpu.pcie.tx", "gpu.pcie.total",
         "llm.generation", "llm.prompt", "disk.read", "disk.write", "network.rx", "network.tx"
       ]
@@ -36,6 +43,8 @@
             "llm.engine", "llm.model", "llm.source", "llm.lastGeneration", "llm.lastPrompt",
             "llm.active", "llm.queued", "llm.ttft", "llm.context.used", "llm.context.size",
             "cpu.name", "cpu.temperature", "cpu.core.id", "ram.summary", "gpu.index",
+            "gpu.energy.package", "gpu.power.burst", "gpu.power.peak", "gpu.power.max_limit", "gpu.vram.free", "gpu.throttle.reason",
+            "gpu.memory.offline", "gpu.ecc.enabled", "gpu.health",
             "gpu.power.limit", "gpu.gtt.total", "gpu.throttled", "gpu.ecc.correctable", "gpu.ecc.uncorrectable", "gpu.ecc.deferred",
             "gpu.pcie.link", "gpu.pcie.capacity", "gpu.pcie.status",
             "gpu.name", "gpu.temperature", "gpu.clock", "gpu.vram.used", "gpu.vram.total"
@@ -127,7 +136,7 @@
       "additionalProperties": false,
       "properties": {
         "type": { "const": "dmon" },
-        "groups": { "type": "string", "pattern": "^(all|[pucmtevfbrlahx]+)$", "maxLength": 80, "default": "all" }
+        "groups": { "type": "string", "pattern": "^(all|[pucmtevfbrlahxiq]+)$", "maxLength": 80, "default": "all" }
       }
     },
     "inferencePanel": {

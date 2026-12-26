@@ -20,9 +20,15 @@ struct IntelAdapterPciIds {
   std::uint32_t deviceId = 0;
   std::uint32_t revisionId = 0;
   std::uint32_t subSysId = 0;
+  std::optional<IntelAdapterLuid> luid;
 };
 
 struct IgclGpuTelemetry {
+  std::optional<double> mediaActivityPct;
+  std::optional<unsigned> voltageMv;
+  std::optional<unsigned> memVoltageMv;
+  std::optional<std::uint64_t> energyMilliJoules;
+  std::optional<bool> throttled;
   std::optional<double> gpuUtilPct;
   std::optional<double> tempC;
   std::optional<double> powerW;

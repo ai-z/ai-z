@@ -24,7 +24,7 @@ std::optional<AmdPcieLink> amdLinkFromSpeed(std::uint64_t speedTenths, std::uint
   return std::nullopt;
 }
 
-std::optional<AmdPcieLink> readAmdSysfsLink(const std::filesystem::path& path, bool maximum) {
+std::optional<AmdPcieLink> readSysfsPcieLink(const std::filesystem::path& path, bool maximum) {
   std::ifstream speedFile(path / (maximum ? "max_link_speed" : "current_link_speed"));
   std::ifstream widthFile(path / (maximum ? "max_link_width" : "current_link_width"));
   double speed;
@@ -263,7 +263,7 @@ AmdPcieReading AmdPcieSampler::sample(const std::filesystem::path& device, AmdSm
     if (sensors->pcieCombinedGBps) result.combinedGBps = sensors->pcieCombinedGBps;
   }
   // A guest's virtual root port can report a different speed from the GPU.
-  if (!result.link) result.link = readAmdSysfsLink(device, false);
+  if (!result.link) result.link = readSysfsPcieLink(device, false);
   if (traffic == Traffic::Skip) return result;
 
   using namespace std::chrono_literals;

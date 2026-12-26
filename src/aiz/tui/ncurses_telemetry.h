@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../metrics/nvidia_counters.h"
+#include "../metrics/intel_gpu.h"
 #include <aiz/metrics/ram_usage.h>
 #include <aiz/tui/telemetry.h>
 
@@ -30,7 +31,9 @@ struct GpuTelemetry : GpuTelemetrySnapshot {
 
 std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, nvml::CounterSelection selected);
 #if defined(AI_Z_PLATFORM_WINDOWS)
-std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::optional<std::uint64_t> luid);
+std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::optional<std::uint64_t> luid,
+                                                     const std::string& pci = {}, IntelGpuSampler* sampler = nullptr,
+                                                     IntelReadOptions options = {});
 #endif
 
 // Returns one representative package temperature per detected CPU device.

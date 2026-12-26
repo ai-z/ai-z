@@ -51,6 +51,22 @@ Combine metric groups with `-s`. The default is `puc`. Use `-s all` for every gr
 | `a` | JPEG and optical flow utilization in percent, and video clock in MHz |
 | `h` | AMD firmware sample count and cycles under power and thermal limits |
 | `x` | Graphics, SoC and memory voltages, regulator temperatures, SoC, fabric and DCLK clocks, CPU-visible VRAM and GTT, PCIe capacity, load and status |
+| `i` | Intel engine and execution unit (EU) activity, memory and Xe Link bandwidth, package power and energy, burst and peak power limits, board and regulator temperatures, throttle reasons |
+| `q` | Intel RAS errors, offline memory pages, ECC mode and device health. `_cor` means correctable and `_unc` means uncorrectable. Group `e` shows memory ECC counts. |
+
+For Intel GPUs, try `ai-z dmon -s uciq -c 3 --csv`. AI-Z loads Level Zero Sysman at runtime. Linux also uses `xe` or `i915` sysfs and hwmon. Windows uses IGCL to match the adapter. Available counters depend on the driver, hardware and permissions. The first poll primes rate counters. A single snapshot or Python call takes a short extra sample when needed.
+
+The `engsrc` column shows `device` for Sysman engine counters. When these counters are unavailable on Linux, `clients` covers only DRM clients that AI-Z can read through `/proc`. Work from other users or short-lived processes may be missing. Snapshots and Python mark this fallback with `+fdinfo` in `source`. The GPU utilization column stays independent.
+
+Group `i` also shows free VRAM in MiB (`free`) and the maximum configurable card power limit in watts (`maxlim`). Group `q` reports cache and non-compute totals (`cache_tot`, `noncomp_tot`) when both error counts are available.
+
+`memrd` and `memwr` use decimal MB/s. `membw` divides their sum by peak bandwidth and stays unavailable when the driver omits the peak. `vram` measures occupied capacity. `xerx` and `xetx` sum reporting Xe Link ports. `pkgpwr` and `pkgmj` cover the GPU package. Keep them separate from card power and energy. `reason` can combine multiple GPU clock limits, such as `PL1+thermal`.
+
+For native Level Zero execution unit profiling, open **F4 → Sampling → Intel EU profiling**, press **Space** to enable it, then **S** to save and restart AI-Z. You can also set `intelEuProfiling=true` in `config.ini`. It defaults to off and applies to dashboards, `dmon` group `i` and snapshots.
+
+An explicit `ZET_ENABLE_METRICS=0` or `ZET_ENABLE_METRICS=1` overrides the saved setting at startup. The driver must expose a compatible time-based metric group and grant access to GPU performance counters. A competing profiler may already hold them. See [Linux Xe permissions](gpus/intel.md#linux-xe-permissions) for a one-time test.
+
+`euact`, `eustall` and `euidle` show the percentages of time execution units spend active, stalled and idle. AI-Z reads EU or XVE counters directly. It calculates idle time as 100% minus active and stalled time when the driver supplies only those two percentages. The first poll opens the stream. The `ai-z dmon` command prints `-` for missing readings.
 
 On AMD Linux systems, try `ai-z dmon -s ubalhx -c 2 --csv`. The `pstate` column can show a policy such as `auto`. For the units and interpretation of `h` and `x`, see [AMD GPUs on Linux](amd-linux.md).
 
@@ -71,6 +87,8 @@ ai-z --snapshot > snapshot.json
 The JSON object contains a UTC `timestamp` and a `devices` array. Select entries by `device_type`. Readings include unit strings and absent fields mean unavailable data. For GPUs, `vram_util` and the legacy `mem_util` describe occupied capacity. `memory_activity` describes memory controller activity.
 
 On supported GPUs, `energy` is in mJ, throttling durations such as `power_cap_time` are in ns, and `bar1_used` and `bar1_total` are in bytes.
+
+Intel snapshots include per-engine `engine_*` percentages, per-port `xe_link_port_*` rates in MB/s and `ras_*` integer counts. `memory_bandwidth_util` reports bandwidth saturation.
 
 ```python
 import json
