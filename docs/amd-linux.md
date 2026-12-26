@@ -8,6 +8,10 @@ AI-Z enumerates Linux DRM cards and matches AMD devices by PCI address. On mixed
 
 The collector tries [AMD SMI](https://rocm.docs.amd.com/projects/amdsmi/en/latest/reference/amdsmi-cpp-api/functions.html) first. Legacy ROCm SMI can supply missing utilization, VRAM, power and temperature. Linux `amdgpu` sysfs, hwmon and recognized firmware tables fill remaining fields. The source string identifies the primary collector. A sample can combine several sources. A reported zero is valid.
 
+Run `ai-z dmon -s ubalhx -c 2 --csv` to compare two samples. The power averaging window depends on the device. For multi-instance clocks AI-Z uses the first reported clock. For JPEG and VCN it uses the busiest reported engine when the driver supplies only per-engine activity. Combined video activity stays separate from encoder and decoder readings.
+
+On GPUs that expose firmware cycles, divide the change in `ppt` by the change in `samples` and multiply by 100 to get the percentage of samples limited by package power. Compare the same GPU, skip resets and require a positive change in `samples`. A cycle has no fixed duration in nanoseconds. Each GPU reports only the fields its driver and firmware support.
+
 ### Build options
 
 Both options default to enabled for a fresh Linux build. Run these commands from the repository root to enable them in an existing build.
@@ -42,6 +46,14 @@ GPU activity needs two valid samples. AI-Z measures changes in graphics and comp
 | `fan_rpm`, `fan_speed` | Tachometer RPM and PWM duty percentage |
 | `throttled` | Whether the firmware throttle mask is nonzero. The flag alone cannot diagnose overheating |
 | `video_activity`, `encoder_util`, `decoder_util` | Combined video activity and any independently reported engine percentages |
+| `soc_clock`, `fabric_clock`, `dclk` | SoC, fabric and DCLK frequencies in MHz |
+| `soc_voltage`, `mem_voltage` | SoC and memory voltages in mV |
+| `vr_gfx_temp`, `vr_soc_temp`, `vr_mem_temp` | Voltage regulator temperatures for graphics, SoC and memory in °C |
+| `visible_vram_used`, `visible_vram_total` | Used and total CPU-visible VRAM in GiB, a subset of VRAM |
+| `sample_cycles`, `prochot_cycles`, `ppt_cycles`, `socket_thermal_cycles`, `vr_thermal_cycles`, `hbm_thermal_cycles` | Cumulative AMD firmware sample count and cycles limited by PROCHOT, package power, socket, regulator or HBM temperature |
+| `power_average`, `power_instant`, `energy` | Average and instantaneous power in W, cumulative energy in mJ |
+| `jpeg_util`, `video_clock` | JPEG engine activity in percent and video VCLK in MHz |
+| `pcie_replay_count` | Cumulative PCIe replay count |
 | `gtt_used`, `gtt_total` | Graphics Translation Table memory in GiB |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | Counts from AMD SMI or, when available, the memory controller's RAS counters |
 | `pcie_gen`, `pcie_width`, `pcie_capacity` | Current link and theoretical GB/s per direction |
@@ -60,6 +72,14 @@ GPU activity needs two valid samples. AI-Z measures changes in graphics and comp
 | `fan_rpm`, `fan_pct` | Fan speed and PWM duty |
 | `throttled` | Boolean indicating a nonzero throttle mask |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | Combined multimedia activity and independent engine percentages when reported |
+| `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC, fabric and DCLK frequencies in MHz |
+| `soc_voltage_mv`, `mem_voltage_mv` | SoC and memory voltages in mV |
+| `vr_gfx_temp_c`, `vr_soc_temp_c`, `vr_mem_temp_c` | Voltage regulator temperatures for graphics, SoC and memory in °C |
+| `visible_vram_used_gib`, `visible_vram_total_gib` | Used and total CPU-visible VRAM in GiB, a subset of VRAM |
+| `sample_cycles`, `prochot_cycles`, `ppt_cycles`, `socket_thermal_cycles`, `vr_thermal_cycles`, `hbm_thermal_cycles` | Cumulative AMD firmware sample count and cycles limited by PROCHOT, package power, socket, regulator or HBM temperature |
+| `power_average_watts`, `power_instant_watts`, `energy_mj` | Average and instantaneous power in W, cumulative energy in mJ |
+| `jpeg_util_pct`, `video_clock_mhz` | JPEG engine activity in percent and video VCLK in MHz |
+| `pcie_replay_count` | Cumulative PCIe replay count |
 | `gtt_used_gib`, `gtt_total_gib` | GPU-mapped system memory in GiB |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | Device or memory controller error counts |
 | `pcie_link_gen`, `pcie_link_width`, `pcie_capacity_gbps` | Negotiated link and theoretical decimal GB/s each way |

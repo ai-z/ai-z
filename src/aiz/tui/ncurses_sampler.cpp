@@ -259,7 +259,7 @@ void GpuTelemetrySampler::run() {
       gpu = reader.read(i);
 #if defined(AI_Z_PLATFORM_WINDOWS)
       // The dashboard can also start with only a count from probeGpuCountFast.
-      if (!gpu) gpu = readWindowsGpuTelemetry(i, std::nullopt);
+      if (!gpu && linuxGpus_.empty() && nvmlCount_ == 0) gpu = readWindowsGpuTelemetry(i, std::nullopt);
 #endif
       if (!gpu || !gpu->pcieRxMBps || !gpu->pcieTxMBps) continue;
       const char* source = i < nvmlCount_ ? "nvml" : gpu->pcieEstimated ? "pcie_bw" : "level-zero";

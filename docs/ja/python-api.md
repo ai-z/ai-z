@@ -49,13 +49,18 @@
 | `gpu_clock_mhz`, `mem_clock_mhz` | グラフィックスとメモリのクロック（MHz） |
 | `temp_c`, `hotspot_c`, `memory_temp_c` | GPU、ジャンクション、メモリの温度（°C） |
 | `power_watts`, `power_limit_watts`, `voltage_mv` | 消費電力、電力上限、電圧 |
-| `power_average_watts`, `power_instant_watts`, `energy_mj` | 1 秒平均と瞬時の消費電力、ドライバーの読み込み以降の累積消費エネルギー（ミリジュール） |
+| `power_average_watts`, `power_instant_watts`, `energy_mj` | 平均と瞬時の消費電力（W）、累積消費エネルギー（mJ） |
 | `power_cap_ns`, `thermal_throttle_ns` | 電力と温度の制限が適用された累積時間（ナノ秒） |
 | `sw_thermal_slowdown_ns`, `hw_thermal_slowdown_ns`, `hw_power_brake_ns` | ソフトウェアとハードウェアによる熱スロットリング、外部電源による制限の累積時間（ナノ秒） |
-| `jpeg_util_pct`, `ofa_util_pct`, `video_clock_mhz` | JPEG デコーダーとオプティカルフローエンジンの稼働率（パーセント）、ビデオクロック周波数（MHz） |
+| `jpeg_util_pct`, `ofa_util_pct`, `video_clock_mhz` | JPEG とオプティカルフローエンジンの稼働率（パーセント）、ビデオクロック周波数（MHz） |
 | `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | リセット以降の PCIe 再送回数と BAR1 の使用量、総容量（バイト） |
 | `fan_rpm`, `fan_pct`, `throttled` | ファン回転数、デューティ比、スロットリングフラグ |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | 統合または個別のマルチメディア稼働率 |
+| `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC、ファブリック、DCLK の周波数（MHz） |
+| `soc_voltage_mv`, `mem_voltage_mv` | SoC とメモリの電圧（mV） |
+| `vr_gfx_temp_c`, `vr_soc_temp_c`, `vr_mem_temp_c` | グラフィックス、SoC、メモリの電圧レギュレーターの温度（°C） |
+| `visible_vram_used_gib`, `visible_vram_total_gib` | VRAM のうち CPU から見える領域の使用量と総容量（GiB） |
+| `sample_cycles`, `prochot_cycles`, `ppt_cycles`, `socket_thermal_cycles`, `vr_thermal_cycles`, `hbm_thermal_cycles` | AMD ファームウェアの総サンプル数と、PROCHOT、パッケージ電力、ソケット温度、電圧レギュレーター温度、HBM 温度による制限が作動したサイクル数 |
 | `gtt_used_gib`, `gtt_total_gib` | GPU にマップしたシステムメモリ（GiB） |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | ECC エラー数 |
 | `pcie_link_gen`, `pcie_link_width` | ネゴシエーション後の PCIe 世代とレーン数 |

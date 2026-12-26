@@ -51,7 +51,7 @@ TEST_CASE("dmon defaults to continuous sampling and accepts ordered GPU and metr
 TEST_CASE("dmon rejects malformed input instead of starting an endless stream") {
   for (const auto* arg : {"--id=", "--id=-1", "--id=2,", "--id=1,,2", "--count=0", "--count=2x",
                           "--count=-1", "--count=4294967296", "--delay=nan", "--delay=0", "--delay=1e12",
-                          "--select=x", "--select=", "--options=Z", "--format=json", "--format=csv,",
+                          "--select=z", "--select=", "--options=Z", "--format=json", "--format=csv,",
                           "-i", "-d", "-s", "-c", "--snapshot"}) {
     Options opts;
     REQUIRE(!parseArgs(opts, {arg}).empty());
@@ -228,4 +228,47 @@ TEST_CASE("dmon exposes extra board counters only in selected groups and preserv
                        "replays[count],bar1[MiB],bar1total[MiB]\n"
                        "0,P2,165.000,34.123,40.250,9007199254740993,123456789000,0,0,-,0,0,10,2100,4,8,42,1.00,16384.00\n"
                        "1,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-\n");
+}
+
+TEST_CASE("dmon reports AMD power policy, firmware cycles and board measurements per GPU") {
+  Options opts;
+  REQUIRE(parseArgs(opts, {"-s", "all"}).empty());
+  REQUIRE(opts.groups.ends_with("hx"));
+  REQUIRE(parseArgs(opts, {"-s", "bahx", "--csv", "-c", "1", "-i", "1,2"}).empty());
+  std::ostringstream out, error;
+  auto read = [](unsigned id) {
+    GpuTelemetry gpu;
+    if (id == 2) return gpu;
+    gpu.source = "amdgpu-sysfs";
+    gpu.pstate = "auto";
+    gpu.powerAverageWatts = 0;
+    gpu.powerInstantWatts = 11.5;
+    gpu.jpegUtilPct = 34;
+    gpu.videoClockMHz = 0;
+    gpu.sampleCycles = 7000;
+    gpu.pptCycles = 0;
+    gpu.socketThermalCycles = 32;
+    gpu.voltageMv = 650;
+    gpu.socVoltageMv = 815;
+    gpu.memVoltageMv = 1267;
+    gpu.vrGfxTempC = 27;
+    gpu.vrSocTempC = 23;
+    gpu.vrMemTempC = 28;
+    gpu.socClockMHz = 417;
+    gpu.fabricClockMHz = 582;
+    gpu.dclkMHz = 25;
+    gpu.visibleVramUsedGiB = 0;
+    gpu.visibleVramTotalGiB = 0.25;
+    gpu.gttUsedGiB = 1;
+    gpu.gttTotalGiB = 4;
+    return gpu;
+  };
+  REQUIRE(monitor(opts, mixedGpus(), read, out, error) == 0);
+  REQUIRE(out.str() == "gpu,pstate,limit[W],avgpwr[W],instpwr[W],energy[mJ],jpeg[%],ofa[%],vclk[MHz],"
+                       "samples[cycles],prochot[cycles],ppt[cycles],socketthm[cycles],vrthm[cycles],hbmthm[cycles],"
+                       "volt[mV],socvolt[mV],memvolt[mV],vrgfx[C],vrsoc[C],vrmem[C],socclk[MHz],fclk[MHz],dclk[MHz],"
+                       "visused[MiB],vistotal[MiB],gtt[MiB],gtttotal[MiB],cap[GB/s],link[%],pcie_mode\n"
+                       "1,auto,-,0.000,11.500,-,34,-,0,7000,-,0,32,-,-,650,815,1267,27,23,28,417,582,25,"
+                       "0,256,1024,4096,-,-,-\n"
+                       "2,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-\n");
 }

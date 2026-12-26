@@ -262,6 +262,9 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::HwPci: return L"PCI address";
     case MsgId::HwPeak: return L"Peak compute";
     case MsgId::HwArch: return L"Architecture";
+    case MsgId::HwComputeUnits: return L"Compute units";
+    case MsgId::HwMemoryType: return L"Memory type";
+    case MsgId::HwMemoryVendor: return L"Memory vendor";
     case MsgId::HwDeviceId: return L"Device ID";
     case MsgId::HwBus: return L"Memory bus";
     case MsgId::HwPowerLimit: return L"Power limit";
@@ -541,6 +544,9 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::HwPci: return L"PCI 地址";
     case MsgId::HwPeak: return L"峰值算力";
     case MsgId::HwArch: return L"架构";
+    case MsgId::HwComputeUnits: return L"计算单元";
+    case MsgId::HwMemoryType: return L"显存类型";
+    case MsgId::HwMemoryVendor: return L"显存厂商";
     case MsgId::HwDeviceId: return L"设备 ID";
     case MsgId::HwBus: return L"显存位宽";
     case MsgId::HwPowerLimit: return L"功率限制";

@@ -1,4 +1,5 @@
 #include <aiz/hw/hardware_info.h>
+#include "amd_specs.h"
 #include "nvidia_specs.h"
 
 #include <array>
@@ -185,6 +186,11 @@ static void appendDrmGpuDetails(HardwareInfo& info, const GpuInventory& inventor
       if (details.openClMemory) size << " (OpenCL global memory)";
       lines.push_back(" Memory: " + size.str());
       if (i == 0) info.vramSummary = size.str();
+    }
+    if (dev.vendor == GpuVendor::Amd) {
+      auto specs = hw::readAmdSmiSpecs(dev.pciSlotName);
+      hw::fillAmdLinuxSpecs(specs, dev);
+      hw::appendAmdSpecs(lines, specs);
     }
   }
 }

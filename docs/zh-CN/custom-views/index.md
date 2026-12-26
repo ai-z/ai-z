@@ -108,7 +108,7 @@ AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timeli
 - 按 `↑` 或 `↓` 逐行查看历史记录，或按 `Page Up` 和 `Page Down` 翻页。回到底部后，表格会继续自动跟随最新读数。
 - 按 `V` 单独选择指标。`Tab` 跳到下一组，按 `Space` 切换当前指标的显示状态，`S` 保存。选择会应用到全部历史记录。
 
-DMON 默认显示 [`ai-z dmon -s all`](../cli.md#gpu-monitoring) 的所有列，以及电压、GTT 内存、PCIe 容量、负载和计数器状态。不可用的读数显示为 `-`。在 JSON 的重复块外使用 `{"type":"dmon","groups":"all"}`。可按显示顺序用组字母替换 `all`，例如 `pucmt`。仪表盘专用的 `x` 组包含额外的传感器读数。
+DMON 使用与 [`ai-z dmon -s all`](../cli.md#gpu-monitoring) 相同的分组。短横线（`-`）表示读数不可用。在 JSON 的重复块外使用 `{"type":"dmon","groups":"all"}`。可按显示顺序用组字母替换 `all`，例如 `baxh` 显示功耗、媒体引擎、额外的板卡和链路传感器以及 AMD 降频周期数。
 
 [![自定义视图菜单，左侧为 H. Bars 和三个用户仪表盘，右侧为编程助手提示词示例](../../../screenshots/custom-menu.png)](../../../screenshots/custom-menu.png)
 

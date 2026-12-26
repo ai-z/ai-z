@@ -108,7 +108,7 @@ Press `3` to open **DMON**. It lists GPU indices and names, then appends a times
 - Press `↑` or `↓` to review individual rows, or `Page Up` and `Page Down` to move by a screen. Return to the bottom to resume following live samples.
 - Press `V` to choose individual metrics. Use `Tab` to jump between sections, `Space` to toggle a metric and `S` to save. The selection applies to the entire history.
 
-DMON enables all columns from [`ai-z dmon -s all`](../cli.md#gpu-monitoring) plus voltage, GTT memory, PCIe capacity, load and counter status. A dash (`-`) means unavailable. In JSON, use `{"type":"dmon","groups":"all"}` outside repeats. Replace `all` with group letters in display order, such as `pucmt`. The dashboard adds group `x` for the extra sensors.
+DMON uses the same groups as [`ai-z dmon -s all`](../cli.md#gpu-monitoring). A dash (`-`) means unavailable. In JSON, use `{"type":"dmon","groups":"all"}` outside repeats. Replace `all` with group letters in display order. For example, `baxh` shows power, media, extra board and link sensors, and AMD throttle cycles.
 
 [![Custom menu with H. Bars and three user dashboards on the left and example coding assistant prompts on the right](../../screenshots/custom-menu.png)](../../screenshots/custom-menu.png)
 

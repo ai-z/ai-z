@@ -49,13 +49,18 @@
 | `gpu_clock_mhz`, `mem_clock_mhz` | 图形和显存频率（MHz） |
 | `temp_c`, `hotspot_c`, `memory_temp_c` | GPU、结点和显存温度（°C） |
 | `power_watts`, `power_limit_watts`, `voltage_mv` | 功耗、功耗上限和电压 |
-| `power_average_watts`, `power_instant_watts`, `energy_mj` | 一秒平均功耗、瞬时功耗和驱动加载以来的累计能耗（毫焦耳） |
+| `power_average_watts`, `power_instant_watts`, `energy_mj` | 平均和瞬时功耗（W）以及累计能耗（mJ） |
 | `power_cap_ns`, `thermal_throttle_ns` | 功耗和温度限制策略的累计生效时长（纳秒） |
 | `sw_thermal_slowdown_ns`, `hw_thermal_slowdown_ns`, `hw_power_brake_ns` | 软件和硬件热降频以及外部电源制动的累计时长（纳秒） |
-| `jpeg_util_pct`, `ofa_util_pct`, `video_clock_mhz` | JPEG 解码器和光流引擎利用率（百分比）以及视频时钟频率（MHz） |
+| `jpeg_util_pct`, `ofa_util_pct`, `video_clock_mhz` | JPEG 和光流引擎利用率（百分比）以及视频时钟频率（MHz） |
 | `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | 复位以来的 PCIe 重传次数以及 BAR1 占用量和总容量（字节） |
 | `fan_rpm`, `fan_pct`, `throttled` | 风扇转速、占空比和降频标志 |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | 合并或独立的多媒体活动率 |
+| `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC、互连和DCLK 频率（MHz） |
+| `soc_voltage_mv`, `mem_voltage_mv` | SoC 和显存电压（mV） |
+| `vr_gfx_temp_c`, `vr_soc_temp_c`, `vr_mem_temp_c` | 图形核心、SoC 和显存稳压器温度（°C） |
+| `visible_vram_used_gib`, `visible_vram_total_gib` | CPU 可见的显存已用量和总量（GiB），属于显存的一部分 |
+| `sample_cycles`, `prochot_cycles`, `ppt_cycles`, `socket_thermal_cycles`, `vr_thermal_cycles`, `hbm_thermal_cycles` | AMD 固件累计采样周期数，以及受 PROCHOT、封装功耗、芯片温度、稳压器温度或 HBM 温度限制的周期数 |
 | `gtt_used_gib`, `gtt_total_gib` | 映射给 GPU 的系统内存（GiB） |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | ECC 错误数 |
 | `pcie_link_gen`, `pcie_link_width` | 协商的 PCIe 代际和通道数 |

@@ -18,6 +18,8 @@ Check CPU physical and logical core counts, cache sizes and instruction sets. Fo
 
 Supported NVIDIA drivers can expose architecture, maximum clocks, memory bus width, L2 cache and PCIe link limits. Some desktop GeForce RTX models also show Tensor Core and RT Core generations, memory type and AV1 support. Fields depend on the model and what the driver reports.
 
+On Linux, AMD cards can show the GPU architecture (such as `gfx1201`), compute units, VRAM type and vendor, bus width, L2 and L3 caches, clock limits, power limits, PCIe speeds, VBIOS and AV1 support. AI-Z uses the AMD driver and, when available, AMD SMI. On Windows, ADLX can supply the architecture, driver version, memory type, peak bandwidth, PCIe link and VBIOS. The fields depend on the card, driver and permissions.
+
 | Reading | How to interpret it |
 | --- | --- |
 | Current PCIe link | Negotiated generation and lane count. Check again during a transfer if the link slows down at idle. |

@@ -59,7 +59,10 @@ void deviceFields(HardwareSection& device, std::vector<std::pair<std::string_vie
     bool detail = false;
   };
   static constexpr Property properties[] = {
-      {"Architecture", MsgId::HwArch}, {"CUDA Cores", MsgId::HwCudaCores}, {"Memory bus", MsgId::HwBus},
+      {"Architecture", MsgId::HwArch}, {"CUDA Cores", MsgId::HwCudaCores},
+      {"Compute units", MsgId::HwComputeUnits}, {"Memory type", MsgId::HwMemoryType}, {"Memory bus", MsgId::HwBus},
+      {"Memory vendor", MsgId::HwMemoryVendor, true},
+      {"Max Memory Bandwidth", MsgId::HwBandwidth},
       {"Max Memory Bandwidth (est.)", MsgId::HwBandwidth}, {"PCIe", MsgId::HwLink},
       {"Power limit", MsgId::HwPowerLimit}, {"Max Power Limit", MsgId::HwPower},
       {"Peak Performance", MsgId::HwPeak},
@@ -75,7 +78,8 @@ void deviceFields(HardwareSection& device, std::vector<std::pair<std::string_vie
   for (const auto& [key, value] : fields) {
     if (key == "PCIe max") maxLink = value;
     if (key == "Max Memory Data Rate" && !missing(value)) hasDataRate = true;
-    if (key == "L2 cache") add(device, L"L2 " + label(MsgId::HwCache), value);
+    if (key == "L2 cache" || key == "L3 cache")
+      add(device, wideText(key.substr(0, 2)) + L" " + label(MsgId::HwCache), value);
     if (key == "Native tensor inputs") device.nativeTensorInputs = wideText(value);
   }
   for (const auto& prop : properties) {
@@ -104,7 +108,7 @@ void deviceFields(HardwareSection& device, std::vector<std::pair<std::string_vie
   }
   if (!missing(maxLink)) device.fields.push_back({label(MsgId::HwMaxLink), linkText(maxLink)});
   for (const auto& [key, value] : fields) {
-    if (key == "L2 cache" || key == "PCIe max" || key == "Native tensor inputs") continue;
+    if (key == "L2 cache" || key == "L3 cache" || key == "PCIe max" || key == "Native tensor inputs") continue;
     if (key == "AV1") {
       const auto support = value == "Encode + decode" ? MsgId::HwAv1Both :
                            value == "Decode only" ? MsgId::HwAv1Decode : MsgId::HwUnsupported;

@@ -82,7 +82,6 @@ if (AI_Z_BUILD_CLI)
     ../src/aiz/agent.cpp
     ../src/aiz/dmon.cpp
     ../src/aiz/tui/ncurses_sampler.cpp
-    ../src/aiz/tui/ncurses_telemetry.cpp
     test_dmon.cpp
     test_cpu_bars.cpp
     test_monitoring.cpp

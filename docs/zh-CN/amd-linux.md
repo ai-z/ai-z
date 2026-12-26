@@ -8,6 +8,10 @@ AI-Z 枚举 Linux DRM 显卡并按 PCI 地址匹配 AMD 设备。混合系统上
 
 采集器优先尝试 [AMD SMI](https://rocm.docs.amd.com/projects/amdsmi/en/latest/reference/amdsmi-cpp-api/functions.html)。旧版 ROCm SMI 可补充使用率、显存、功耗和温度。其余字段由 Linux `amdgpu` 的 sysfs、hwmon 和可识别的固件表补齐。来源字符串标明主要采集器，一次采样可合并多个来源。零是有效值。
 
+运行 `ai-z dmon -s ubalhx -c 2 --csv` 可比较两次采样。功耗平均窗口取决于设备。时钟有多个实例时，AI-Z 使用首个可用读数。驱动仅提供各引擎的活动数据时，JPEG 和 VCN 分别取最忙引擎的利用率。视频综合活动与编码器和解码器的独立读数分开显示。
+
+在提供固件周期计数的 GPU 上，将 `ppt` 的增量除以 `samples` 的增量，再乘以 100，即可得到受封装功耗限制的采样占比。请比较同一块 GPU 的数据，跳过计数器重置的区间，并确保 `samples` 的增量为正。每个周期的纳秒数不固定。各 GPU 仅报告驱动和固件支持的字段。
+
 ### 构建选项 {#build-options}
 
 Linux 全新构建默认启用以下两个选项。在已有构建中启用时，请从仓库根目录执行以下命令。
@@ -42,6 +46,14 @@ GPU 活动率需要两个有效样本。AI-Z 根据图形和计算引擎时间�
 | `fan_rpm`, `fan_speed` | 风扇转速（RPM）和 PWM 占空比（%） |
 | `throttled` | 固件降频掩码是否非零。仅凭该标志无法判断过热 |
 | `video_activity`, `encoder_util`, `decoder_util` | 视频总活动率及单独报告的各引擎活动率 |
+| `soc_clock`, `fabric_clock`, `dclk` | SoC、互连和DCLK 频率（MHz） |
+| `soc_voltage`, `mem_voltage` | SoC 和显存电压（mV） |
+| `vr_gfx_temp`, `vr_soc_temp`, `vr_mem_temp` | 图形核心、SoC 和显存稳压器温度（°C） |
+| `visible_vram_used`, `visible_vram_total` | CPU 可见的显存已用量和总量（GiB），属于显存的一部分 |
+| `sample_cycles`, `prochot_cycles`, `ppt_cycles`, `socket_thermal_cycles`, `vr_thermal_cycles`, `hbm_thermal_cycles` | AMD 固件累计采样周期数，以及受 PROCHOT、封装功耗、芯片温度、稳压器温度或 HBM 温度限制的周期数 |
+| `power_average`, `power_instant`, `energy` | 平均和瞬时功耗（W）以及累计能耗（mJ） |
+| `jpeg_util`, `video_clock` | JPEG 引擎利用率（百分比）和视频 VCLK 频率（MHz） |
+| `pcie_replay_count` | PCIe 累计重传次数 |
 | `gtt_used`, `gtt_total` | 图形地址转换表（GTT）内存（GiB） |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | 来自 AMD SMI 或可用的内存控制器 RAS 计数器的计数 |
 | `pcie_gen`, `pcie_width`, `pcie_capacity` | 当前链路及单向理论带宽（GB/s） |
@@ -60,6 +72,14 @@ GPU 活动率需要两个有效样本。AI-Z 根据图形和计算引擎时间�
 | `fan_rpm`, `fan_pct` | 风扇转速和 PWM 占空比 |
 | `throttled` | 表示降频掩码是否非零的布尔值 |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | 多媒体总活动率及可用的独立引擎活动率 |
+| `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC、互连和DCLK 频率（MHz） |
+| `soc_voltage_mv`, `mem_voltage_mv` | SoC 和显存电压（mV） |
+| `vr_gfx_temp_c`, `vr_soc_temp_c`, `vr_mem_temp_c` | 图形核心、SoC 和显存稳压器温度（°C） |
+| `visible_vram_used_gib`, `visible_vram_total_gib` | CPU 可见的显存已用量和总量（GiB），属于显存的一部分 |
+| `sample_cycles`, `prochot_cycles`, `ppt_cycles`, `socket_thermal_cycles`, `vr_thermal_cycles`, `hbm_thermal_cycles` | AMD 固件累计采样周期数，以及受 PROCHOT、封装功耗、芯片温度、稳压器温度或 HBM 温度限制的周期数 |
+| `power_average_watts`, `power_instant_watts`, `energy_mj` | 平均和瞬时功耗（W）以及累计能耗（mJ） |
+| `jpeg_util_pct`, `video_clock_mhz` | JPEG 引擎利用率（百分比）和视频 VCLK 频率（MHz） |
+| `pcie_replay_count` | PCIe 累计重传次数 |
 | `gtt_used_gib`, `gtt_total_gib` | 映射给 GPU 的系统内存（GiB） |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | 设备或内存控制器错误数 |
 | `pcie_link_gen`, `pcie_link_width`, `pcie_capacity_gbps` | 协商的链路和各方向理论带宽（十进制 GB/s） |

@@ -8,9 +8,7 @@
 
 namespace aiz::dmon {
 
-inline constexpr std::string_view groups = "pucmtevfbrla";
-inline constexpr std::string_view dashboardGroups = "pucmtevfbrlax";
-static_assert(dashboardGroups.starts_with(groups));
+inline constexpr std::string_view groups = "pucmtevfbrlahx";
 
 struct Column {
   int width;

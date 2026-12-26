@@ -122,12 +122,12 @@
     },
     "dmon": {
       "type": "object",
-      "description": "Append a timestamped row per GPU at each poll. Scroll columns with the arrow keys and toggle individual metrics with V. Use dmon group letters, plus x for additional board and link readings. Place outside repeats.",
+      "description": "Append a timestamped row per GPU at each poll. Scroll columns with the arrow keys and toggle individual metrics with V. Use the group letters from ai-z dmon --help. Place outside repeats.",
       "required": ["type"],
       "additionalProperties": false,
       "properties": {
         "type": { "const": "dmon" },
-        "groups": { "type": "string", "pattern": "^(all|[pucmtevfbrlax]+)$", "maxLength": 80, "default": "all" }
+        "groups": { "type": "string", "pattern": "^(all|[pucmtevfbrlahx]+)$", "maxLength": 80, "default": "all" }
       }
     },
     "inferencePanel": {

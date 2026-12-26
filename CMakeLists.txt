@@ -109,6 +109,7 @@ set(AI_Z_CORE_SOURCES
   src/aiz/config/config.cpp
   src/aiz/dyn/cuda.cpp
   src/aiz/dyn/onnxruntime.cpp
+  src/aiz/hw/amd_specs.cpp
   src/aiz/hw/nvidia_specs.cpp
   src/aiz/metrics/cpu_usage.cpp
   src/aiz/metrics/disk_bandwidth.cpp
@@ -132,6 +133,7 @@ set(AI_Z_CORE_SOURCES
   src/aiz/bench/onnxruntime_bench.cpp
   src/aiz/bench/npu_bench.cpp
   src/aiz/metrics/gpu_sampler.cpp
+  src/aiz/tui/ncurses_telemetry.cpp
   src/aiz/snapshot/snapshot.cpp
   src/aiz/snapshot/json_writer.cpp
 )
@@ -146,6 +148,7 @@ if (AI_Z_PLATFORM_LINUX)
     src/aiz/platform/linux/metrics/disk_linux.cpp
     src/aiz/platform/linux/metrics/network_linux.cpp
     src/aiz/metrics/amd_rocm_smi.cpp
+    src/aiz/hw/amd_specs_linux.cpp
     src/aiz/metrics/amd_pcie.cpp
     src/aiz/metrics/amd_smi.cpp
     src/aiz/metrics/amd_process.cpp
@@ -236,10 +239,26 @@ if (AI_Z_PLATFORM_LINUX)
           (void)m.common_header.content_revision;
         }
       ]=] AI_Z_AMD_SMI_COMPATIBLE)
+      # Static memory and cache queries are optional on older SMI releases.
+      check_cxx_source_compiles([=[
+        #include <amd_smi/amdsmi.h>
+        int main() {
+          amdsmi_vram_info_t v{};
+          amdsmi_gpu_cache_info_t c{};
+          (void)sizeof(amdsmi_get_gpu_vram_info(nullptr, &v));
+          (void)sizeof(amdsmi_get_gpu_cache_info(nullptr, &c));
+          (void)v.vram_bit_width;
+          (void)c.cache[0].num_cache_instance;
+          (void)AMDSMI_VRAM_TYPE_GDDR6;
+        }
+      ]=] AI_Z_AMD_SMI_SPECS)
       cmake_pop_check_state()
       if (AI_Z_AMD_SMI_COMPATIBLE)
         target_include_directories(aiz-core SYSTEM PRIVATE "${AI_Z_AMD_SMI_INCLUDE_DIR}")
         target_compile_definitions(aiz-core PRIVATE AI_Z_HAS_AMD_SMI)
+        if (AI_Z_AMD_SMI_SPECS)
+          target_compile_definitions(aiz-core PRIVATE AI_Z_HAS_AMD_SMI_SPECS)
+        endif()
         message(STATUS "AMD SMI headers: ${AI_Z_AMD_SMI_INCLUDE_DIR} (runtime loaded)")
       endif()
     endif()
@@ -372,7 +391,6 @@ if (AI_Z_BUILD_CLI)
     src/aiz/tui/tui_custom_view.cpp
     # Shared helpers
     src/aiz/tui/ncurses_probe.cpp
-    src/aiz/tui/ncurses_telemetry.cpp
     src/aiz/tui/ncurses_bench.cpp
     src/aiz/tui/ncurses_bench_rows.cpp
     src/aiz/tui/ncurses_sampler.cpp

@@ -1,10 +1,12 @@
 #include "test_framework.h"
 #include "../src/aiz/bench/gpu_benchmarks.h"
 #include "../src/aiz/dyn/rocm_library.h"
+#include "../src/aiz/hw/amd_specs.h"
 #include "../src/aiz/metrics/amd_process.h"
 #include "../src/aiz/metrics/amd_smi.h"
 #include "../src/aiz/metrics/gpu_inventory.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -41,6 +43,83 @@ aiz::LinuxGpuDevice radeon(const std::string& slot) {
 }
 }  // namespace
 
+TEST_CASE("AMD hardware matches KFD by full PCI address and fills missing board specs") {
+  Fixture gpu;
+  auto device = radeon("0001:02:03.1");
+  device.sysfsDevicePath = gpu.root.string();
+  gpu.write("device", "0x7551\n");
+  gpu.write("vbios_version", " 113-EXAMPLE \n");
+  gpu.write("mem_info_vram_vendor", "samsung");
+  gpu.write("current_link_width", "8");
+  gpu.write("current_link_speed", "16.0 GT/s PCIe");
+  gpu.write("max_link_width", "16");
+  gpu.write("max_link_speed", "32.0 GT/s PCIe");
+  gpu.write("hwmon/hwmon1/name", "amdgpu");
+  gpu.write("hwmon/hwmon1/power1_cap", "275500000");
+  gpu.write("hwmon/hwmon1/power1_cap_min", "210000000");
+  gpu.write("hwmon/hwmon1/power1_cap_max", "300000000");
+  const auto nodes = gpu.root / "nodes";
+  const std::string card = "vendor_id 4098\ndevice_id 30033\nsimd_per_cu 2\n";
+  gpu.write("nodes/0/properties", card + "domain 0\nlocation_id 537\nsimd_count 32\n");
+  gpu.write("nodes/1/properties", card + "domain 1\nlocation_id 536\nsimd_count 96\n");
+  aiz::hw::AmdSpecs s;
+  aiz::hw::fillAmdLinuxSpecs(s, device, nodes);
+  REQUIRE(!s.computeUnits);
+  gpu.write("nodes/2/properties", card + "domain 1\nlocation_id 537\nsimd_count 128\ngfx_target_version 120001\n"
+                                         "max_engine_clk_fcompute 2350\n");
+  gpu.write("nodes/2/mem_banks/0/properties", "width 256\nmem_clk_max 1258\n");
+  gpu.write("nodes/2/caches/0/properties", "level 2\nsize 4096\n");
+  gpu.write("nodes/2/caches/1/properties", "level 2\nsize 4096\n");
+  gpu.write("nodes/2/caches/2/properties", "level 3\nsize 65536\n");
+  aiz::hw::fillAmdLinuxSpecs(s, device, nodes);
+  std::vector<std::string> lines;
+  aiz::hw::appendAmdSpecs(lines, s);
+  for (const auto* expected : {" Architecture: gfx1201", " Compute units: 64", " Memory bus: 256-bit",
+                               " Memory vendor: Samsung", " L2 cache: 8 MiB", " L3 cache: 64 MiB",
+                               " Max Graphics Clock: 2350 MHz", " Max Memory Clock: 1258 MHz",
+                               " Power limit: 275.5 W", " Power range: 210-300 W", " PCIe: 8x@4.0",
+                               " PCIe max: 16x@5.0", " Device ID: 0x7551", " VBIOS: 113-EXAMPLE"})
+    REQUIRE(std::count(lines.begin(), lines.end(), expected) == 1);
+
+  s.computeUnits = 48;
+  s.l2KiB = 512;
+  s.l3KiB = 0;
+  s.memoryBusBits = 128;
+  aiz::hw::fillAmdLinuxSpecs(s, device, nodes);
+  REQUIRE(s.computeUnits == 48);
+  REQUIRE(s.memoryBusBits == 128);
+  REQUIRE(s.l2KiB == 512);
+  REQUIRE(s.l3KiB == 65536);
+}
+
+TEST_CASE("AMD hardware skips invalid and unavailable readings") {
+  Fixture gpu;
+  auto device = radeon("0000:00:00.0");
+  device.sysfsDevicePath = gpu.root.string();
+  gpu.write("device", "0xffff");
+  gpu.write("mem_info_vram_vendor", "unknown");
+  gpu.write("vbios_version", "N/A");
+  gpu.write("hwmon/hwmon0/name", "amdgpu");
+  gpu.write("hwmon/hwmon0/power1_cap", "-1");
+  gpu.write("hwmon/hwmon0/power1_cap_max", "4294967295");
+  gpu.write("max_link_speed", "Unknown");
+  gpu.write("nodes/0/properties", "vendor_id 4098\nsimd_count 128\nsimd_per_cu 2\n");
+  gpu.write("nodes/1/properties", "vendor_id 4098\ndomain 0\nlocation_id 0\nsimd_count 5\nsimd_per_cu 2\n"
+                                  "max_engine_clk_fcompute 4294967295\ngfx_target_version 90010\n");
+  aiz::hw::AmdSpecs s;
+  aiz::hw::fillAmdLinuxSpecs(s, device, gpu.root / "nodes");
+  std::vector<std::string> lines;
+  aiz::hw::appendAmdSpecs(lines, s);
+  REQUIRE(lines.size() == 1);
+  REQUIRE(lines.front() == " Architecture: gfx90a");
+
+  gpu.write("pp_dpm_sclk", "S: 40Mhz *\n1: 500Mhz\n2: 2350Mhz\n");
+  gpu.write("pp_dpm_mclk", "0: 96MHz *\n");
+  aiz::hw::fillAmdLinuxSpecs(s, device, gpu.root / "nodes");
+  REQUIRE(s.graphicsMaxMHz == 2350);
+  REQUIRE(!s.memoryMaxMHz);
+}
+
 TEST_CASE("AMD sysfs and hwmon preserve units, zero activity and distinct temperature labels") {
   Fixture gpu;
   auto device = radeon("");
@@ -48,6 +127,12 @@ TEST_CASE("AMD sysfs and hwmon preserve units, zero activity and distinct temper
   device.name = "Radeon fixture";
   gpu.write("gpu_busy_percent", "19");
   gpu.write("mem_busy_percent", "0");
+  gpu.write("vcn_busy_percent", "0");
+  gpu.write("pcie_replay_count", "9007199254740993");
+  gpu.write("mem_info_vis_vram_used", "0");
+  gpu.write("mem_info_vis_vram_total", "268435456");
+  gpu.write("pp_dpm_socclk", "0: 417Mhz *");
+  gpu.write("pp_dpm_fclk", "1: 582MHz *");
   gpu.write("mem_info_vram_used", "8589934592");
   gpu.write("mem_info_vram_total", "34359738368");
   gpu.write("mem_info_gtt_used", "536870912");
@@ -68,6 +153,8 @@ TEST_CASE("AMD sysfs and hwmon preserve units, zero activity and distinct temper
   gpu.write(hw / "in0_label", "vddgfx");
   gpu.write(hw / "in0_input", "975");
   gpu.write(hw / "power1_input", "82000000");
+  gpu.write(hw / "power1_average", "0");
+  gpu.write(hw / "energy1_input", "987654321");
   gpu.write(hw / "power1_cap", "300000000");
   const auto t = aiz::readLinuxGpuTelemetry({device}, 0);
   REQUIRE(t);
@@ -87,12 +174,23 @@ TEST_CASE("AMD sysfs and hwmon preserve units, zero activity and distinct temper
   REQUIRE(t->memoryTempC == 52);
   REQUIRE(t->fanRpm == 0);
   REQUIRE(t->fanPct == 20);
-  REQUIRE(t->watts == 82);
+  REQUIRE(t->watts == 0);
+  REQUIRE(t->powerAverageWatts == 0);
+  REQUIRE(t->powerInstantWatts == 82);
+  REQUIRE(t->energyMilliJoules == 987654);
+  REQUIRE(t->socClockMHz == 417);
+  REQUIRE(t->fabricClockMHz == 582);
+  REQUIRE(t->pcieReplayCount == 9007199254740993ULL);
+  REQUIRE(t->visibleVramUsedGiB == 0);
+  REQUIRE(t->visibleVramTotalGiB == 0.25);
+  REQUIRE(!t->bar1TotalBytes);
   REQUIRE(t->powerLimitWatts == 300);
   REQUIRE(t->voltageMv == 975);
   REQUIRE(t->gpuClockMHz == 2650);
   REQUIRE(t->memClockMHz == 1200);
-  REQUIRE(!t->videoActivityPct);
+  REQUIRE(t->videoActivityPct == 0);
+  REQUIRE(!t->encoderUtilPct);
+  REQUIRE(!t->decoderUtilPct);
   REQUIRE(!t->throttled);
   REQUIRE(!t->pcieTotalGBps());
 
@@ -102,11 +200,22 @@ TEST_CASE("AMD sysfs and hwmon preserve units, zero activity and distinct temper
   gpu.write(hw / "freq1_input", "-1");
   gpu.write("gpu_busy_percent", "101");
   gpu.write("mem_busy_percent", "bad");
+  gpu.write("vcn_busy_percent", "101");
+  gpu.write("mem_info_vis_vram_used", "-1");
+  gpu.write("pcie_replay_count", "18446744073709551615");
+  gpu.write(hw / "energy1_input", "-1");
+  gpu.write(hw / "power1_average", "18446744073709551615");
   const auto bad = aiz::readLinuxGpuTelemetry({device}, 0);
   REQUIRE(bad);
   REQUIRE(!bad->utilPct);
   REQUIRE(!bad->memActivityPct);
   REQUIRE(!bad->voltageMv);
+  REQUIRE(!bad->visibleVramUsedGiB);
+  REQUIRE(!bad->videoActivityPct);
+  REQUIRE(!bad->pcieReplayCount);
+  REQUIRE(!bad->energyMilliJoules);
+  REQUIRE(!bad->powerAverageWatts);
+  REQUIRE(bad->watts == 82);
   REQUIRE(!bad->fanPct);
   REQUIRE(!bad->tempC);
   REQUIRE(!bad->gpuClockMHz);

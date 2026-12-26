@@ -49,13 +49,18 @@ The unified inventory puts NVML devices first and adds remaining Linux DRM devic
 | `gpu_clock_mhz`, `mem_clock_mhz` | Graphics and memory clocks, in MHz |
 | `temp_c`, `hotspot_c`, `memory_temp_c` | GPU, junction and memory temperatures, in °C |
 | `power_watts`, `power_limit_watts`, `voltage_mv` | Power draw, power limit and voltage |
-| `power_average_watts`, `power_instant_watts`, `energy_mj` | One-second average power, instantaneous power and energy since driver load in millijoules |
+| `power_average_watts`, `power_instant_watts`, `energy_mj` | Average and instantaneous power in W, cumulative energy in mJ |
 | `power_cap_ns`, `thermal_throttle_ns` | Cumulative power and thermal policy times in nanoseconds |
 | `sw_thermal_slowdown_ns`, `hw_thermal_slowdown_ns`, `hw_power_brake_ns` | Cumulative software and hardware thermal slowdown and external power brake times in nanoseconds |
-| `jpeg_util_pct`, `ofa_util_pct`, `video_clock_mhz` | JPEG decoder and optical flow utilization in percent, video clock in MHz |
+| `jpeg_util_pct`, `ofa_util_pct`, `video_clock_mhz` | JPEG and optical flow engine activity in percent, video clock in MHz |
 | `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | PCIe replays since reset and BAR1 usage and capacity in bytes |
 | `fan_rpm`, `fan_pct`, `throttled` | Fan speed, duty percentage and throttle flag |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | Combined or separate multimedia activity |
+| `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC, fabric and DCLK frequencies in MHz |
+| `soc_voltage_mv`, `mem_voltage_mv` | SoC and memory voltages in mV |
+| `vr_gfx_temp_c`, `vr_soc_temp_c`, `vr_mem_temp_c` | Voltage regulator temperatures for graphics, SoC and memory in °C |
+| `visible_vram_used_gib`, `visible_vram_total_gib` | Used and total CPU-visible VRAM in GiB, a subset of VRAM |
+| `sample_cycles`, `prochot_cycles`, `ppt_cycles`, `socket_thermal_cycles`, `vr_thermal_cycles`, `hbm_thermal_cycles` | Cumulative AMD firmware sample count and cycles limited by PROCHOT, package power, socket, regulator or HBM temperature |
 | `gtt_used_gib`, `gtt_total_gib` | GPU-mapped system memory, in GiB |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | ECC error counts |
 | `pcie_link_gen`, `pcie_link_width` | Negotiated PCIe generation and lane count |

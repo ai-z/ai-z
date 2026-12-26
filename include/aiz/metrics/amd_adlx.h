@@ -30,6 +30,10 @@ struct AdlxGpuTelemetry {
   std::optional<double> gpuUtilPct;
   std::optional<double> tempC;
   std::optional<double> powerW;
+  std::optional<double> hotspotC;
+  std::optional<double> memoryTempC;
+  std::optional<unsigned int> voltageMv;
+  std::optional<unsigned int> fanRpm;
   std::optional<unsigned int> gpuClockMHz;
   std::optional<unsigned int> memClockMHz;
   std::optional<double> vramUsedGiB;

@@ -5,6 +5,7 @@
 
 #if defined(AI_Z_PLATFORM_LINUX)
 #include "amd_pcie.h"
+#include "linux_gpu_files.h"
 #include "amd_smi.h"
 #include <cstdio>
 #include <algorithm>
@@ -22,32 +23,8 @@ namespace aiz {
 
 namespace {
 
-static std::optional<std::string> readTextFile(const fs::path& p) {
-  std::ifstream f(p);
-  if (!f) return std::nullopt;
-  std::string s;
-  std::getline(f, s);
-  if (!f && s.empty()) return std::nullopt;
-  // Trim trailing whitespace/newline.
-  while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
-  // Trim leading spaces.
-  while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.erase(s.begin());
-  if (s.empty()) return std::nullopt;
-  return s;
-}
-
-static std::optional<std::uint64_t> readU64(const fs::path& p) {
-  const auto s = readTextFile(p);
-  if (!s) return std::nullopt;
-  try {
-    std::size_t idx = 0;
-    const std::uint64_t v = std::stoull(*s, &idx, 0);
-    if (idx != s->size() || s->front() == '-') return std::nullopt;
-    return v;
-  } catch (...) {
-    return std::nullopt;
-  }
-}
+using sysfs::readTextFile;
+using sysfs::readU64;
 
 static std::optional<double> readDouble(const fs::path& p) {
   const auto s = readTextFile(p);
@@ -129,12 +106,12 @@ static std::optional<fs::path> findHwmonDir(const fs::path& devPath) {
   return std::nullopt;
 }
 
-static void fillTempPowerFromHwmon(const fs::path& devPath, LinuxGpuTelemetry& t, bool readTemp = true) {
+static void fillTempPowerFromHwmon(const fs::path& devPath, LinuxGpuTelemetry& t) {
   const auto hw = findHwmonDir(devPath);
   if (!hw) return;
 
   // Temperature is typically millidegrees C.
-  if (readTemp && !t.tempC) {
+  if (!t.tempC) {
     if (const auto tempMilli = readU64(*hw / "temp1_input")) {
       t.tempC = static_cast<double>(*tempMilli) / 1000.0;
     } else {
@@ -191,22 +168,6 @@ static std::string amdProductName(const fs::path& path) {
   return {};
 }
 
-// Older amdgpu drivers may only expose the active DPM level. Discard
-// unmarked levels, including the maximum advertised frequency.
-static std::optional<unsigned int> activeDpmClock(const fs::path& file) {
-  std::ifstream in(file);
-  for (std::string line; std::getline(in, line);) {
-    if (line.find('*') == std::string::npos) continue;
-    std::istringstream row(line);
-    std::string level, unit, mark;
-    unsigned int mhz;
-    if (!(row >> level >> std::ws) || row.peek() == '-') continue;
-    if (row >> mhz >> unit >> mark && level.ends_with(':') && mark == "*" &&
-        (unit == "Mhz" || unit == "MHz" || unit == "mhz")) return mhz;
-  }
-  return std::nullopt;
-}
-
 static void fillAmdTelemetry(const fs::path& devPath, LinuxGpuTelemetry& t) {
   if (t.source.empty()) t.source = "amdgpu-sysfs";
   if (!t.utilPct) {
@@ -215,6 +176,12 @@ static void fillAmdTelemetry(const fs::path& devPath, LinuxGpuTelemetry& t) {
   if (!t.memActivityPct) {
     if (auto n = readU64(devPath / "mem_busy_percent"); n && *n <= 100) t.memActivityPct = *n;
   }
+  if (!t.videoActivityPct) {
+    if (auto n = readU64(devPath / "vcn_busy_percent"); n && *n <= 100) t.videoActivityPct = *n;
+  }
+  if (!t.pcieReplayCount) {
+    if (auto n = readU64(devPath / "pcie_replay_count"); n && *n != UINT64_MAX) t.pcieReplayCount = *n;
+  }
   const auto memory = [&](const char* file, std::optional<double>& value) {
     if (!value) {
       if (const auto n = readU64(devPath / file); n && *n != UINT64_MAX) value = static_cast<double>(*n) / (1ULL << 30);
@@ -222,6 +189,8 @@ static void fillAmdTelemetry(const fs::path& devPath, LinuxGpuTelemetry& t) {
   };
   memory("mem_info_vram_used", t.vramUsedGiB);
   memory("mem_info_vram_total", t.vramTotalGiB);
+  memory("mem_info_vis_vram_used", t.visibleVramUsedGiB);
+  memory("mem_info_vis_vram_total", t.visibleVramTotalGiB);
   memory("mem_info_gtt_used", t.gttUsedGiB);
   memory("mem_info_gtt_total", t.gttTotalGiB);
   if (t.pstate.empty()) t.pstate = readTextFile(devPath / "power_dpm_force_performance_level").value_or("");
@@ -247,7 +216,17 @@ static void fillAmdTelemetry(const fs::path& devPath, LinuxGpuTelemetry& t) {
         if (const auto n = readU64(*hw / (stem + "_input")); n && *n < 200000) *value = *n / 1000.0;
       }
     }
-    if (const auto n = readU64(*hw / "power1_cap")) t.powerLimitWatts = *n / 1e6;
+    const auto power = [&](const char* file, std::optional<double>& value) {
+      if (value) return;
+      if (const auto n = readU64(*hw / file); n && *n != UINT64_MAX) value = *n / 1e6;
+    };
+    power("power1_cap", t.powerLimitWatts);
+    power("power1_average", t.powerAverageWatts);
+    power("power1_input", t.powerInstantWatts);
+    if (!t.energyMilliJoules) {
+      if (const auto n = readU64(*hw / "energy1_input"); n && *n != UINT64_MAX)
+        t.energyMilliJoules = *n / 1000;  // hwmon uses microjoules.
+    }
     if (!t.fanRpm) {
       if (const auto n = readU64(*hw / "fan1_input"); n && *n < UINT32_MAX) t.fanRpm = *n;
     }
@@ -264,7 +243,7 @@ static void fillAmdTelemetry(const fs::path& devPath, LinuxGpuTelemetry& t) {
       if (const auto n = readU64(*hw / "freq2_input"); n && *n / 1000000 < UINT32_MAX) t.memClockMHz = *n / 1000000;
     }
   }
-  if (!t.watts) fillTempPowerFromHwmon(devPath, t, false);
+  if (!t.watts) t.watts = t.powerAverageWatts ? t.powerAverageWatts : t.powerInstantWatts;
 }
 
 struct XeIdleSample {
@@ -372,8 +351,13 @@ LinuxGpuTelemetry sampleAmdGpu(const LinuxGpuDevice& device, AmdPcieSampler* sam
   using Traffic = AmdPcieSampler::Traffic;
   const auto mode = !traffic ? Traffic::Skip : sampler ? Traffic::Async : Traffic::Wait;
   const auto reading = (sampler ? *sampler : once).sample(device.sysfsDevicePath, &t, mode);
-  if (!t.gpuClockMHz) t.gpuClockMHz = activeDpmClock(fs::path(device.sysfsDevicePath) / "pp_dpm_sclk");
-  if (!t.memClockMHz) t.memClockMHz = activeDpmClock(fs::path(device.sysfsDevicePath) / "pp_dpm_mclk");
+  const fs::path path(device.sysfsDevicePath);
+  if (!t.gpuClockMHz) t.gpuClockMHz = sysfs::readDpmClocks(path / "pp_dpm_sclk").active;
+  if (!t.memClockMHz) t.memClockMHz = sysfs::readDpmClocks(path / "pp_dpm_mclk").active;
+  if (!t.videoClockMHz) t.videoClockMHz = sysfs::readDpmClocks(path / "pp_dpm_vclk").active;
+  if (!t.dclkMHz) t.dclkMHz = sysfs::readDpmClocks(path / "pp_dpm_dclk").active;
+  if (!t.socClockMHz) t.socClockMHz = sysfs::readDpmClocks(path / "pp_dpm_socclk").active;
+  if (!t.fabricClockMHz) t.fabricClockMHz = sysfs::readDpmClocks(path / "pp_dpm_fclk").active;
   if (reading.link) {
     t.pcieLinkGen = reading.link->generation;
     t.pcieLinkWidth = reading.link->width;

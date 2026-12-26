@@ -1,4 +1,5 @@
 #include <aiz/hw/hardware_info.h>
+#include "amd_specs.h"
 #include "nvidia_specs.h"
 #include "../bench/gpu_identity.h"
 #include "../metrics/gpu_inventory.h"
@@ -209,7 +210,7 @@ static std::vector<DxgiGpuInfo> probeDxgiGpus() {
   return gpus;
 }
 
-GpuInventory detectBenchmarkGpus() {
+GpuInventory detectGpus() {
   std::vector<LinuxGpuDevice> adapters;
   for (const auto& info : probeDxgiGpus()) {
     LinuxGpuDevice device;
@@ -284,14 +285,14 @@ static std::string probeVramSummary() {
   return kUnknown;
 }
 
-static std::vector<std::string> probePerGpuLinesDxgi(const std::vector<DxgiGpuInfo>& gpus) {
-  std::vector<std::string> lines;
+static void appendDxgiGpus(std::vector<std::string>& lines, const std::vector<DxgiGpuInfo>& gpus, unsigned index) {
+  const bool hasNvml = index > 0;
   const std::string indent = " ";
-  for (std::size_t i = 0; i < gpus.size(); ++i) {
-    const auto& gpu = gpus[i];
+  for (const auto& gpu : gpus) {
+    if (hasNvml && bench::gpuVendor(gpu.vendorId) == GpuVendor::Nvidia) continue;
     const std::string name = gpu.name.empty() ? std::string(kUnknown) : gpu.name;
     {
-      std::string header = "GPU" + std::to_string(i) + ": " + name;
+      std::string header = "GPU" + std::to_string(index++) + ": " + name;
       if (gpu.duplicateCount > 1) header += " (x" + std::to_string(gpu.duplicateCount) + ")";
       lines.push_back(std::move(header));
     }
@@ -328,16 +329,11 @@ static std::vector<std::string> probePerGpuLinesDxgi(const std::vector<DxgiGpuIn
       }
     }
 
-    // AMD PCIe link info via ADLX (best-effort).
-    if (gpu.vendorId == 0x1002 || gpu.vendorId == 0x1022) {
-      if (const auto link = readAdlxPcieLinkForDxgi(gpu.adapterLuid)) {
-          std::ostringstream l;
-          l.setf(std::ios::fixed);
-          l.precision(1);
-          l << indent << "PCIe: " << link->width << "x";
-          if (link->generation) l << "@Gen" << link->generation;
-        lines.push_back(l.str());
-      } else {
+    if (bench::gpuVendor(gpu.vendorId) == GpuVendor::Amd) {
+      auto specs = hw::readAdlxSpecs(gpu.adapterLuid);
+      if (gpu.deviceId < UINT16_MAX) specs.deviceId = gpu.deviceId;
+      hw::appendAmdSpecs(lines, specs);
+      if (!specs.link) {
         const std::string note = amdPcieLinkNoteForDxgi(gpu.adapterLuid);
         if (!note.empty()) {
           lines.push_back(indent + std::string("PCIe: unavailable (") + note + ")");
@@ -352,7 +348,6 @@ static std::vector<std::string> probePerGpuLinesDxgi(const std::vector<DxgiGpuIn
       }
     }
   }
-  return lines;
 }
 
 std::vector<std::string> HardwareInfo::toLines() const {
@@ -448,7 +443,8 @@ HardwareInfo HardwareInfo::probe() {
   info.ramSummary = probeRamSummary();
   info.gpuName = probeGpuName();
   info.gpuDriver = probeGpuDriver();
-  info.perGpuLines = hw::probeNvidiaGpus(nvmlGpuCount().value_or(0));
+  const unsigned nvmlCount = nvmlGpuCount().value_or(0);
+  info.perGpuLines = hw::probeNvidiaGpus(nvmlCount);
   info.vramSummary = probeVramSummary();
   info.cudaVersion = probeCudaVersion();
   info.nvmlVersion = probeNvmlVersion();
@@ -456,27 +452,16 @@ HardwareInfo HardwareInfo::probe() {
   info.openclVersion = kUnknown;
   info.vulkanVersion = kUnknown;
 
-  if (info.gpuName.empty() || info.gpuName == kUnknown || info.perGpuLines.empty()) {
-    const auto dxgiGpus = probeDxgiGpus();
-    if (!dxgiGpus.empty()) {
-      if (info.gpuName.empty() || info.gpuName == kUnknown) {
-        info.gpuName = dxgiGpus[0].name.empty() ? std::string(kUnknown) : dxgiGpus[0].name;
-      }
-
-      if (info.vramSummary.empty() || info.vramSummary == kUnknown) {
-        const std::uint64_t mem = dxgiGpus[0].dedicatedBytes ? dxgiGpus[0].dedicatedBytes : dxgiGpus[0].sharedBytes;
-        info.vramSummary = mem ? formatGiB(mem) : std::string(kUnknown);
-      }
-
-      if (info.perGpuLines.empty()) {
-        info.perGpuLines = probePerGpuLinesDxgi(dxgiGpus);
-      }
-
-      if (info.gpuDriver.empty() || info.gpuDriver == kUnknown) {
-        const std::string vendor = vendorNameFromId(dxgiGpus[0].vendorId);
-        info.gpuDriver = vendor.empty() ? std::string("windows") : vendor + " (windows)";
-      }
-    }
+  // Keep Hardware in the same NVML-then-DXGI order as the live sampler.
+  const auto dxgiGpus = probeDxgiGpus();
+  appendDxgiGpus(info.perGpuLines, dxgiGpus, nvmlCount);
+  if (!nvmlCount && !dxgiGpus.empty()) {
+    const auto& first = dxgiGpus.front();
+    if (!first.name.empty()) info.gpuName = first.name;
+    const std::uint64_t mem = first.dedicatedBytes ? first.dedicatedBytes : first.sharedBytes;
+    if (mem) info.vramSummary = formatGiB(mem);
+    const std::string vendor = vendorNameFromId(first.vendorId);
+    info.gpuDriver = vendor.empty() ? std::string("windows") : vendor + " (windows)";
   }
 
   // Probe NPU (Intel/AMD Neural Processing Units)

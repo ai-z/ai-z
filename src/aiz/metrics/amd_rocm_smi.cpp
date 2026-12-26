@@ -337,7 +337,7 @@ static std::optional<LinuxGpuTelemetry> readTelemetry(unsigned int index, const 
   if (msg->hasUtil) t.utilPct = msg->utilPct;
   if (msg->hasVramUsed) t.vramUsedGiB = msg->vramUsedGiB;
   if (msg->hasVramTotal) t.vramTotalGiB = msg->vramTotalGiB;
-  if (msg->hasWatts) t.watts = msg->watts;
+  if (msg->hasWatts) t.watts = t.powerAverageWatts = msg->watts;
   if (msg->hasTemp) t.tempC = msg->tempC;
   if (msg->hasPstate) t.pstate = std::string(msg->pstate);
 

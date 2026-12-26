@@ -157,6 +157,7 @@ std::wstring dmonSection(char group) {
     case 'v': return label(MsgId::DmonThrottle);
     case 'f': return label(MsgId::DmonFan);
     case 'b': return label(MsgId::DmonBoard);
+    case 'h': return label(MsgId::DmonThrottle);
     case 'r': return label(MsgId::DmonLimits);
     case 'l': return label(MsgId::DmonLink);
     case 'a': return label(MsgId::DmonMedia);

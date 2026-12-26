@@ -700,13 +700,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     }
     // A late boot probe must never replace a running test or erase results.
     if (state.screen == Screen::Benchmarks && state.benchmarks.devices.empty()) {
-#if defined(AI_Z_PLATFORM_WINDOWS)
-      const auto adapters = detectBenchmarkGpus();
-      if (!debugMode && adapters.size()) {
-        ncurses::buildBenchRows(state, hwCache, adapters.size(), adapters);
-        return;
-      }
-#endif
       const bool hasGpu = detectedGpu || ncurses::hasRealDeviceNames(state.gpuDeviceNames);
       ncurses::buildBenchRows(state, hwCache, hasGpu ? gpuCount : 0, inventory);
     }
@@ -1116,6 +1109,19 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         gt.fanPct = 20 + 0.6 * util;
         gt.gttUsedGiB = 0.5 + util * 0.02;
         gt.gttTotalGiB = 16;
+        gt.visibleVramUsedGiB = gt.vramUsedGiB;
+        gt.visibleVramTotalGiB = gt.vramTotalGiB;
+        gt.socClockMHz = 900;
+        gt.fabricClockMHz = 1250;
+        gt.dclkMHz = 25 + static_cast<unsigned>(util * 8);
+        gt.socVoltageMv = 825;
+        gt.memVoltageMv = 1250;
+        gt.vrGfxTempC = *gt.tempC + 3;
+        gt.vrSocTempC = *gt.tempC - 2;
+        gt.vrMemTempC = *gt.tempC + 1;
+        gt.sampleCycles = uiTick * 500ULL;
+        gt.pptCycles = uiTick * 5ULL;
+        gt.prochotCycles = gt.socketThermalCycles = gt.vrThermalCycles = gt.hbmThermalCycles = 0;
         gt.videoActivityPct = util * 0.4;
         gt.throttled = *gt.tempC > 88;
         gt.eccCorrectable = 0;
