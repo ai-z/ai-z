@@ -175,7 +175,9 @@ std::vector<Target> discover(const std::vector<platform::ProcessInfo>& processes
     const bool ollama = process.name == "ollama";
     const bool apiServer = process.name.starts_with("VLLM::APIServer") ||
                            process.name.starts_with("vLLM::APIServer");
-    if (!llama && !ollama && !apiServer && process.name != "vllm" && !process.name.starts_with("python")) continue;
+    const bool loader = process.name.starts_with("ld-linux");
+    if (!llama && !ollama && !apiServer && !loader && process.name != "radiance" &&
+        process.name != "vllm" && !process.name.starts_with("python")) continue;
     const auto proc = procRoot / std::to_string(process.pid);
     std::ifstream cmd(proc / "cmdline");
     std::vector<std::string> args;
@@ -183,14 +185,21 @@ std::vector<Target> discover(const std::vector<platform::ProcessInfo>& processes
     while (std::getline(cmd, arg, '\0')) args.push_back(arg);
     if (args.empty()) continue;
     if (ollama && (args.size() < 2 || args[1] != "serve")) continue;
-    if (!llama && !ollama && !apiServer) {
+    // Packaged Radiance can run via its own dynamic loader. Check the
+    // executable position, never an arbitrary argument or a port alone.
+    std::size_t executable = 0;
+    if (loader) executable = args.size() > 1 && args[1] == "--library-path" ? 3 : 1;
+    const bool radiance = (loader || process.name == "radiance") && executable < args.size() &&
+                          fs::path(args[executable]).filename() == "radiance";
+    if ((loader || process.name == "radiance") && !radiance) continue;
+    if (!llama && !ollama && !apiServer && !radiance) {
       const bool cli = (args.size() > 1 && fs::path(args[0]).filename() == "vllm" && args[1] == "serve") ||
           (args.size() > 2 && fs::path(args[1]).filename() == "vllm" && args[2] == "serve");
       const bool module = args.size() > 2 && args[1] == "-m" && args[2] == "vllm.entrypoints.openai.api_server";
       if (!cli && !module) continue;
     }
     Target t;
-    t.engine = llama ? "llama.cpp" : ollama ? "Ollama" : "vLLM";
+    t.engine = llama ? "llama.cpp" : ollama ? "Ollama" : radiance ? "Radiance" : "vLLM";
     t.pid = static_cast<int>(process.pid);
     t.start = startTicks(proc);
     if (!t.start) continue;
@@ -209,7 +218,7 @@ std::vector<Target> discover(const std::vector<platform::ProcessInfo>& processes
         std::from_chars(value.data(), value.data() + value.size(), port);
       }
     }
-    if (!ollama && logs) findLogs(proc, logFile, t);
+    if (!ollama && !radiance && logs) findLogs(proc, logFile, t);
     auto ports = listeners(proc, port);
     const int preferred = llama ? 8080 : ollama ? 11434 : 8000;
     if (ports.size() == 1) t.endpoint = ports.begin()->second;

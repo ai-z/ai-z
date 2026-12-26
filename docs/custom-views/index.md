@@ -154,6 +154,7 @@ On Linux, AI-Z checks your processes every five seconds and matches listening so
 | --- | --- |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) | AI-Z samples `llama-server` at `/slots` for generation, active slots and, where supplied, prompt processing and context. With `--metrics`, `/metrics` also provides deferred requests and recent throughput gauges. |
 | [vLLM](https://docs.vllm.ai/en/stable/usage/metrics/) | AI-Z reads `/metrics` for token rates, running and queued requests, KV cache utilization and mean time to first token (TTFT) for new observations in each interval. |
+| Radiance | AI-Z reads `/metrics` for live decode and prefill counts and uses the scheduler's recent rates while establishing a baseline. Open [LLM](../monitoring.md#monitor-llm-inference) with **6** for cache capacity, prefix reuse, draft acceptance and latency. |
 | [Ollama](https://docs.ollama.com/api/ps) | `ollama serve` exposes loaded models through `/api/ps`. This endpoint provides no live token counter, so the panel shows model information only. |
 | Other Prometheus exporters | Enter a server URL and exact generation and/or prompt counter names. AI-Z sums the changes across label sets, then divides by elapsed time. Use cumulative token counts. |
 

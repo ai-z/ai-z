@@ -154,6 +154,7 @@ Linux 上，AI-Z 每五秒检查一次当前用户的进程，将监听套接字
 | --- | --- |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) | 从 `llama-server` 的 `/slots` 采集生成速度、活跃槽位，以及可用的提示词处理和上下文数据。启用 `--metrics` 后，`/metrics` 还提供延迟请求和近期吞吐量。 |
 | [vLLM](https://docs.vllm.ai/en/stable/usage/metrics/) | 从 `/metrics` 读取 token 速率、运行和排队请求数、KV 缓存使用率及各间隔内新增观测的平均首 token 延迟（TTFT）。 |
+| Radiance | AI-Z 从 `/metrics` 读取实时解码和预填充计数，建立基线时使用调度器近期的速率。按 **6** 打开 [LLM](../monitoring.md#monitor-llm-inference)，查看缓存容量、前缀复用、草稿接受率和延迟。 |
 | [Ollama](https://docs.ollama.com/api/ps) | `ollama serve` 通过 `/api/ps` 提供已加载的模型。该端点没有实时 token 计数器，面板仅显示模型信息。 |
 | 其他 Prometheus 导出器 | 输入服务器 URL 和生成或提示词计数器的准确名称，也可同时填写两者。AI-Z 将各标签组的变化量求和再除以经过时间。请使用累计 token 计数。 |
 

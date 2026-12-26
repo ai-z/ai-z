@@ -427,7 +427,8 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen, b
   }
   
   if (event == Event::Tab && (currentScreen == Screen::Overview || currentScreen == Screen::Timelines ||
-                              currentScreen == Screen::Dmon || bars || currentScreen == Screen::Processes)) return Command::CycleGpu;
+                              currentScreen == Screen::Dmon || currentScreen == Screen::Llm ||
+                              bars || currentScreen == Screen::Processes)) return Command::CycleGpu;
   if (currentScreen == Screen::Processes) {
     if (event == Event::PageUp) return Command::ProcessPageUp;
     if (event == Event::PageDown) return Command::ProcessPageDown;
@@ -469,13 +470,15 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen, b
     if (event == Event::Character('2')) {
       return Command::BenchReport;
     }
-  } else if (currentScreen == Screen::Timelines || isCustomDashboard(currentScreen) || currentScreen == Screen::CustomPicker) {
+  } else if (currentScreen == Screen::Timelines || currentScreen == Screen::Llm ||
+             isCustomDashboard(currentScreen) || currentScreen == Screen::CustomPicker) {
     if (event == Event::Character('1')) return Command::ViewOverview;
     if (event == Event::Character('2')) return Command::ViewTimelines;
     if (event == Event::Character('3')) return Command::ViewDmon;
     if (event == Event::Character('4'))
       return currentScreen == Screen::Custom ? Command::ChooseCustomView : Command::ViewCustom;
     if (event == Event::Character('5')) return Command::CycleCustomViews;
+    if (event == Event::Character('6') || event == Event::Character('L')) return Command::ViewLlm;
     if (event == Event::v || event == Event::V) return Command::ConfigureView;
   }
   if (currentScreen == Screen::Help) {
@@ -483,7 +486,7 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen, b
     if (event == Event::PageUp) return Command::HelpPageUp;
     if (event == Event::PageDown) return Command::HelpPageDown;
   }
-  if ((!bars && isCustomDashboard(currentScreen)) || currentScreen == Screen::CustomPicker) {
+  if ((!bars && isCustomDashboard(currentScreen)) || currentScreen == Screen::Llm || currentScreen == Screen::CustomPicker) {
     if (event == Event::PageUp) return Command::CustomPageUp;
     if (event == Event::PageDown) return Command::CustomPageDown;
   }
@@ -973,7 +976,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     if (state.screen == Screen::Processes || state.editingSettings() || state.screen == Screen::CustomPicker ||
         cmd == Command::NavHelp || cmd == Command::NavHardware || cmd == Command::NavBenchmarks ||
         cmd == Command::NavConfig || cmd == Command::NavProcesses || cmd == Command::Back ||
-        state.screen == Screen::Help || state.screen == Screen::Timelines || isCustomDashboard(state.screen)) {
+        state.screen == Screen::Help || state.screen == Screen::Timelines || state.screen == Screen::Llm ||
+        isCustomDashboard(state.screen)) {
       const auto size = ftxui::Terminal::Size();
       applyCommand(state, cfg, cmd, {size.dimx, size.dimy});
       if (state.screen == Screen::Hardware || state.screen == Screen::Benchmarks) ensureHardwareAndBenches();
@@ -1322,6 +1326,17 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         demo.queued = uiTick % 40 < 4 ? 2 : 0;
         demo.contextUsed = 9200 + uiTick % 1000;
         demo.contextSize = 32768;
+        demo.kvPct = 43 + 12 * std::sin(uiTick * 0.035);
+        demo.prefixHitPct = 78.6;
+        demo.draftAcceptedPct = 56.3;
+        demo.meanFirstMs = 194;
+        demo.meanTokenMs = 21.5;
+        demo.meanQueueMs = 12;
+        demo.meanRequestMs = 5680;
+        demo.requests = 82 + uiTick / 40;
+        demo.promptTokens = 186142 + (uiTick / 40) * 1200;
+        demo.outputTokens = 21034 + uiTick * 23;
+        demo.preemptions = 0;
         state.latest.inference = {std::move(demo)};
       }
       updateDashboardHistory(state, cfg);

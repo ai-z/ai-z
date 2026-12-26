@@ -68,6 +68,23 @@ struct InferenceTelemetry {
   std::optional<double> ttftMs;
   std::optional<double> contextUsed;
   std::optional<double> contextSize;
+
+  // Engine capacity and model limit are independent of the current slot buffers.
+  std::optional<double> modelLimit;
+  std::optional<double> kvMaxTokens;
+  std::optional<double> kvMaxGiB;
+  std::string kvType;
+  std::optional<double> prefixHitPct;
+  std::optional<double> draftAcceptedPct;
+  std::optional<double> preemptions;
+  std::optional<double> requests;
+  std::optional<double> promptTokens;
+  std::optional<double> outputTokens;
+  // Cumulative histogram means. ttftMs above covers only the latest interval.
+  std::optional<double> meanFirstMs;
+  std::optional<double> meanTokenMs;
+  std::optional<double> meanQueueMs;
+  std::optional<double> meanRequestMs;
 };
 
 struct TelemetrySnapshot {

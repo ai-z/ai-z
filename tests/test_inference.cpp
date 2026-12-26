@@ -92,6 +92,99 @@ vllm:kv_cache_usage_perc{engine="1"} 0.3
   REQUIRE(!poll("process_start_time_seconds 2\nvllm:prompt_tokens_total 200", 10).prompt);
 }
 
+TEST_CASE("Radiance reports live committed tokens independently of completed requests") {
+  Samples samples;
+  const std::string body = R"(vllm:generation_tokens_total 111
+vllm:prompt_tokens_total 6000
+radiance:decode_tokens_per_second 181.2
+radiance:prefill_tokens_per_second 0
+vllm:num_requests_running 1
+vllm:num_requests_waiting 0
+vllm:kv_cache_usage_perc{engine="0"} 0.67
+vllm:gpu_cache_usage_perc{engine="0"} 0.55
+vllm:cache_config_info{model_name="Qwen4-35B-A3B",cache_dtype="i8"} 1
+radiance:kv_cache_max_tokens 500008
+radiance:kv_cache_max_bytes 5368709120
+vllm:prefix_cache_queries_total 1000
+vllm:prefix_cache_hits_total 967
+vllm:gpu_prefix_cache_hit_rate 0.87
+radiance:draft_tokens_total 400
+radiance:draft_accepted_total 208
+vllm:request_success_total{finished_reason="stop"} 4
+vllm:request_success_total{finished_reason="length"} 2
+vllm:num_preemptions_total 0
+)";
+  InferenceTelemetry first, second, idle;
+  REQUIRE(readMetrics(body + "radiance:decode_tokens_total 200\nradiance:prefill_tokens_total 400", 4, samples, first));
+  REQUIRE(first.engine == "Radiance");
+  REQUIRE(first.generation == 181.2);
+  REQUIRE(first.prompt == 0);
+  REQUIRE(first.kvPct == 67);
+  REQUIRE(first.kvType == "i8");
+  REQUIRE(first.kvMaxTokens == 500008);
+  REQUIRE(first.kvMaxGiB == 5);
+  REQUIRE(!first.contextUsed);
+  REQUIRE(first.prefixHitPct == 96.7);
+  REQUIRE(first.draftAcceptedPct == 52);
+  REQUIRE(first.requests == 6);
+  REQUIRE(first.preemptions == 0);
+  const auto next = body + "radiance:decode_tokens_total 562\nradiance:prefill_tokens_total 642";
+  REQUIRE(readMetrics(next, 6, samples, second));
+  REQUIRE(second.generation == 181);
+  REQUIRE(second.prompt == 121);
+  REQUIRE(second.promptTokens == 6000);
+  REQUIRE(second.outputTokens == 562);
+  REQUIRE(readMetrics(next, 7, samples, idle));
+  REQUIRE(idle.generation == 0);
+  REQUIRE(idle.prompt == 0);
+}
+
+TEST_CASE("Inference server means pool observations, reject partial series and preserve measured zero") {
+  Samples samples;
+  InferenceTelemetry row;
+  REQUIRE(readMetrics(R"(vllm:time_to_first_token_seconds_sum{engine="0"} 1
+vllm:time_to_first_token_seconds_count{engine="0"} 1
+vllm:time_to_first_token_seconds_sum{engine="1"} 1
+vllm:time_to_first_token_seconds_count{engine="1"} 3
+vllm:inter_token_latency_seconds_sum 0.5
+vllm:inter_token_latency_seconds_count 100
+vllm:time_per_output_token_seconds_sum 20
+vllm:time_per_output_token_seconds_count 100
+vllm:request_queue_time_seconds_sum 0
+vllm:request_queue_time_seconds_count 9
+vllm:e2e_request_latency_seconds_sum 14
+vllm:e2e_request_latency_seconds_count 7
+vllm:prefix_cache_queries_total 0
+vllm:prefix_cache_hits_total 0
+vllm:spec_decode_num_draft_tokens_total 50
+vllm:spec_decode_num_accepted_tokens_total 0
+)", 3, samples, row));
+  REQUIRE(row.engine == "vLLM");
+  REQUIRE(!row.ttftMs);
+  REQUIRE(row.meanFirstMs == 500);
+  REQUIRE(row.meanTokenMs == 5);
+  REQUIRE(row.meanQueueMs == 0);
+  REQUIRE(row.meanRequestMs == 2000);
+  REQUIRE(row.requests == 7);
+  REQUIRE(!row.prefixHitPct);
+  REQUIRE(row.draftAcceptedPct == 0);
+  InferenceTelemetry invalid;
+  REQUIRE(readMetrics(R"(vllm:time_to_first_token_seconds_sum{engine="0"} 1
+vllm:time_to_first_token_seconds_count{engine="1"} 1
+vllm:prefix_cache_queries_total 50
+vllm:prefix_cache_hits_total 60
+radiance:draft_acceptance_ratio 1.4
+radiance:draft_acceptance_ratio{engine="a"} 0.5
+radiance:draft_acceptance_ratio{engine="b"} 0.7
+radiance:kv_cache_max_tokens{model_name="a"} 4096
+radiance:kv_cache_max_tokens{model_name="b"} 8192
+)", 4, samples, invalid));
+  REQUIRE(!invalid.meanFirstMs);
+  REQUIRE(!invalid.prefixHitPct);
+  REQUIRE(!invalid.draftAcceptedPct);
+  REQUIRE(!invalid.kvMaxTokens);
+}
+
 TEST_CASE("Prometheus mappings and llama.cpp completed gauges never invent live generation") {
   Samples samples;
   InferenceTelemetry row;
@@ -116,7 +209,11 @@ TEST_CASE("Inference identities omit private paths and reject invalid API replie
   REQUIRE(modelName(R"({"data":[{"id":"/home/private/model.gguf"}]})", false) == "model.gguf");
   REQUIRE(modelName(R"({"models":[{"name":"model:8b"},{"name":"model:14b"}]})", true) == "model:8b +1");
   REQUIRE(modelName(R"({"data":[{"id":1}]})", false).empty());
-  REQUIRE(modelName("broken", false).empty());
+  std::optional<double> limit;
+  REQUIRE(modelName(R"({"data":[{"id":"Qwen4-35B-A3B","max_model_len":500000}]})", false, &limit) == "Qwen4-35B-A3B");
+  REQUIRE(limit == 500000);
+  REQUIRE(modelName("broken", false, &limit).empty());
+  REQUIRE(!limit);
   REQUIRE(modelName(std::string(2048, '['), false).empty());
   REQUIRE(validEndpoint("http://127.0.0.1:8080"));
   REQUIRE(validEndpoint("https://example.org/inference"));
@@ -215,6 +312,20 @@ TEST_CASE("Discovery matches the listener to the server and ignores pipes and un
   REQUIRE(!found.front().journal);
   REQUIRE(discover(processes, root, false).front().file.empty());
   REQUIRE(discover({{42, "python3"}}, root, true).empty());
+  const std::vector<aiz::platform::ProcessInfo> loader = {{42, "ld-linux-x86-64"}};
+  std::ofstream(proc / "cmdline") << "/lib/ld-linux-x86-64.so.2" << '\0' << "--library-path" << '\0'
+                                 << "/opt/lib" << '\0' << "/opt/radiance/bin/radiance" << '\0'
+                                 << "--config" << '\0' << "model.yaml" << '\0';
+  found = discover(loader, root, true);
+  REQUIRE(found.size() == 1);
+  REQUIRE(found.front().engine == "Radiance");
+  REQUIRE(found.front().metrics);
+  REQUIRE(!found.front().slots);
+  REQUIRE(found.front().endpoint == "http://127.0.0.1:8000");
+  std::ofstream(proc / "cmdline") << "ld-linux-x86-64.so.2" << '\0' << "other" << '\0' << "radiance" << '\0';
+  REQUIRE(discover(loader, root, true).empty());
+  std::ofstream(proc / "cmdline") << "radiance" << '\0' << "--port=8000" << '\0';
+  REQUIRE(discover({{42, "radiance"}}, root, false).size() == 1);
   fs::remove_all(root);
 }
 #endif

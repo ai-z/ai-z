@@ -93,6 +93,7 @@ if (AI_Z_BUILD_CLI)
     test_inference.cpp
     ../src/aiz/tui/tui_core.cpp
     ../src/aiz/tui/tui_help.cpp
+    ../src/aiz/tui/tui_llm.cpp
     ../src/aiz/tui/tui_monitoring.cpp
     ../src/aiz/tui/tui_settings.cpp
     ../src/aiz/tui/tui_benchmarks.cpp

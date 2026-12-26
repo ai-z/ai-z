@@ -112,6 +112,7 @@ struct Server {
   std::unique_ptr<Journal> journal;
   Timings last;
   std::string model;
+  std::optional<double> modelLimit;
   std::string detected;
   Clock::time_point refreshModel{}, retryMetrics{}, retrySlots{};
 
@@ -143,10 +144,13 @@ struct Server {
           row.source = "models";
         }
       } else if (!row.source.empty() && row.engine != "Prometheus" && Clock::now() >= refreshModel) {
-        model = modelName(request("/v1/models"), false);
+        model = modelName(request("/v1/models"), false, &modelLimit);
         refreshModel = Clock::now() + std::chrono::seconds(30);
       }
-      if (!row.source.empty()) row.model = model;
+      if (!row.source.empty()) {
+        row.model = model;
+        if (row.engine != "Ollama") row.modelLimit = modelLimit;
+      }
       if (t.engine.empty()) detected = row.source.empty() ? "" : row.engine;
     }
     std::string log;

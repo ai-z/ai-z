@@ -35,13 +35,14 @@ using Counters = std::map<std::string, double>;
 struct Samples {
   double time = 0;
   Counters generation, prompt, firstSeconds, firstCount;
+  Counters decode, prefill;  // Radiance counts tokens at step commit.
   std::optional<double> start;
 };
 
 bool readSlots(std::string_view body, double now, Samples& previous, InferenceTelemetry& out);
 bool readMetrics(std::string_view body, double now, Samples& previous, InferenceTelemetry& out,
                  const InferenceConfig& cfg = {});
-std::string modelName(std::string_view body, bool ollama);
+std::string modelName(std::string_view body, bool ollama, std::optional<double>* limit = nullptr);
 bool validEndpoint(const std::string& url);
 
 class Journal {

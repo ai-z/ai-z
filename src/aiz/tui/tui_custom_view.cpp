@@ -193,7 +193,8 @@ struct CustomCanvas {
   int first;
   int last;
   Style labelStyle;
-  const CustomViewHistory* overviewHistory;
+  const CustomViewHistory& samples;
+  bool overview;
   std::wstring& columnHint;
 
   bool visible(int y, int height = 1) const { return y < last && y + height > first; }
@@ -203,7 +204,7 @@ struct CustomCanvas {
     if (visible(y)) line(frame, x, screenY(y), w, content, style);
   }
 
-  bool showScale(int w, int height) const { return overviewHistory && w >= 36 && height >= 4; }
+  bool showScale(int w, int height) const { return overview && w >= 36 && height >= 4; }
 
   void graph(int x, int y, int w, int height, const Timeline& history, double maxValue,
              const Config& cfg, TimelineGraphStyle style, Style accent, bool percent = false,
@@ -228,12 +229,8 @@ struct CustomCanvas {
     if (w <= 0) return;
     Frame chart;
     chart.resize(w, height);
-    if (overviewHistory) {
-      drawOverviewHistory(chart, *overviewHistory, cfg, history, maxValue, style, accent, metric, gpu);
-    } else {
-      const int window = std::clamp(cfg.timelineSamples, 1u, 4096u);
-      drawScrollingBars(chart, 0, 0, height, w, history, maxValue, window, cfg.timelineAgg, style, accent, true);
-    }
+    drawDashboardHistory({chart, 0, 0, w, height}, samples, cfg, history, maxValue, style, accent,
+                         overview ? std::optional{metric} : std::nullopt, gpu);
     for (int row = 0; row < height; ++row) {
       if (!visible(y + row)) continue;
       for (int col = 0; col < w; ++col)
@@ -255,7 +252,7 @@ struct CustomCanvas {
 void gpuProcessTable(const CustomCanvas& canvas, const TuiState& state, const ViewNode& node,
                      int x, int y, int w) {
   canvas.heading(x, y++, w, wideText(node.label));
-  const auto focus = canvas.overviewHistory ? state.selectedGpu() : std::nullopt;
+  const auto focus = canvas.overview ? state.selectedGpu() : std::nullopt;
   std::vector<const ProcessEntry*> rows;
   for (const auto& row : state.customGpuProcesses) {
     if (row.gpuIndex && (!focus || *row.gpuIndex == static_cast<int>(*focus))) rows.push_back(&row);
@@ -294,7 +291,7 @@ void gpuProcessTable(const CustomCanvas& canvas, const TuiState& state, const Vi
 void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config& cfg, const ViewNode& node,
                  Binding binding, int x, int y, int w) {
   auto label = wideText(node.label);
-  const bool gpuChart = canvas.overviewHistory && node.metric == ViewMetric::GpuUsage;
+  const bool gpuChart = canvas.overview && node.metric == ViewMetric::GpuUsage;
   if (gpuChart)
     label = std::wstring(state.selectedGpu() == binding.gpu ? L"> GPU " : L"GPU ") + std::to_wstring(binding.gpu);
   if (node.type == ViewWidget::Text) {
@@ -335,7 +332,7 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   }
 
   auto reading = readMetric(state, node.metric, binding);
-  if (canvas.overviewHistory && node.metric == ViewMetric::RamSummary && state.latest.ram) {
+  if (canvas.overview && node.metric == ViewMetric::RamSummary && state.latest.ram) {
     const auto& ram = *state.latest.ram;
     reading.text = ramAmount(ram.usedGiB, ram.totalGiB, w - static_cast<int>(textWidth(label)) - 2);
   }
@@ -382,9 +379,11 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   const auto sampleWindow = std::clamp(cfg.timelineSamples, 1u, 4096u);
   const double peak = history && !percent ? history->maxLast(sampleWindow) : 0;
   double maxValue = percent ? 100.0 : std::max(1.0, peak);
-  if (canvas.overviewHistory && series && !percent)
-    maxValue = dashboardRateScale(series->maximumSeen);
-  if (canvas.overviewHistory && (node.metric == ViewMetric::DiskRead || node.metric == ViewMetric::DiskWrite))
+  if (series && !percent && !canvas.samples.times.empty()) {
+    const double highest = convert ? displayTemperature(series->maximumSeen, cfg) : series->maximumSeen;
+    maxValue = dashboardRateScale(highest);
+  }
+  if (canvas.overview && (node.metric == ViewMetric::DiskRead || node.metric == ViewMetric::DiskWrite))
     maxValue = dashboardRateScale(std::max(state.customHistory.diskRead.maximumSeen,
                                            state.customHistory.diskWrite.maximumSeen));
   auto heading = title;
@@ -481,9 +480,7 @@ int inferencePanel(const CustomCanvas* canvas, const TuiState& state, const Conf
     if (canvas && canvas->visible(y, height) && width > 0) {
       const auto* history = timelineFor(state, ViewMetric::LlmGeneration, Binding{.llm = i});
       if (history) {
-        const auto window = std::clamp(cfg.timelineSamples, 1u, 4096u);
-        const auto maximum = canvas->overviewHistory ? dashboardRateScale(history->maximumSeen)
-                                                     : std::max(1.0, history->maxLast(window));
+        const auto maximum = dashboardRateScale(history->maximumSeen);
         canvas->graph(x, y, width, height, *history, maximum, cfg, TimelineGraphStyle::Braille,
                       metricAccent(cfg, ViewMetric::LlmGeneration));
       }
@@ -943,7 +940,7 @@ void renderCustomView(Frame& frame, const TuiState& state, const Config& cfg, in
   std::wstring columnHint;
   if (bodyRows > 0) {
     const CustomCanvas canvas{frame, scroll, scroll + bodyRows, metricNameStyle(cfg),
-                              overview ? &state.customHistory : nullptr, columnHint};
+                              state.customHistory, overview, columnHint};
     layout(view->layout, state, cfg, &canvas, {}, 0, 0, frame.width);
     if (!total) line(frame, 0, 1, frame.width, msg::tr(MsgId::SettingsEmpty), Style::Muted);
   }

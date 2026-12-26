@@ -20,9 +20,18 @@ std::string ramAmount(double usedGiB, double totalGiB, int width, std::optional<
 void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::time_point now = SampleClock::now());
 double dashboardRateScale(double peak);
 std::wstring sparkline(const Timeline& history, int space, double scale);
-void drawOverviewHistory(Frame& chart, const CustomViewHistory& history, const Config& cfg,
-                         const Timeline& series, double maximum, TimelineGraphStyle style, Style accent,
-                         ViewMetric metric, std::size_t gpu);
+struct HistoryPlot {
+  Frame& frame;
+  int x, y, width, height;
+};
+
+// Returns the peak inside the exact time window, independent of the chart scale.
+std::optional<double> drawDashboardHistory(HistoryPlot plot, const CustomViewHistory& history, const Config& cfg,
+                                           const Timeline& series, double maximum, TimelineGraphStyle style,
+                                           Style accent, std::optional<ViewMetric> overviewMetric = {},
+                                           std::size_t gpu = 0);
+void renderLlm(Frame& frame, const TuiState& state, const Config& cfg);
+void handleLlmCommand(TuiState& state, Command cmd, const Viewport& vp);
 void handleMonitoringCommand(TuiState& state, const Config& cfg, Command cmd, const Viewport& vp);
 void renderMonitoring(Frame& frame, int headerWidth, const TuiState& state, const Config& cfg);
 std::wstring busiestCpu(const TelemetrySnapshot& latest);
@@ -43,9 +52,8 @@ std::wstring clipToWidth(std::wstring_view text, std::size_t width);
 bool appendIfFits(std::wstring& line, const std::wstring& part, int width);
 std::wstring takeWrappedLine(std::wstring_view& text, int available);
 
-void drawScrollingBars(Frame& frame, int topY, int leftX, int height, int width, const Timeline& history,
-                       double maxValue, int sampleWindow, TimelineAgg agg, TimelineGraphStyle graphStyle,
-                       Style accent, bool preserveGaps = false);
+void drawHistoryBars(Frame& frame, int topY, int leftX, int height, const Timeline& graph,
+                     double maxValue, TimelineGraphStyle graphStyle, Style accent);
 void drawHorizontalBarNoClear(Frame& frame, int y, int leftX, int width, double value, double maxValue,
                               Style accent, bool segmented = false);
 
