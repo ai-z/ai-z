@@ -21,6 +21,9 @@
   "issue": "問題を報告",
   "development": "開発版",
   "summary": "ターミナルでの監視、ハードウェアのベンチマーク、Python での計測データの収集。",
+  "version": "ドキュメントのバージョン",
+  "latest": "最新版",
+  "releases": "リリース",
   "nav": {
     "Get started": "はじめに",
     "Overview": "概要",

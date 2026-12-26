@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% set featured = ("dmon", "DMON", "activity", "DMON showing timestamped GPU load, clocks, power and memory readings on an RTX 4060 Ti")
+                  if has_dmon else ("gpu-fleet", "GPU Fleet", "activity", "GPU Fleet showing an RTX 4060 Ti, load history, memory activity and power") %}
 {% block title %}AI-Z · Terminal monitoring and benchmarks for AI workloads{% endblock %}
 {% block description %}Monitor CPU, GPU, VRAM and LLM token rates in your terminal. Compare hardware benchmarks on Linux and Windows or collect metrics from Python on Linux.{% endblock %}
 {% block head %}
   <link rel="stylesheet" href="/assets/docs/landing.css">
-  <meta property="og:image" content="{{ origin }}/screenshots/dmon.png">
+  <meta property="og:image" content="{{ origin }}/screenshots/{{ featured[0] }}.png">
 {% endblock %}
 {% block content %}
 <header class="wrap">
@@ -34,7 +36,7 @@
 
       <div class="gallery" role="radiogroup" aria-label="AI-Z screenshots">
         {% for file, name, glyph, alt in [
-          ("dmon", "DMON", "activity", "DMON showing timestamped GPU load, clocks, power and memory readings on an RTX 4060 Ti"),
+          featured,
           ("benchmark-results", "Benchmarks", "gauge", "Completed GPU and CPU tests with side-by-side CUDA, Vulkan and OpenCL results"),
           ("hardware", "Hardware", "chip", "Hardware report with GPU and CPU specifications, software versions and I/O devices")
         ] %}

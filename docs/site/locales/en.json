@@ -21,6 +21,9 @@
   "issue": "Report an issue",
   "development": "Development",
   "summary": "Terminal monitoring, hardware benchmarks and Python telemetry.",
+  "version": "Documentation version",
+  "latest": "Latest",
+  "releases": "Releases",
   "nav": {
     "Get started": "Get started",
     "Overview": "Overview",

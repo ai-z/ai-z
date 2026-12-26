@@ -21,6 +21,9 @@
   "issue": "反馈问题",
   "development": "开发版",
   "summary": "在终端中监控系统、测试硬件性能，并通过 Python 采集指标。",
+  "version": "文档版本",
+  "latest": "最新版",
+  "releases": "发行版",
   "nav": {
     "Get started": "入门",
     "Overview": "概览",

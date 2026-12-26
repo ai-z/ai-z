@@ -1,13 +1,12 @@
 const messages = JSON.parse(document.querySelector('#messages').textContent);
-const languages = document.querySelector('.languages');
-if (languages) {
+for (const menu of document.querySelectorAll('.bar details')) {
   document.addEventListener('click', event => {
-    if (!languages.contains(event.target)) languages.open = false;
+    if (!menu.contains(event.target) || event.target.closest('a')) menu.open = false;
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && languages.open) {
-      languages.open = false;
-      languages.querySelector('summary').focus();
+    if (event.key === 'Escape' && menu.open) {
+      menu.open = false;
+      menu.querySelector('summary').focus();
     }
   });
 }
@@ -35,7 +34,10 @@ document.addEventListener('click', event => {
 
 const toc = [...document.querySelectorAll('.contents nav a')];
 const headings = toc.map(link => document.getElementById(link.hash.slice(1)));
-const languageLinks = document.querySelectorAll('.languages a');
+const switches = [...document.querySelectorAll('.bar details a')].map(link => ({
+  link,
+  sections: link.hasAttribute('data-sections') ? new Set(link.dataset.sections.split(' ')) : null,
+}));
 for (const heading of headings) {
   const anchor = document.createElement('a');
   anchor.textContent = '#';
@@ -53,8 +55,9 @@ function updateSection() {
     else if (window.scrollY > 0) index = toc.length - 1;
   }
   // Follow the visible section after manual scrolling. Keep the introduction fragment-free.
-  const hash = toc[index]?.hash || '';
-  for (const link of languageLinks) {
+  for (const { link, sections } of switches) {
+    // Older versions can lack this heading or even the entire guide.
+    const hash = index >= 0 && (!sections || sections.has(headings[index].id)) ? toc[index].hash : '';
     if (link.hash !== hash) link.hash = hash;
   }
   toc.forEach((link, i) => {

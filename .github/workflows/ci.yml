@@ -10,10 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python -m pip install -r docs/site/requirements.txt 'playwright>=1.49,<2'
+      - run: python -B docs/site/build.py --check-translations
       - run: python -B docs/site/test_site.py
       - run: python -m playwright install --only-shell chromium
       - run: python -B docs/site/test_browser.py

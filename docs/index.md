@@ -4,6 +4,8 @@ Monitor CPU, GPU and memory usage, track LLM inference, and benchmark your hardw
 
 ## Quick start
 
+Run `ai-z --version` to check your installed version. The docs open on the latest release. Use the version menu at the top of the page to select a specific release or `master` for the latest changes.
+
 [Install AI-Z](installation.md) and run `ai-z` in a terminal to see your machine. To explore the dashboards without a running model, use the built-in demo.
 
 ```sh
