@@ -58,7 +58,8 @@ jobs:
       - name: Configure
         run: |
           $version = "${{ env.TAG }}" -replace '^v', ''
-          $guiArgs = if (Test-Path 'gui/win/Aiz.Gui.csproj') { '-DAI_Z_BUILD_WIN_GUI=ON' }
+          $guiArgs = @()
+          if (Test-Path 'gui/win/Aiz.Gui.csproj') { $guiArgs += '-DAI_Z_BUILD_WIN_GUI=ON' }
           cmake -S . -B build-release -A x64 `
             @guiArgs `
             -DCMAKE_BUILD_TYPE=Release `
