@@ -56,6 +56,7 @@ struct NvmlProcessInfo {
   unsigned int gpuIndex = 0;
   double vramUsedGiB = 0.0;
   std::optional<double> gpuUtilPct;
+  bool vramReported = false;  // NVML can report zero or an unavailable sentinel.
 };
 
 // Returns the number of NVML-visible GPUs.

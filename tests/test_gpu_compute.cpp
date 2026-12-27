@@ -31,6 +31,9 @@ TEST_CASE("GPU matching uses PCI addresses across runtime permutations and visib
   const GpuIdentity amd{GpuVendor::Amd, parsePciAddress("0000:04:00.0")};
   const GpuIdentity second{GpuVendor::Nvidia, parsePciAddress("0000:02:00.0")};
   REQUIRE(nvidia.pci);
+  REQUIRE(pciSlotName("00000000:0A:00.0") == "0000:0a:00.0");
+  REQUIRE(pciSlotName("00010000:0A:1F.7") == "10000:0a:1f.7");
+  REQUIRE(pciSlotName("invalid").empty());
   REQUIRE(nvidia.pci == parsePciAddress("0000:0a:00.0"));
   REQUIRE(!parsePciAddress("0000:0a:00"));
   REQUIRE(!parsePciAddress("0000:0a:00.8"));

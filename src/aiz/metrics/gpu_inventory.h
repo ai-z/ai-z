@@ -22,6 +22,10 @@ struct GpuInventory {
   }
 };
 
+// Identity and fallback source shared by one-shot and streaming samplers.
+struct GpuTelemetry;
+GpuTelemetry gpuMetadata(const GpuInventory& inventory, unsigned int index);
+
 #if defined(AI_Z_PLATFORM_WINDOWS)
 // DXGI adapters also carry their LUID for per-device telemetry.
 GpuInventory detectGpus();

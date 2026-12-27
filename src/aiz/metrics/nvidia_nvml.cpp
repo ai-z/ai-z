@@ -1316,6 +1316,7 @@ std::vector<NvmlProcessInfo> readNvmlProcessInfo() {
         entry.gpuIndex = gi;
         if (info.usedGpuMemory != std::numeric_limits<unsigned long long>::max()) {
           const auto gib = static_cast<double>(info.usedGpuMemory) / (1024.0 * 1024.0 * 1024.0);
+          entry.vramReported = true;
           entry.vramUsedGiB = std::max(entry.vramUsedGiB, gib);
         }
         if (const auto it = utilMap.find(info.pid); it != utilMap.end()) entry.gpuUtilPct = it->second;

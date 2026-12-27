@@ -123,6 +123,11 @@ struct GpuSensors : GpuDeviceCounters {
   // Short reason when PCIe link fields are unavailable (e.g. "ADLX missing").
   std::string pcieLinkNote;
 
+  std::optional<double> vramPercent() const {
+    if (!vramUsedGiB || !vramTotalGiB || *vramTotalGiB <= 0.0) return std::nullopt;
+    return 100.0 * *vramUsedGiB / *vramTotalGiB;
+  }
+
   std::optional<double> vramFreeGiB() const {
     if (vramTotalGiB && vramUsedGiB && *vramTotalGiB > 0 && *vramUsedGiB >= 0 && *vramUsedGiB <= *vramTotalGiB)
       return *vramTotalGiB - *vramUsedGiB;
