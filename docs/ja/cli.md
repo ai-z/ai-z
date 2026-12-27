@@ -72,7 +72,7 @@ Level Zero で実行ユニットを測定するには、**F4 → Sampling → In
 
 `euact`、`eustall`、`euidle` は、実行ユニットの稼働、ストール、アイドルの時間割合を示します。AI-Z は EU または XVE カウンターを直接読み取ります。稼働とストールの割合のみ取得できる場合、100% からその合計を引いてアイドルの割合を求めます。初回の測定でストリームを開きます。`ai-z dmon` コマンドは取得できない値を `-` と表示します。
 
-Linux で AMD GPU を使う場合は `ai-z dmon -s ubalhx -c 2 --csv` を試してください。`pstate` 列には `auto` などのポリシーが表示されることがあります。`h` と `x` の単位と意味は [Linux 上の AMD GPU](amd-linux.md) を参照してください。
+Linux で AMD GPU を使う場合は `ai-z dmon -s ubalhx -c 2 --csv` を試してください。`pstate` 列には `auto` などのポリシーが表示されることがあります。グループ `h` と `x` の単位と意味は [AMD メトリック一覧](gpus/amd.md#amd-metric-reference)を参照してください。値を取得できない場合は[ドライバーとセンサーへのアクセス権](gpus/amd.md#enable-more-readings)を確認してください。
 
 Windows では ADLX 対応ビルドで AMD のファン回転数（RPM）、電圧、ホットスポット温度、メモリ温度を取得できます。ドライバーがボード全体の消費電力を返す場合、メモリの消費電力も含まれます。
 

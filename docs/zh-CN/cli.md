@@ -72,7 +72,7 @@ ai-z dmon -o DT -s umt --csv > gpu.csv
 
 `euact`、`eustall` 和 `euidle` 分别显示执行单元的活动、停顿和空闲时间占比。AI-Z 直接读取 EU 或 XVE 计数器。如果驱动仅提供活动和停顿占比，AI-Z 会用 100% 减去两者之和来计算空闲占比。首次采样时打开指标流。`ai-z dmon` 命令用 `-` 表示不可用的读数。
 
-在 Linux 上使用 AMD 显卡时，可运行 `ai-z dmon -s ubalhx -c 2 --csv`。`pstate` 列可以显示 `auto` 等策略。`h` 和 `x` 组的单位与含义见 [Linux 上的 AMD GPU](amd-linux.md)。
+在 Linux 上使用 AMD 显卡时，可运行 `ai-z dmon -s ubalhx -c 2 --csv`。`pstate` 列可以显示 `auto` 等策略。`h` 和 `x` 组的单位与含义见 [AMD 指标参考](gpus/amd.md#amd-metric-reference)。如果缺少读数，请[检查驱动和传感器访问权限](gpus/amd.md#enable-more-readings)。
 
 在 Windows 上，支持 ADLX 的构建可读取 AMD 风扇转速（RPM）、电压、热点温度和显存温度。驱动提供整卡功耗时，该值包含显存功耗。
 
