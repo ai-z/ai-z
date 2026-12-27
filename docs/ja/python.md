@@ -4,7 +4,7 @@ Linux の Python プロセスから `aiz` でハードウェアを計測しま�
 
 ## ライブラリのインストール {#install-the-library}
 
-[PyPI パッケージ](https://pypi.org/project/ai-z/)は Linux x86-64 向けに CPython 3.9～3.12 用 wheel を提供します。**ai-z** をインストールし、**aiz** をインポートします。
+[PyPI パッケージ](https://pypi.org/project/ai-z/)の名前は **ai-z** です。**aiz** としてインポートします。0.5.1 の wheel は Linux x86-64 上の CPython 3.9～3.14 向けにビルドします。未リリースのソースからインストールするには、C++20 ツールチェーンを用意し、リポジトリのルートで `python -m pip install ./python` を実行します。
 
 ```sh
 python3 -m venv .venv
@@ -38,6 +38,15 @@ if ram is not None:
 
 欠損値は `None` です。ゼロは有効なので、整形前に明示的に判定します。基準値のない最初の速度測定ではゼロまたは `None` が返ることがあります。
 
+0.5.1 では `aiz.to_dict(sample)` で再計測せずに上の結果を出力できます。JSON に変換できる新しい測定値を取得するには `aiz.snapshot()` を呼び出します。
+
+```python
+import json
+import aiz
+
+print(json.dumps(aiz.snapshot(), allow_nan=False))
+```
+
 ## すべての GPU を調べる {#inspect-every-gpu}
 
 ```python
@@ -54,6 +63,32 @@ for gpu in aiz.sample_all_gpus():
 ```
 
 GPU が見えない環境でもループは動作します。足りない場合は `aiz.enumerate_gpus()` とドライバーの一覧を照合します。Linux DRM と AI-Z の番号の違いは [GPU の検出](python-api.md#gpu-discovery)をご覧ください。
+
+## GPU と推論の指標を連続して取得する {#stream-gpu-and-inference-metrics}
+
+GPU の定期計測には `aiz.dmon()` を使います。セッションごとに同じリーダーを使い、区間ごとの指標に必要な履歴を保持します。初回はすぐに計測します。各回の結果はリストで、利用できる GPU がない場合は空になります。
+
+```python
+import aiz
+
+for devices in aiz.dmon(interval=0.5, count=4):
+    for gpu in devices:
+        print(gpu.index, gpu.vram_util_pct, gpu.memory_activity_pct, gpu.pcie_load_pct)
+```
+
+GPU の稼働状況と推論スループットを比較するには、サーバーごとに `aiz.InferenceSampler()` を作成し、`/metrics` のレスポンス本文を渡します。次の例は 2 秒間隔の測定値を再生します。
+
+```python
+import aiz
+
+server = aiz.InferenceSampler()
+server.sample("vllm:generation_tokens_total 50", timestamp=10)
+reading = server.sample("vllm:generation_tokens_total 90", timestamp=12)
+if reading is not None:
+    print(reading.engine, reading.generation_tps)
+```
+
+2 秒間でカウンターが 40 トークン増えたので、結果は毎秒 20 トークンです。リアルタイムの計測では `timestamp` を省略すると単調時計を使います。プロセス監視と llama.cpp のスロットについては[計測セッション](python-api.md#sampling-sessions)をご覧ください。
 
 ## 短時間のログを取る {#log-a-short-run}
 

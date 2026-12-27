@@ -4,7 +4,7 @@
 
 ## 安装库 {#install-the-library}
 
-[PyPI 软件包](https://pypi.org/project/ai-z/)提供 Linux x86-64 上适用于 CPython 3.9 至 3.12 的 wheel。安装 **ai-z**，导入 **aiz**。
+[PyPI 软件包](https://pypi.org/project/ai-z/)名为 **ai-z**，导入时使用 **aiz**。0.5.1 的 wheel 构建面向 Linux x86-64 上的 CPython 3.9 至 3.14。要从尚未发布的源码安装，请准备 C++20 工具链，在仓库根目录运行 `python -m pip install ./python`。
 
 ```sh
 python3 -m venv .venv
@@ -38,6 +38,15 @@ if ram is not None:
 
 缺失值为 `None`。零是有效值，格式化前请显式判断。没有基线时，首次速率采样可能返回零或 `None`。
 
+在 0.5.1 中，使用 `aiz.to_dict(sample)` 可导出上面的读数，无需再次采样。要采集一份可直接写入 JSON 的新读数，请调用 `aiz.snapshot()`。
+
+```python
+import json
+import aiz
+
+print(json.dumps(aiz.snapshot(), allow_nan=False))
+```
+
 ## 检查所有 GPU {#inspect-every-gpu}
 
 ```python
@@ -54,6 +63,32 @@ for gpu in aiz.sample_all_gpus():
 ```
 
 没有可见 GPU 时循环也能正常运行。若缺少设备，将 `aiz.enumerate_gpus()` 与驱动的设备列表对照。Linux DRM 与 AI-Z 序号的区别见 [GPU 发现](python-api.md#gpu-discovery)。
+
+## 连续采集 GPU 和推理指标 {#stream-gpu-and-inference-metrics}
+
+使用 `aiz.dmon()` 定期采集 GPU 指标。每个会话复用同一个采集器，保留计算区间指标所需的历史读数。首次采样立即进行。每轮返回一个列表，没有可见 GPU 时列表为空。
+
+```python
+import aiz
+
+for devices in aiz.dmon(interval=0.5, count=4):
+    for gpu in devices:
+        print(gpu.index, gpu.vram_util_pct, gpu.memory_activity_pct, gpu.pcie_load_pct)
+```
+
+要对比 GPU 活动和推理吞吐量，请为每台服务器创建独立的 `aiz.InferenceSampler()`，传入其 `/metrics` 端点的响应正文。下例重放两次相隔两秒的采样。
+
+```python
+import aiz
+
+server = aiz.InferenceSampler()
+server.sample("vllm:generation_tokens_total 50", timestamp=10)
+reading = server.sample("vllm:generation_tokens_total 90", timestamp=12)
+if reading is not None:
+    print(reading.engine, reading.generation_tps)
+```
+
+两秒内计数增加了 40 个 token，因此结果为每秒 20 个 token。实时采样时可省略 `timestamp`，使用单调时钟。进程监控和 llama.cpp 槽位的用法见[采样会话](python-api.md#sampling-sessions)。
 
 ## 记录一段运行数据 {#log-a-short-run}
 

@@ -15,12 +15,16 @@
 | `disk_read_mbps`, `disk_write_mbps` | 可选 float | 磁盘读写速率（MB/s） |
 | `network_rx_mbps`, `network_tx_mbps` | 可选 float | 网络收发速率（MB/s） |
 
+返回类型为 `MetricsSample`。从 0.5.1 开始，`aiz.snapshot()` 采集新样本并返回相同的键。`aiz.to_dict(value)` 转换已有样本或单条记录，无需再次采样。两者都返回兼容 JSON 的字典，保留数值，厂商名用 `Nvidia` 等字符串表示，缺失值或非有限值用 `None` 表示。CLI 的 `--snapshot` 采用独立的显示格式。
+
 ## CPU、内存和 I/O {#cpu-ram-and-io}
 
 | 函数 | 返回值 |
 | --- | --- |
 | `aiz.sample_cpu()` | 总使用率（0–100%）或 `None` |
 | `aiz.sample_cpu_max_core()` | 最高单核使用率（0–100%）或 `None` |
+| `aiz.sample_cpu_cores()` | 以逻辑 CPU 序号为键、忙碌百分比为值的字典。各核心首次采样为 `None`，基线与 `sample_cpu_max_core()` 相互独立。 |
+| `aiz.sample_cpu_temperatures()` | 可用的 CPU 封装温度（°C），无数据时返回空列表 |
 | `aiz.sample_ram()` | 含 `used_gib`、`total_gib` 和 `used_pct` 的 `RamUsage`，或 `None` |
 | `aiz.sample_disk_read()`, `aiz.sample_disk_write()` | 读取或写入速率（MB/s），或 `None` |
 | `aiz.sample_network_rx()`, `aiz.sample_network_tx()` | 接收或发送速率（MB/s），或 `None` |
@@ -38,6 +42,16 @@
 
 统一列表先列 NVML 设备，再加入其余 Linux DRM 设备。对照列表时优先用 `pci_slot_name` 匹配。`LinuxGpuDevice` 包含 `index`、`name`、`vendor`、`driver`、`drm_card`、`sysfs_device_path` 和 `pci_slot_name`。`GpuVendor` 的成员为 `Nvidia`、`Amd`、`Intel` 和 `Unknown`。
 
+## 采样会话 {#sampling-sessions}
+
+`aiz.GpuSampler().sample()` 按统一序号返回 `GpuTelemetry` 对象列表。重复使用同一个采集器计算区间指标，硬件变动后请重新创建。将其传给 `aiz.Metrics(gpu_sampler=sampler)` 可让 `prime()` 同时采集 GPU 基线。默认的 `Metrics()` 每次仍调用 `sample_all_gpus()`。`aiz.dmon(interval=1.0, count=None)` 自行创建采集器，立即开始，每轮返回一个列表。间隔以秒为单位，必须为正数。轮数为正整数，省略则持续采样。
+
+`aiz.ProcessSampler().sample(limit=None)` 按 CPU 使用率降序返回当前用户的进程。复用采集器可计算进程占全部核心的 CPU 比例。首次采样为零。非负的 `limit` 限制返回行数。每条 `ProcessInfo` 包含 `pid`、`name`、`cmdline`、`cpu_pct`、`ram_bytes` 和 `gpus`。当 NVML 或 AMD DRM 提供数据时，每条 `ProcessGpuUsage` 包含 `index`、`util_pct`、`vram_used_gib` 和 `gtt_used_gib`。命令行可能包含敏感参数，只有显式调用时才会采集进程。
+
+`aiz.InferenceSampler().sample(metrics="", *, slots="", timestamp=None)` 解析 vLLM、Radiance 或 llama.cpp 的 Prometheus `/metrics` 文本和可选的 llama.cpp `/slots` JSON。响应正文由应用提供。每台服务器使用独立的采集器。实时采样时省略 `timestamp`，重放时传入以秒为单位的单调时间。无法识别的输入返回 `None`。响应缺失或计数器重置会中断相应的速率基线。
+
+`InferenceTelemetry` 提供 `engine`、`source`、实时速率 `generation_tps` 和 `prompt_tps`，以及已完成任务的 `last_generation_tps` 和 `last_prompt_tps`，单位为 token/秒。请求计数包括 `active`、`queued`、`requests` 和 `preemptions`。token 计数包括 `prompt_tokens`、`output_tokens`、`context_used` 和 `context_size`。缓存和解码字段有 `kv_pct`、`kv_type`、`kv_max_tokens`、`kv_max_gib`、`prefix_hit_pct` 和 `draft_accepted_pct`。`ttft_ms` 表示上一采样区间的首 token 延迟。`mean_first_ms`、`mean_token_ms`、`mean_queue_ms` 和 `mean_request_ms` 为累计平均值。
+
 ## GpuTelemetry {#gputelemetry}
 
 | 属性 | 含义 |
@@ -45,7 +59,9 @@
 | `index`, `name`, `vendor`, `pci_slot_name` | 统一索引、设备标识和 PCI 地址 |
 | `source`, `pstate` | 主要采集器和性能状态 |
 | `util_pct`, `memory_activity_pct` | GPU 和内存控制器活动率（%） |
+| `sm_active_pct` | 支持该功能的 NVIDIA GPU 在连续采样后的 SM 活动率（%） |
 | `vram_used_gib`, `vram_total_gib` | 已用显存和显存总量（GiB） |
+| `vram_util_pct` | 已用显存占总显存的百分比 |
 | `gpu_clock_mhz`, `mem_clock_mhz` | 图形和显存频率（MHz） |
 | `temp_c`, `hotspot_c`, `memory_temp_c` | GPU、结点和显存温度（°C） |
 | `power_watts`, `power_limit_watts`, `voltage_mv` | 功耗、功耗上限和电压 |
@@ -67,6 +83,7 @@
 | `vram_free_gib` | 可用显存（GiB） |
 | `throttle_reason` | 报告的 GPU 降频原因 |
 | `engine_util_pct`, `xe_link_mbps`, `ras_errors` | 引擎活动率（%）、各端口速率（MB/s）和 RAS 错误数（整数）的字典。不可用的计数器没有对应的键。 |
+| `engine_source` | DRM 客户端活动为 `clients`，设备计数器为 `device`，无数据为 `None` |
 | `offline_memory_pages`, `ecc_enabled`, `device_health` | 离线显存页数、当前 ECC 模式和设备健康状态 |
 | `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC、互连和DCLK 频率（MHz） |
 | `soc_voltage_mv`, `mem_voltage_mv` | SoC 和显存电压（mV） |
@@ -76,9 +93,11 @@
 | `gtt_used_gib`, `gtt_total_gib` | 映射给 GPU 的系统内存（GiB） |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | ECC 错误数 |
 | `pcie_link_gen`, `pcie_link_width` | 协商的 PCIe 代际和通道数 |
-| `pcie_rx_mbps`, `pcie_tx_mbps` | 分方向吞吐量（AI-Z MB/s） |
+| `pcie_rx_mbps`, `pcie_tx_mbps` | 分方向吞吐量（MiB/s） |
+| `pcie_permission_denied`, `pcie_link_note` | 流量访问被拒绝的标志和链路数据不可用时的诊断文本 |
 | `pcie_capacity_gbps`, `pcie_total_gbps` | 单向链路容量和实测双向总吞吐量（十进制 GB/s） |
 | `pcie_estimated`, `pcie_status` | 估算标志和[计数器可用性](custom-views/index.md#pcie-readings) |
+| `pcie_load_pct`, `pcie_load_estimated` | 较忙方向的负载（%）和估算标志。只有双向合计值时给出估算下限。 |
 
 如需使用 [Intel EU 性能分析](cli.md#gpu-monitoring)，请在启动 Python 前设置 `ZET_ENABLE_METRICS=1`。AI-Z 直接读取 Level Zero 指标流。无法获取的时间占比为 `None`。Python 绑定不会修改进程环境，也不使用 CLI 中的 `intelEuProfiling` 设置。
 
@@ -97,8 +116,8 @@ for line in hw.per_gpu_lines:
 
 | 分组 | 属性 |
 | --- | --- |
-| 系统 | `os_pretty`, `kernel_version`, `ram_summary`, `npu_summary` |
-| CPU | `cpu_name`, `cpu_physical_cores`, `cpu_logical_cores`, `cpu_cache_l1`, `cpu_cache_l2`, `cpu_cache_l3` |
+| 系统 | `os_pretty`, `kernel_version`, `ram_summary`, `npu_summary`, `per_nic_lines`, `per_disk_lines`, `per_npu_lines` |
+| CPU | `cpu_name`, `cpu_physical_cores`, `cpu_logical_cores`, `cpu_cache_l1`, `cpu_cache_l2`, `cpu_cache_l3`, `cpu_instructions` |
 | GPU | `gpu_name`, `gpu_driver`, `vram_summary`, `per_gpu_lines` |
 | 运行时 | `cuda_version`, `nvml_version`, `rocm_version`, `opencl_version`, `vulkan_version` |
 
@@ -107,6 +126,8 @@ for line in hw.per_gpu_lines:
 `aiz.nvml_gpu_count()` 和 `aiz.rocm_gpu_count()` 返回对应厂商的设备数，库不可用时返回 `None`。`aiz.nvml_read_gpu_name(index)` 返回名称或 `None`。`aiz.nvml_read_telemetry(index)` 返回 `NvmlTelemetry` 或 `None`。两个读取函数均使用 NVML 索引。
 
 `NvmlTelemetry` 提供 `gpu_util_pct`、`mem_util_pct`、`mem_used_gib`、`mem_total_gib`、`power_watts`、`temp_c`、`pstate`、`encoder_util_pct`、`decoder_util_pct`、`gpu_clock_mhz` 和 `mem_clock_mhz`。这里的 `mem_util_pct` 表示显存活动率。容量占用率请用已用和总 GiB 数计算。
+
+可选的 NVML 规格包括由主次版本号组成的 `compute_capability`、`multiprocessor_count`、`mem_transfer_rate_mts`、`mem_bus_width_bits`、`max_mem_bandwidth_gbps`（GB/s）和 `max_power_limit_watts`。
 
 `NvmlTelemetry` 和 `GpuTelemetry` 均提供上表中的可选 NVIDIA 计数器。不支持的读数返回 `None`。累计计数器的解读方法见 [GPU 监控](cli.md#gpu-monitoring)。
 
