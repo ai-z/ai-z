@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   build-test-zip:
-    runs-on: windows-2022
+    runs-on: windows-2025
 
     steps:
       - name: Checkout
@@ -55,6 +55,33 @@ jobs:
           name: ai-z-windows-zip-${{ github.sha }}
           path: ai-z-windows-${{ github.sha }}.zip
           if-no-files-found: error
+
+  reject-older-windows:
+    # Server 2022 has kernel build 20348, below the Windows 11 minimum.
+    runs-on: windows-2022
+    needs: build-test-zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ai-z-windows-zip-${{ github.sha }}
+          path: artifact
+      - name: Verify the packaged launcher, CLI commands and GUI reject an older build
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem artifact -Filter '*.zip').FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'ai-z-minimum'
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
+          cmake "-DCLI=$dir/ai-z.exe" "-DGUI=$dir/gui/Aiz.Gui.exe" -DEXPECT_UNSUPPORTED_WINDOWS=ON -P tests/cli_routing.cmake
+      - name: Verify Chocolatey rejects the host before downloading the package
+        shell: pwsh
+        run: |
+          try { & ./packaging/chocolatey/tools/chocolateyinstall.ps1 }
+          catch {
+            if ($_.Exception.Message -like 'AI-Z requires Windows 11*') { return }
+            throw
+          }
+          throw 'Chocolatey accepted an unsupported Windows version'
 
   installer:
     runs-on: windows-2025

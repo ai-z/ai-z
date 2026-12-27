@@ -1,13 +1,24 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using System.Runtime.InteropServices;
 
 namespace Aiz.Gui;
 
 internal static class Program
 {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int MessageBoxW(nint window, string text, string caption, uint type);
+
     [STAThread]
     static int Main(string[] args)
     {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            const string message = "AI-Z requires Windows 11 (build 22000 or later).";
+            Console.Error.WriteLine(message);
+            if (args.Length == 0) MessageBoxW(0, message, "AI-Z", 0x10);
+            return 1;
+        }
         if (args is ["--benchmark-worker"]) return Telemetry.RunBenchmarks();
         if (args is ["--smoke"]) return SmokeTest();
         WinRT.ComWrappersSupport.InitializeComWrappers();

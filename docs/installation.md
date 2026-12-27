@@ -54,9 +54,9 @@ To update, download the new archive and repeat the steps above.
 
 ## Windows
 
-On Windows 10 or 11 x64, choose the [installer](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe) or [portable ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip). Extract the ZIP before running the portable version.
+AI-Z requires Windows 11 x64 (build 22000 or later). Choose the [installer](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe) or [portable ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip). Extract the ZIP before running the portable version.
 
-In preview builds for Windows 11 x64, running `ai-z` opens the **experimental desktop GUI**. Its interface and features are still under development. You can also launch it from the Start menu. Windows 10 and 11 support two terminal commands, `ai-z dmon` and `ai-z benchmark`. They use the same options and output as on Linux. From an extracted ZIP, run
+In preview builds for Windows 11 x64, running `ai-z` opens the **experimental desktop GUI**. Its interface and features are still under development. You can also launch it from the Start menu. The two terminal commands are `ai-z dmon` and `ai-z benchmark`. They use the same options and output as on Linux. From an extracted ZIP, run
 
 ```powershell
 .\ai-z.exe dmon -c 2 -d 0.5 --csv

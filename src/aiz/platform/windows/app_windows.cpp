@@ -4,7 +4,7 @@
 
 #include <windows.h>
 
-#include <cwchar>
+#include <charconv>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -14,16 +14,20 @@
 namespace aiz {
 namespace {
 
-int launchGui() {
-  wchar_t build[16]{};
+bool meetsWindowsMinimum() {
+  char build[16]{};
   DWORD bytes = sizeof(build);
-  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
-                   L"CurrentBuildNumber", RRF_RT_REG_SZ, nullptr, build, &bytes) == ERROR_SUCCESS &&
-      std::wcstoul(build, nullptr, 10) < 22000) {
-    std::cerr << "ai-z: the experimental GUI requires Windows 11. Use ai-z dmon or ai-z benchmark on Windows 10.\n";
-    return 1;
-  }
+  if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+                   "CurrentBuildNumber", RRF_RT_REG_SZ, nullptr, build, &bytes) != ERROR_SUCCESS)
+    return false;
+  const std::string_view text(build);
+  unsigned number = 0;
+  const auto end = text.data() + text.size();
+  const auto parsed = std::from_chars(text.data(), end, number);
+  return parsed.ec == std::errc{} && parsed.ptr == end && number >= 22000;
+}
 
+int launchGui() {
   std::wstring executable(MAX_PATH, L'\0');
   for (;;) {
     const auto length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
@@ -60,6 +64,10 @@ int launchGui() {
 }  // namespace
 
 int App::run(int argc, char** argv) {
+  if (!meetsWindowsMinimum()) {
+    std::cerr << "AI-Z requires Windows 11 (build 22000 or later).\n";
+    return 1;
+  }
   if (argc == 1) return launchGui();
   const std::string_view command(argv[1]);
   if (command == "dmon") return dmon::run(argc - 2, argv + 2);

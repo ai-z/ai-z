@@ -31,7 +31,7 @@ permissions:
 jobs:
   package:
     name: Pack and test on Windows
-    runs-on: windows-2022
+    runs-on: windows-2025
     outputs:
       version: ${{ steps.pack.outputs.version }}
     steps:
