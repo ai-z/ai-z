@@ -167,17 +167,20 @@ _RECORD_FIELDS = {
 
 
 def _plain(value: Any) -> Any:
+    if value is None or isinstance(value, (str, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
     if isinstance(value, GpuVendor):
         return value.name
     if isinstance(value, (tuple, list)):
         return [_plain(item) for item in value]
     if isinstance(value, dict):
         return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    if type(value) in _RECORD_FIELDS:
-        return {key: _plain(getattr(value, key)) for key in _RECORD_FIELDS[type(value)]}
-    return value
+    for base in type(value).__mro__:
+        if base in _RECORD_FIELDS:
+            return {key: _plain(getattr(value, key)) for key in _RECORD_FIELDS[base]}
+    raise TypeError(f"cannot convert {type(value).__name__} to JSON")
 
 
 def to_dict(value: Union[
@@ -198,7 +201,7 @@ def snapshot() -> dict[str, Any]:
 
 def dmon(interval: float = 1.0, count: Optional[int] = None) -> Iterator[list[GpuTelemetry]]:
     """Yield GPU samples immediately and then every interval seconds, indefinitely by default."""
-    if not math.isfinite(interval) or interval <= 0:
+    if isinstance(interval, bool) or not math.isfinite(interval) or interval <= 0:
         raise ValueError("interval must be a finite positive number of seconds")
     if count is not None and (type(count) is not int or count <= 0):
         raise ValueError("count must be a positive integer or None")

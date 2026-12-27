@@ -13,12 +13,20 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 
 namespace py = pybind11;
 
 namespace {
+
+// Device discovery and metadata probes can wait on the driver during construction.
+template <class Session>
+std::unique_ptr<Session> makeSession() {
+    py::gil_scoped_release release;
+    return std::make_unique<Session>();
+}
 
 // GpuReader borrows the device list and owns each adapter's counter baselines.
 // Cache only identity fields so a failed read cannot repeat a previous value.
@@ -102,18 +110,36 @@ public:
 // baseline, so a later scrape cannot attribute work across a gap.
 class InferenceSampler {
     aiz::inference::Samples metrics_, slots_;
+    std::optional<double> lastTimestamp_;
 
 public:
     std::optional<aiz::InferenceTelemetry> sample(std::string_view metrics, std::string_view slots,
                                                   std::optional<double> timestamp) {
         using namespace std::chrono;
+        if (timestamp && (!std::isfinite(*timestamp) || (lastTimestamp_ && *timestamp <= *lastTimestamp_)))
+            throw py::value_error("timestamp must be finite and strictly increasing");
         const double now = timestamp.value_or(duration<double>(steady_clock::now().time_since_epoch()).count());
-        if (!std::isfinite(now)) throw py::value_error("timestamp must be finite");
+        const bool changedClock = timestamp.has_value() != lastTimestamp_.has_value();
+
+        // readMetrics replaces its baseline. Stage a combined scrape until we
+        // know that both bodies can come from the same server.
+        const auto previousStart = metrics_.start;
+        aiz::inference::Samples next;
+        if (!changedClock) {
+            if (slots.empty()) next = std::move(metrics_);
+            else if (!metrics.empty()) next = metrics_;
+        }
         aiz::InferenceTelemetry row;
-        if (aiz::inference::readMetrics(metrics, now, metrics_, row)) row.source = "metrics";
-        if (slots.empty()) {
-            slots_ = {};
-        } else if (aiz::inference::readSlots(slots, now, slots_, row)) {
+        if (aiz::inference::readMetrics(metrics, now, next, row)) {
+            if (!slots.empty() && row.engine != "llama.cpp")
+                throw py::value_error("slots can only be combined with llama.cpp metrics");
+            row.source = "metrics";
+        }
+        const bool restarted = previousStart && next.start && previousStart != next.start;
+        metrics_ = std::move(next);
+        lastTimestamp_ = timestamp;
+        if (slots.empty() || changedClock || restarted) slots_ = {};
+        if (!slots.empty() && aiz::inference::readSlots(slots, now, slots_, row)) {
             row.source = row.source.empty() ? "slots" : "slots + metrics";
         }
         if (row.source.empty()) return {};
@@ -131,11 +157,11 @@ py::str processText(const std::string& text) {
 }  // namespace
 
 void bindSamplers(py::module_& m) {
-    m.def("sample_cpu_temperatures", &aiz::metrics::readCpuTemperatures,
+    m.def("sample_cpu_temperatures", &aiz::metrics::readCpuTemperatures, py::call_guard<py::gil_scoped_release>(),
           "Return available CPU package temperatures in degrees Celsius.");
 
     py::class_<GpuSampler>(m, "GpuSampler", "One GPU inventory and a persistent reader per sampling session.")
-        .def(py::init<>())
+        .def(py::init(&makeSession<GpuSampler>))
         .def("sample", &GpuSampler::sample, py::call_guard<py::gil_scoped_release>(),
              "Read all GPUs in unified index order. Delta counters may need a second poll.");
 
@@ -171,7 +197,7 @@ void bindSamplers(py::module_& m) {
         .def(py::init<>())
         .def("sample", &InferenceSampler::sample, py::arg("metrics") = "", py::kw_only(),
              py::arg("slots") = "", py::arg("timestamp") = py::none(),
-             "Parse /metrics text and/or /slots JSON from one server. Timestamps are monotonic seconds.");
+             "Parse metrics and/or llama.cpp slots from one server. Replay timestamps must strictly increase.");
 
     py::class_<ProcessGpuUsage>(m, "ProcessGpuUsage")
         .def_readonly("index", &ProcessGpuUsage::index)
@@ -188,7 +214,7 @@ void bindSamplers(py::module_& m) {
         .def_readonly("gpus", &ProcessInfo::gpus);
 
     py::class_<ProcessSampler>(m, "ProcessSampler")
-        .def(py::init<>())
+        .def(py::init(&makeSession<ProcessSampler>))
         .def("sample", &ProcessSampler::sample, py::arg("limit") = py::none(),
              py::call_guard<py::gil_scoped_release>(),
              "Read the current user's processes in descending CPU order, with per-GPU usage.");

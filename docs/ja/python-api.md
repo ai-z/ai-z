@@ -48,7 +48,7 @@
 
 `aiz.ProcessSampler().sample(limit=None)` は現在のユーザーのプロセスを CPU 使用率の降順で返します。サンプラーを再利用すると全コアに対する CPU 使用率を測定できます。初回の値はゼロです。非負の `limit` で行数を制限できます。`ProcessInfo` は `pid`、`name`、`cmdline`、`cpu_pct`、`ram_bytes`、`gpus` を持ちます。NVML または AMD DRM がデータを提供する場合、各 `ProcessGpuUsage` に `index`、`util_pct`、`vram_used_gib`、`gtt_used_gib` が含まれます。コマンドラインには機密情報が含まれる場合があり、プロセスは明示的に呼び出した場合のみ取得します。
 
-`aiz.InferenceSampler().sample(metrics="", *, slots="", timestamp=None)` は vLLM、Radiance、llama.cpp の Prometheus `/metrics` テキストと、必要に応じて llama.cpp の `/slots` JSON を解析します。アプリからレスポンス本文を渡します。サーバーごとにサンプラーを作成し、リアルタイムでは `timestamp` を省略し、再生時は単調増加する時刻を秒で指定します。認識できない入力には `None` を返します。レスポンスの欠落やカウンターのリセットにより、対応する速度の基準値がリセットされます。
+`aiz.InferenceSampler().sample(metrics="", *, slots="", timestamp=None)` は vLLM、Radiance、llama.cpp の Prometheus `/metrics` テキストと、必要に応じて llama.cpp の `/slots` JSON を解析します。アプリからレスポンス本文を渡します。サーバーごとにサンプラーを作成します。リアルタイムの計測では `timestamp` を省略します。再生時は秒単位の有限値を指定し、毎回前の値より大きくしてください。リアルタイム計測と再生を切り替えると速度の基準値がリセットされます。時刻が無効な場合や、`slots` に vLLM または Radiance のメトリクスを組み合わせた場合は、`ValueError` が発生し、前回のサンプルは保持されます。認識できない入力には `None` を返します。レスポンスの欠落やカウンターのリセットにより、対応する速度の基準値がリセットされます。
 
 `InferenceTelemetry` は `engine`、`source`、現在の `generation_tps` と `prompt_tps`、完了時の `last_generation_tps` と `last_prompt_tps` を返します。速度の単位はトークン/秒です。要求数は `active`、`queued`、`requests`、`preemptions`、トークン数は `prompt_tokens`、`output_tokens`、`context_used`、`context_size` です。キャッシュとデコードの項目は `kv_pct`、`kv_type`、`kv_max_tokens`、`kv_max_gib`、`prefix_hit_pct`、`draft_accepted_pct` です。`ttft_ms` は直近の区間の最初のトークンまでの時間です。`mean_first_ms`、`mean_token_ms`、`mean_queue_ms`、`mean_request_ms` は累積平均です。
 

@@ -388,7 +388,7 @@ PYBIND11_MODULE(_aiz_core, m) {
     }, "Sample network transmit bandwidth in MB/s.");
 
     // --- GPU enumeration and sampling ---
-    m.def("gpu_count", &aiz::gpuCount,
+    m.def("gpu_count", &aiz::gpuCount, py::call_guard<py::gil_scoped_release>(),
         "Returns the number of detected GPUs (NVML + Linux sysfs).");
 
     m.def("enumerate_gpus", &aiz::enumerateLinuxGpus,
@@ -402,19 +402,19 @@ PYBIND11_MODULE(_aiz_core, m) {
         "Sample telemetry for all detected GPUs. Returns list of GpuTelemetry.");
 
     // --- NVML-specific functions ---
-    m.def("nvml_gpu_count", &aiz::nvmlGpuCount,
+    m.def("nvml_gpu_count", &aiz::nvmlGpuCount, py::call_guard<py::gil_scoped_release>(),
         "Returns the number of NVML-visible GPUs, or None if NVML unavailable.");
 
     m.def("nvml_read_telemetry", &aiz::readNvmlTelemetryForGpu,
-        py::arg("index"),
+        py::arg("index"), py::call_guard<py::gil_scoped_release>(),
         "Read NVML telemetry for specific GPU index.");
 
     m.def("nvml_read_gpu_name", &aiz::readNvmlGpuNameForGpu,
-        py::arg("index"),
+        py::arg("index"), py::call_guard<py::gil_scoped_release>(),
         "Read GPU name via NVML for specific GPU index.");
 
     // --- ROCm SMI functions ---
-    m.def("rocm_gpu_count", &aiz::rocmSmiGpuCount,
+    m.def("rocm_gpu_count", &aiz::rocmSmiGpuCount, py::call_guard<py::gil_scoped_release>(),
         "Returns the number of ROCm SMI-visible GPUs, or None if unavailable.");
 
     bindSamplers(m);

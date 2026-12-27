@@ -4,6 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import resource
+import subprocess
+import sys
 import time
 
 import pytest
@@ -49,6 +52,35 @@ def test_snapshot_is_numeric_and_preserves_the_sample(monkeypatch):
     assert aiz.snapshot()["gpus"] == []
 
 
+def test_export_subclasses_uses_only_native_fields():
+    class Ram(aiz.RamUsage):
+        @property
+        def extra(self):
+            pytest.fail("unexpected access to a user property")
+
+    ram = Ram()
+    ram.total_gib = 32
+    exported = aiz.to_dict(ram)
+    assert exported == {"used_gib": 0.0, "total_gib": 32.0, "used_pct": 0.0}
+    assert aiz.to_dict({"ram": ram}) == {"ram": exported}
+    with pytest.raises(TypeError):
+        aiz.to_dict({"ram": object()})
+
+
+def test_gpu_probes_with_many_open_files():
+    # A server can already have more than FD_SETSIZE sockets when it imports AI-Z.
+    soft_limit, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft_limit != resource.RLIM_INFINITY and soft_limit < 1100:
+        pytest.skip("low file descriptor limit")
+    subprocess.run([sys.executable, "-c", """
+import os
+import aiz
+counts = (aiz.nvml_gpu_count(), aiz.rocm_gpu_count())
+files = [os.open(os.devnull, os.O_RDONLY) for _ in range(1030)]
+assert (aiz.nvml_gpu_count(), aiz.rocm_gpu_count()) == counts
+"""], check=True, timeout=15)
+
+
 def test_gpu_session_and_one_shot_share_identity():
     sampler = aiz.GpuSampler()
     devices = aiz.sample_all_gpus()
@@ -63,10 +95,21 @@ def test_gpu_session_and_one_shot_share_identity():
             assert gpu.name
             assert gpu.sm_active_pct is None or 0 <= gpu.sm_active_pct <= 100
             assert gpu.pcie_load_pct is None or 0 <= gpu.pcie_load_pct <= 100
-            if gpu.vram_total_gib and gpu.vram_used_gib is not None:
+            if gpu.vram_free_gib is not None:
                 assert gpu.vram_util_pct == pytest.approx(100 * gpu.vram_used_gib / gpu.vram_total_gib)
+            else:
+                assert gpu.vram_util_pct is None
             assert gpu.engine_source in (None, "device", "clients")
             json.dumps(aiz.to_dict(gpu), allow_nan=False)
+
+
+def test_session_can_be_polled_by_multiple_threads():
+    sampler = aiz.GpuSampler()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        batches = list(pool.map(lambda _: sampler.sample(), range(4)))
+    identity = [(gpu.index, gpu.pci_slot_name) for gpu in batches[0]]
+    for batch in batches[1:]:
+        assert [(gpu.index, gpu.pci_slot_name) for gpu in batch] == identity
 
 
 def test_dmon_reuses_reader_and_accounts_for_consumer_time(monkeypatch):
@@ -86,7 +129,7 @@ def test_dmon_reuses_reader_and_accounts_for_consumer_time(monkeypatch):
     assert sleeps == [0.75]
 
 
-@pytest.mark.parametrize("interval", [0, -1, float("nan"), float("inf")])
+@pytest.mark.parametrize("interval", [0, -1, float("nan"), float("inf"), True])
 def test_dmon_rejects_invalid_interval(interval):
     with pytest.raises(ValueError, match="interval"):
         next(aiz.dmon(interval=interval))
@@ -143,8 +186,22 @@ def test_process_sampler_reads_current_user_and_honors_limit():
     time.sleep(0.1)
     top = sampler.sample(limit=5)
     assert 0 < len(top) <= 5
+    assert all(0 <= row.cpu_pct <= 100 for row in top)
     assert [row.cpu_pct for row in top] == sorted((row.cpu_pct for row in top), reverse=True)
     assert sampler.sample(limit=0) == []
+
+
+def test_process_names_preserve_linux_bytes_and_newlines():
+    subprocess.run([sys.executable, "-c", r"""
+import os
+import aiz
+name = b"gpu)worker\n\xff"
+with open("/proc/self/comm", "wb") as comm:
+    comm.write(name)
+row = next(p for p in aiz.ProcessSampler().sample() if p.pid == os.getpid())
+assert os.fsencode(row.name) == name
+assert os.fsencode(aiz.to_dict(row)["cmdline"]).endswith(b"arg-\xff")
+""", b"arg-\xff"], check=True, timeout=15)
 
 
 def test_hardware_and_vendor_fields():
@@ -196,6 +253,44 @@ def test_inference_numbers_accept_decimal_exponents_and_reject_partial_values():
     assert sampler.sample(prefix + "1.25e2").generation_tps == 125
     for invalid in ("1,5", "0.2abc", "-1", "NaN", "Inf", "+3", "1e9999"):
         assert sampler.sample(prefix + invalid) is None
+
+
+def test_rejected_scrapes_preserve_the_previous_sample():
+    sampler = aiz.InferenceSampler()
+    counter = "vllm:generation_tokens_total "
+    sampler.sample(counter + "5", timestamp=10)
+    for t in (10, 3, float("inf")):
+        with pytest.raises(ValueError, match="timestamp"):
+            sampler.sample(counter + "50", timestamp=t)
+    for name in (counter, "radiance:decode_tokens_total "):
+        with pytest.raises(ValueError, match="llama.cpp"):
+            sampler.sample(name + "40", slots='[{"is_processing":false}]', timestamp=12)
+    assert sampler.sample(counter + "55", timestamp=12).generation_tps == 25
+    assert sampler.sample(counter + "60").generation_tps is None
+    assert sampler.sample(counter + "70", timestamp=0).generation_tps is None
+
+
+def test_inference_rejects_unrelated_histogram_series_and_overflow():
+    sampler = aiz.InferenceSampler()
+    for t, scale in enumerate((1, 2)):
+        sample = sampler.sample(
+            f'vllm:time_to_first_token_seconds_sum{{engine="0"}} {scale}\n'
+            f'vllm:time_to_first_token_seconds_count{{engine="1"}} {scale}\n'
+            f'vllm:generation_tokens_total {scale}e307',
+            timestamp=t / 100,
+        )
+        assert sample.mean_first_ms is None
+        assert sample.ttft_ms is None
+        assert sample.generation_tps is None
+
+
+def test_slots_reset_after_a_server_restart():
+    sampler = aiz.InferenceSampler()
+    for t, start, expected in [(0, 100, None), (1, 100, 10), (2, 101, None)]:
+        slot = {"id": 1, "id_task": 1, "is_processing": True, "n_decoded": 10 * t}
+        sample = sampler.sample(f"process_start_time_seconds {start}",
+                                slots=json.dumps([slot]), timestamp=t)
+        assert sample.generation_tps == expected
 
 
 def test_llama_slots_keep_completed_and_live_rates_separate():

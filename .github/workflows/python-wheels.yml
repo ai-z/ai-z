@@ -136,6 +136,13 @@ jobs:
         working-directory: python
         run: python -m build --sdist
 
+      - name: Install and test the source archive
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: "4"
+        run: |
+          python -m pip install "pytest>=7" python/dist/*.tar.gz
+          python -m pytest --import-mode=importlib -q python/tests
+
       - name: Upload sdist
         uses: actions/upload-artifact@v4
         with:

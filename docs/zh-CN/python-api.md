@@ -48,7 +48,7 @@
 
 `aiz.ProcessSampler().sample(limit=None)` 按 CPU 使用率降序返回当前用户的进程。复用采集器可计算进程占全部核心的 CPU 比例。首次采样为零。非负的 `limit` 限制返回行数。每条 `ProcessInfo` 包含 `pid`、`name`、`cmdline`、`cpu_pct`、`ram_bytes` 和 `gpus`。当 NVML 或 AMD DRM 提供数据时，每条 `ProcessGpuUsage` 包含 `index`、`util_pct`、`vram_used_gib` 和 `gtt_used_gib`。命令行可能包含敏感参数，只有显式调用时才会采集进程。
 
-`aiz.InferenceSampler().sample(metrics="", *, slots="", timestamp=None)` 解析 vLLM、Radiance 或 llama.cpp 的 Prometheus `/metrics` 文本和可选的 llama.cpp `/slots` JSON。响应正文由应用提供。每台服务器使用独立的采集器。实时采样时省略 `timestamp`，重放时传入以秒为单位的单调时间。无法识别的输入返回 `None`。响应缺失或计数器重置会中断相应的速率基线。
+`aiz.InferenceSampler().sample(metrics="", *, slots="", timestamp=None)` 解析 vLLM、Radiance 或 llama.cpp 的 Prometheus `/metrics` 文本和可选的 llama.cpp `/slots` JSON。响应正文由应用提供。每台服务器使用独立的采集器。实时采样时省略 `timestamp`。重放时传入以秒为单位、有限且严格递增的时间戳。在实时采样与重放之间切换会重置速率基线。如果时间戳无效，或将 `slots` 与 vLLM 或 Radiance 指标一起传入，采集器会抛出 `ValueError` 并保留上一次样本。无法识别的输入返回 `None`。响应缺失或计数器重置会中断相应的速率基线。
 
 `InferenceTelemetry` 提供 `engine`、`source`、实时速率 `generation_tps` 和 `prompt_tps`，以及已完成任务的 `last_generation_tps` 和 `last_prompt_tps`，单位为 token/秒。请求计数包括 `active`、`queued`、`requests` 和 `preemptions`。token 计数包括 `prompt_tokens`、`output_tokens`、`context_used` 和 `context_size`。缓存和解码字段有 `kv_pct`、`kv_type`、`kv_max_tokens`、`kv_max_gib`、`prefix_hit_pct` 和 `draft_accepted_pct`。`ttft_ms` 表示上一采样区间的首 token 延迟。`mean_first_ms`、`mean_token_ms`、`mean_queue_ms` 和 `mean_request_ms` 为累计平均值。
 

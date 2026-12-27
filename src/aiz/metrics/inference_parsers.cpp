@@ -61,13 +61,14 @@ std::optional<double> delta(const Counters& current, const Counters& previous) {
     if (it == previous.end() || value < it->second) return {};
     change += value - it->second;
   }
-  return change;
+  return std::isfinite(change) ? std::optional{change} : std::nullopt;
 }
 
 std::optional<double> rate(const Counters& current, const Counters& previous, double elapsed) {
   auto change = delta(current, previous);
-  if (elapsed <= 0 || !change) return {};
-  return *change / elapsed;
+  if (elapsed <= 0 || !std::isfinite(elapsed) || !change) return {};
+  const double value = *change / elapsed;
+  return std::isfinite(value) ? std::optional{value} : std::nullopt;
 }
 
 void add(std::optional<double>& total, double value) {
@@ -82,9 +83,14 @@ std::optional<double> total(const Counters& values) {
 
 // Pool sums and counts across matching engine series. Averaging engine
 // averages gives a lightly used engine as much weight as a busy one.
+bool matchingSeries(const Counters& sums, const Counters& counts) {
+  if (sums.size() != counts.size()) return false;
+  for (const auto& [key, _] : sums) if (!counts.contains(key)) return false;
+  return true;
+}
+
 std::optional<double> ratio(const Counters& sums, const Counters& counts, double scale) {
-  if (sums.size() != counts.size()) return {};
-  for (const auto& [key, _] : sums) if (!counts.contains(key)) return {};
+  if (!matchingSeries(sums, counts)) return {};
   const auto count = total(counts);
   if (!count || *count <= 0) return {};
   const double value = *total(sums) / *count * scale;
@@ -324,7 +330,10 @@ bool readMetrics(std::string_view body, double now, Samples& previous, Inference
   out.prompt = liveRate(current.prefill, previous.prefill, prefillGauge, current.prompt, previous.prompt);
   auto seconds = delta(current.firstSeconds, previous.firstSeconds);
   auto requests = delta(current.firstCount, previous.firstCount);
-  if (seconds && requests && *requests > 0) out.ttftMs = 1000 * *seconds / *requests;
+  if (seconds && requests && *requests > 0 && matchingSeries(current.firstSeconds, current.firstCount)) {
+    const double ms = *seconds / *requests * 1000;
+    if (std::isfinite(ms)) out.ttftMs = ms;
+  }
   previous = std::move(current);
   return recognized;
 }
