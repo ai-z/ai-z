@@ -34,36 +34,32 @@ static bool readTotalJiffies(std::uint64_t& totalOut) {
   return totalOut != 0;
 }
 
-static bool readProcStatTimes(int pid, std::uint64_t& procJiffies, std::string& nameOut) {
+static bool readProcStatTimes(int pid, ProcessInfo& info) {
   std::string path = "/proc/" + std::to_string(pid) + "/stat";
   std::ifstream in(path);
   if (!in.is_open()) return false;
 
   std::string line;
-  if (!std::getline(in, line)) return false;
+  // The parenthesized comm field can contain closing parentheses and newlines.
+  if (!std::getline(in, line, '\0')) return false;
 
   const std::size_t lparen = line.find('(');
   const std::size_t rparen = line.rfind(')');
   if (lparen == std::string::npos || rparen == std::string::npos || rparen <= lparen) return false;
 
-  nameOut = line.substr(lparen + 1, rparen - lparen - 1);
+  info.name = line.substr(lparen + 1, rparen - lparen - 1);
   if (rparen + 2 >= line.size()) return false;
 
   std::string rest = line.substr(rparen + 2);
   std::istringstream iss(rest);
-  std::string state;
-  iss >> state;
-
-  unsigned long long dummy = 0;
-  for (int i = 0; i < 10; ++i) {
-    if (!(iss >> dummy)) return false;
-  }
-
-  unsigned long long utime = 0;
-  unsigned long long stime = 0;
+  std::string skip;
+  for (int field = 3; field < 14; ++field) iss >> skip;
+  std::uint64_t utime = 0, stime = 0;
   if (!(iss >> utime >> stime)) return false;
+  for (int field = 16; field < 22; ++field) iss >> skip;
+  if (!(iss >> info.startTicks)) return false;
 
-  procJiffies = static_cast<std::uint64_t>(utime + stime);
+  info.cpuJiffies = utime + stime;
   return true;
 }
 
@@ -145,22 +141,11 @@ std::vector<ProcessInfo> enumerateUserProcesses() {
 
     if (!isUserProcess(static_cast<ProcessId>(pid))) continue;
 
-    std::uint64_t procJiffies = 0;
-    std::string name;
-    if (!readProcStatTimes(pid, procJiffies, name)) continue;
-
-    std::uint64_t rssBytes = 0;
-    if (!readProcRssBytes(pid, rssBytes)) continue;
-
-    std::string cmdline;
-    readProcCmdline(pid, cmdline);
-
     ProcessInfo info;
     info.pid = static_cast<ProcessId>(pid);
-    info.name = std::move(name);
-    info.cmdline = std::move(cmdline);
-    info.cpuJiffies = procJiffies;
-    info.memoryBytes = rssBytes;
+    if (!readProcStatTimes(pid, info)) continue;
+    if (!readProcRssBytes(pid, info.memoryBytes)) continue;
+    readProcCmdline(pid, info.cmdline);
     out.push_back(std::move(info));
   }
 

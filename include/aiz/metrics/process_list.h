@@ -36,7 +36,10 @@ class ProcessSampler {
  private:
   bool hasPrev_ = false;
   std::uint64_t prevTotalJiffies_ = 0;
-  std::unordered_map<int, std::uint64_t> prevProcJiffies_;
+  struct ProcessTimes {
+    std::uint64_t startTicks, cpuJiffies;
+  };
+  std::unordered_map<int, ProcessTimes> prevProcJiffies_;
 };
 
 }  // namespace aiz

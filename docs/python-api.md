@@ -15,12 +15,16 @@ Import `aiz` from the [ai-z package](python.md#install-the-library). The propert
 | `disk_read_mbps`, `disk_write_mbps` | Optional float | Disk read and write rates in MB/s |
 | `network_rx_mbps`, `network_tx_mbps` | Optional float | Network receive and transmit rates in MB/s |
 
+The return type is `MetricsSample`. In 0.5.1, `aiz.snapshot()` takes a fresh sample with the same keys. `aiz.to_dict(value)` converts an existing sample or individual record without polling. Both return JSON-compatible dictionaries with numeric values, vendor names such as `Nvidia` and `None` for missing or nonfinite readings. The CLI’s `--snapshot` uses a separate display format.
+
 ## CPU, RAM and I/O
 
 | Function | Returns |
 | --- | --- |
 | `aiz.sample_cpu()` | Overall utilization, 0–100%, or `None` |
 | `aiz.sample_cpu_max_core()` | Highest single-core utilization, 0–100%, or `None` |
+| `aiz.sample_cpu_cores()` | A dictionary mapping logical CPU indices to busy percentages. Each core starts at `None` and uses a separate baseline from `sample_cpu_max_core()`. |
+| `aiz.sample_cpu_temperatures()` | Available CPU package temperatures in °C, or an empty list |
 | `aiz.sample_ram()` | `RamUsage` with `used_gib`, `total_gib` and `used_pct`, or `None` |
 | `aiz.sample_disk_read()`, `aiz.sample_disk_write()` | Read or write rate in MB/s, or `None` |
 | `aiz.sample_network_rx()`, `aiz.sample_network_tx()` | Receive or transmit rate in MB/s, or `None` |
@@ -38,6 +42,16 @@ For individual rate functions, call each function once to establish its own base
 
 The unified inventory puts NVML devices first and adds remaining Linux DRM devices. Match by `pci_slot_name` where available when comparing inventories. A `LinuxGpuDevice` has `index`, `name`, `vendor`, `driver`, `drm_card`, `sysfs_device_path` and `pci_slot_name`. The `GpuVendor` members are `Nvidia`, `Amd`, `Intel` and `Unknown`.
 
+## Sampling sessions
+
+`aiz.GpuSampler().sample()` returns a list of `GpuTelemetry` objects in unified index order. Reuse the sampler across polls for interval counters. Create a new one after hardware changes. Pass it to `aiz.Metrics(gpu_sampler=sampler)` to include GPUs in `prime()`. The default `Metrics()` still calls `sample_all_gpus()` for each sample. `aiz.dmon(interval=1.0, count=None)` creates its own sampler and yields a list each round, starting immediately. Use a positive interval in seconds and a positive round count, or omit the count to stream indefinitely.
+
+`aiz.ProcessSampler().sample(limit=None)` returns the current user’s processes in descending CPU order. Reuse the sampler to measure CPU share across all cores. The first poll reports zero. A nonnegative `limit` caps the number of rows. Each `ProcessInfo` has `pid`, `name`, `cmdline`, `cpu_pct`, `ram_bytes` and `gpus`. Where NVML or AMD DRM supplies data, each `ProcessGpuUsage` has `index`, `util_pct`, `vram_used_gib` and `gtt_used_gib`. Command lines can contain sensitive arguments. Process rows are always opt-in.
+
+`aiz.InferenceSampler().sample(metrics="", *, slots="", timestamp=None)` parses Prometheus `/metrics` text from vLLM, Radiance or llama.cpp and optional llama.cpp `/slots` JSON. Your application supplies the response bodies. Use one sampler per server. Omit `timestamp` for live data. For replay, pass finite, strictly increasing timestamps in seconds. Switching between live data and replay resets the rate baselines. Invalid timestamps and attempts to combine `slots` with vLLM or Radiance metrics raise `ValueError` and leave the previous sample intact. Unrecognized input returns `None`. A missing response or counter reset breaks the corresponding rate baseline.
+
+`InferenceTelemetry` reports `engine`, `source`, live `generation_tps` and `prompt_tps`, and completed `last_generation_tps` and `last_prompt_tps` in tokens/s. Request counts include `active`, `queued`, `requests` and `preemptions`. Token counts include `prompt_tokens`, `output_tokens`, `context_used` and `context_size`. Cache and decoding fields are `kv_pct`, `kv_type`, `kv_max_tokens`, `kv_max_gib`, `prefix_hit_pct` and `draft_accepted_pct`. `ttft_ms` measures first-token latency over the last interval. `mean_first_ms`, `mean_token_ms`, `mean_queue_ms` and `mean_request_ms` are cumulative means.
+
 ## GpuTelemetry
 
 | Attributes | Meaning |
@@ -45,7 +59,9 @@ The unified inventory puts NVML devices first and adds remaining Linux DRM devic
 | `index`, `name`, `vendor`, `pci_slot_name` | Unified index, device identity and PCI address |
 | `source`, `pstate` | Primary collector and performance state |
 | `util_pct`, `memory_activity_pct` | GPU activity and memory controller activity, in percent |
+| `sm_active_pct` | NVIDIA SM activity (%) on supported hardware after successive session polls |
 | `vram_used_gib`, `vram_total_gib` | Occupied and total video memory, in GiB |
+| `vram_util_pct` | Percentage of total VRAM occupied |
 | `gpu_clock_mhz`, `mem_clock_mhz` | Graphics and memory clocks, in MHz |
 | `temp_c`, `hotspot_c`, `memory_temp_c` | GPU, junction and memory temperatures, in °C |
 | `power_watts`, `power_limit_watts`, `voltage_mv` | Power draw, power limit and voltage |
@@ -67,6 +83,7 @@ The unified inventory puts NVML devices first and adds remaining Linux DRM devic
 | `vram_free_gib` | Free video memory in GiB |
 | `throttle_reason` | Reported GPU frequency limits |
 | `engine_util_pct`, `xe_link_mbps`, `ras_errors` | Dictionaries of engine activity (%), per-port rates (MB/s) and integer RAS counts. Missing counters have no key. |
+| `engine_source` | `clients` for DRM client activity, `device` for device counters or `None` |
 | `offline_memory_pages`, `ecc_enabled`, `device_health` | Offline memory page count, current ECC mode and device health |
 | `soc_clock_mhz`, `fabric_clock_mhz`, `dclk_mhz` | SoC, fabric and DCLK frequencies in MHz |
 | `soc_voltage_mv`, `mem_voltage_mv` | SoC and memory voltages in mV |
@@ -76,9 +93,11 @@ The unified inventory puts NVML devices first and adds remaining Linux DRM devic
 | `gtt_used_gib`, `gtt_total_gib` | GPU-mapped system memory, in GiB |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | ECC error counts |
 | `pcie_link_gen`, `pcie_link_width` | Negotiated PCIe generation and lane count |
-| `pcie_rx_mbps`, `pcie_tx_mbps` | Directional throughput in AI-Z MB/s |
+| `pcie_rx_mbps`, `pcie_tx_mbps` | Directional throughput in MiB/s |
+| `pcie_permission_denied`, `pcie_link_note` | Traffic access denied flag and diagnostic text for unavailable link data |
 | `pcie_capacity_gbps`, `pcie_total_gbps` | Link capacity per direction and measured combined throughput, in decimal GB/s |
 | `pcie_estimated`, `pcie_status` | Estimate flag and [counter availability](custom-views/index.md#pcie-readings) |
+| `pcie_load_pct`, `pcie_load_estimated` | Load of the busier direction (%) and estimate flag. Combined-only readings provide an estimated lower bound. |
 
 Set `ZET_ENABLE_METRICS=1` before starting Python for [Intel EU profiling](cli.md#gpu-monitoring). AI-Z reads the Level Zero metrics stream directly. Unavailable percentages are `None`. The Python bindings leave your process environment unchanged and ignore the CLI’s `intelEuProfiling` setting.
 
@@ -97,8 +116,8 @@ for line in hw.per_gpu_lines:
 
 | Group | Attributes |
 | --- | --- |
-| System | `os_pretty`, `kernel_version`, `ram_summary`, `npu_summary` |
-| CPU | `cpu_name`, `cpu_physical_cores`, `cpu_logical_cores`, `cpu_cache_l1`, `cpu_cache_l2`, `cpu_cache_l3` |
+| System | `os_pretty`, `kernel_version`, `ram_summary`, `npu_summary`, `per_nic_lines`, `per_disk_lines`, `per_npu_lines` |
+| CPU | `cpu_name`, `cpu_physical_cores`, `cpu_logical_cores`, `cpu_cache_l1`, `cpu_cache_l2`, `cpu_cache_l3`, `cpu_instructions` |
 | GPU | `gpu_name`, `gpu_driver`, `vram_summary`, `per_gpu_lines` |
 | Runtimes | `cuda_version`, `nvml_version`, `rocm_version`, `opencl_version`, `vulkan_version` |
 
@@ -107,6 +126,8 @@ for line in hw.per_gpu_lines:
 `aiz.nvml_gpu_count()` and `aiz.rocm_gpu_count()` return a vendor-specific device count or `None` when the library is unavailable. `aiz.nvml_read_gpu_name(index)` returns a name or `None`. `aiz.nvml_read_telemetry(index)` returns `NvmlTelemetry` or `None`. Use an NVML index for both read functions.
 
 `NvmlTelemetry` exposes `gpu_util_pct`, `mem_util_pct`, `mem_used_gib`, `mem_total_gib`, `power_watts`, `temp_c`, `pstate`, `encoder_util_pct`, `decoder_util_pct`, `gpu_clock_mhz` and `mem_clock_mhz`. Here `mem_util_pct` describes memory activity. Compute occupancy from used and total GiB.
+
+Optional NVML specifications include `compute_capability` as a major/minor pair, `multiprocessor_count`, `mem_transfer_rate_mts`, `mem_bus_width_bits`, `max_mem_bandwidth_gbps` (GB/s) and `max_power_limit_watts`.
 
 Both `NvmlTelemetry` and `GpuTelemetry` expose the optional NVIDIA counters listed above. Unsupported readings return `None`. See [GPU monitoring](cli.md#gpu-monitoring) for interpreting cumulative counters.
 

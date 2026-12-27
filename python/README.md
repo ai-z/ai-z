@@ -1,115 +1,64 @@
-# AI-Z Python Library
+# AI-Z Python library
 
-Hardware metrics library for CPU, RAM, GPU telemetry on Linux.
-
-This Python package provides bindings to the AI-Z C++ metrics library, enabling real-time monitoring of:
-
-- **CPU**: Usage percentage, per-core max usage
-- **RAM**: Used/total memory in GiB, percentage
-- **GPU**: Utilization, VRAM, power, temperature (NVIDIA via NVML, AMD via ROCm SMI, Intel via sysfs)
-- **Disk**: Read/write bandwidth in MB/s
-- **Network**: RX/TX bandwidth in MB/s
-- **Hardware Info**: CPU model, GPU model, driver versions, etc.
+Sample CPU, memory, GPU, disk and network activity from a Linux Python process. AI-Z calls the same C++ collectors as the terminal app. GPU support includes NVIDIA NVML, AMD SMI, ROCm SMI, Intel Level Zero and Linux DRM/sysfs, depending on the installed drivers.
 
 ## Installation
 
-Starting with 0.4.0, the PyPI package provides the `aiz` Python library.
-If you used the `ai-z` command installed by 0.3.1, install the
-[standalone CLI](https://github.com/ai-z/ai-z#install) separately before upgrading.
+The 0.5.1 wheel builds target Linux x86-64 and CPython 3.9–3.14. Install `ai-z` and import `aiz`.
 
-```bash
+```sh
 python -m pip install --upgrade ai-z
 ```
 
-## Quick Start
+Since 0.4.0 the [standalone app](https://www.ai-z.org/docs/installation/) is installed separately. When working from a source checkout, run `python -m pip install ./python` at the repository root with a C++20 toolchain.
+
+## Collect a sample
+
+```python
+import json
+import time
+import aiz
+
+metrics = aiz.Metrics(gpu_sampler=aiz.GpuSampler())
+metrics.prime()
+time.sleep(0.5)
+sample = metrics.sample()
+ram = sample["ram"]
+if ram is not None:
+    print(f"RAM {ram.used_gib:.1f} / {ram.total_gib:.1f} GiB")
+
+for gpu in sample["gpus"]:
+    print(gpu.index, gpu.name, gpu.pci_slot_name, gpu.source)
+    if gpu.util_pct is not None:
+        print(f"GPU busy {gpu.util_pct:.1f}%")
+
+print(json.dumps(aiz.to_dict(sample), allow_nan=False))
+```
+
+Call `prime()` and `sample()` on the same thread. Missing sensor readings can be `None`. Zero is a valid measurement. You can also call individual functions such as `aiz.sample_ram()`, `aiz.sample_gpu(0)` and `aiz.sample_all_gpus()`.
+
+## Stream GPU counters
 
 ```python
 import aiz
-import time
 
-# Probe hardware info
-hw = aiz.probe_hardware()
-print(f"CPU: {hw.cpu_name}")
-print(f"GPU: {hw.gpu_name}")
-
-# Sample metrics (first call establishes baseline for rate-based metrics)
-aiz.sample_cpu()
-aiz.sample_disk_read()
-time.sleep(0.5)
-
-# Now get actual values
-cpu = aiz.sample_cpu()
-ram = aiz.sample_ram()
-print(f"CPU: {cpu:.1f}%")
-print(f"RAM: {ram.used_gib:.1f}/{ram.total_gib:.1f} GiB ({ram.used_pct:.1f}%)")
-
-# GPU metrics
-for gpu in aiz.sample_all_gpus():
-    print(f"GPU {gpu.index}: {gpu.name}")
-    if gpu.util_pct is not None:
-        print(f"  Utilization: {gpu.util_pct:.1f}%")
-    if gpu.temp_c is not None:
-        print(f"  Temperature: {gpu.temp_c:.0f}°C")
+for devices in aiz.dmon(interval=0.5, count=4):
+    for gpu in devices:
+        print(gpu.index, gpu.power_watts, gpu.vram_util_pct, gpu.pcie_load_pct)
 ```
 
-## API Reference
+The first poll is immediate. The sampler retains per-device baselines across polls. Counter availability depends on hardware, drivers and permissions.
 
-### CPU Metrics
+## Explore the API
 
-- `aiz.sample_cpu() -> float | None` - Sample overall CPU usage (0-100%)
-- `aiz.sample_cpu_max_core() -> float | None` - Sample max single-core usage
+- `aiz.snapshot()` takes a JSON-compatible sample. `aiz.to_dict(sample)` exports an existing reading without polling again.
+- `aiz.sample_cpu_cores()` returns percentages by logical CPU. `aiz.sample_cpu_temperatures()` returns available package temperatures.
+- `aiz.probe_hardware()` reports CPU instructions and GPU, network, disk and NPU details.
+- `aiz.ProcessSampler()` tracks the current user's processes with per-GPU usage where available.
+- `aiz.InferenceSampler()` parses server metrics and llama.cpp slot responses supplied by your application.
 
-### RAM Metrics
-
-- `aiz.sample_ram() -> RamUsage | None` - Sample RAM usage
-  - `.used_gib: float` - Used RAM in GiB
-  - `.total_gib: float` - Total RAM in GiB
-  - `.used_pct: float` - Usage percentage
-
-### GPU Metrics
-
-- `aiz.gpu_count() -> int` - Number of detected GPUs
-- `aiz.sample_gpu(index: int) -> GpuTelemetry | None` - Sample specific GPU
-- `aiz.sample_all_gpus() -> list[GpuTelemetry]` - Sample all GPUs
-- `aiz.enumerate_gpus() -> list[LinuxGpuDevice]` - List GPU devices
-
-#### GpuTelemetry attributes:
-- `.index: int` - GPU index
-- `.name: str` - GPU name
-- `.vendor: GpuVendor` - Nvidia/Amd/Intel/Unknown
-- `.util_pct: float | None` - GPU utilization (0-100%)
-- `.vram_used_gib: float | None` - VRAM used in GiB
-- `.vram_total_gib: float | None` - Total VRAM in GiB
-- `.power_watts: float | None` - Power draw in watts
-- `.temp_c: float | None` - Temperature in Celsius
-- `.source: str` - Data source ("nvml", "rocm-smi", "sysfs")
-
-### Disk Metrics
-
-- `aiz.sample_disk_read() -> float | None` - Disk read bandwidth (MB/s)
-- `aiz.sample_disk_write() -> float | None` - Disk write bandwidth (MB/s)
-
-### Network Metrics
-
-- `aiz.sample_network_rx() -> float | None` - Network receive bandwidth (MB/s)
-- `aiz.sample_network_tx() -> float | None` - Network transmit bandwidth (MB/s)
-
-### Hardware Info
-
-- `aiz.probe_hardware() -> HardwareInfo` - Probe system hardware
-
-`aiz.probe_hardware().per_gpu_lines` returns the GPU sections of the hardware
-report as a list of strings. NVIDIA entries can include architecture, memory
-bus width, L2 cache, estimated peak bandwidth, PCIe link limits and native
-Tensor Core input formats. Available fields depend on the GPU and driver.
-
-## Requirements
-
-- Linux (x86_64)
-- Python 3.9-3.12
-- For NVIDIA GPUs: NVIDIA driver with NVML (libnvidia-ml.so)
-- For AMD GPUs: ROCm SMI library (optional, falls back to sysfs)
+See the [Python guide](https://www.ai-z.org/docs/python/) and [API reference](https://www.ai-z.org/docs/python-api/) for examples and units. The package includes type hints for the native extension.
 
 ## License
 
-MIT License - see LICENSE file for details.
+MIT. See the license files in the package.

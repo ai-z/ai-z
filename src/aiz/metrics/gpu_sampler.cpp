@@ -2,14 +2,14 @@
 #include <aiz/metrics/gpu_sampler.h>
 
 #include "gpu_inventory.h"
+#include "../bench/gpu_identity.h"
 #if defined(AI_Z_PLATFORM_WINDOWS)
 #include "telemetry_readings.h"
 #endif
 
 namespace aiz {
-namespace {
 
-GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
+GpuTelemetry gpuMetadata(const GpuInventory& inventory, unsigned int index) {
   GpuTelemetry t;
   t.index = index;
   if (const auto* dev = inventory.device(index)) {
@@ -18,6 +18,24 @@ GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
     t.pciSlotName = dev->pciSlotName;
 #if defined(AI_Z_PLATFORM_WINDOWS)
     t.source = "dxgi";
+#else
+    t.source = "sysfs";
+#endif
+  } else {
+    t.vendor = GpuVendor::Nvidia;
+    t.source = "nvml";
+    t.name = readNvmlGpuNameForGpu(index).value_or("NVIDIA GPU");
+    if (const auto pci = readNvmlPciBusIdForGpu(index)) t.pciSlotName = bench::pciSlotName(*pci);
+  }
+  return t;
+}
+
+namespace {
+
+GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
+  auto t = gpuMetadata(inventory, index);
+  if (const auto* dev = inventory.device(index)) {
+#if defined(AI_Z_PLATFORM_WINDOWS)
     if (dev->luid) {
       if (const auto reading = metrics::readWindowsGpuTelemetry(index, dev->luid, dev->pciSlotName)) {
         static_cast<GpuSensors&>(t) = *reading;
@@ -28,7 +46,6 @@ GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
     if (!t.vramTotalGiB && dev->dedicatedBytes)
       t.vramTotalGiB = static_cast<double>(dev->dedicatedBytes) / (1ULL << 30);
 #else
-    t.source = "sysfs";
     if (const auto reading = readLinuxGpuTelemetry(inventory.drm, index - inventory.nvmlCount)) {
       static_cast<GpuSensors&>(t) = *reading;
       t.powerWatts = reading->watts;
@@ -39,9 +56,6 @@ GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
     return t;
   }
 
-  t.vendor = GpuVendor::Nvidia;
-  t.source = "nvml";
-  t.name = readNvmlGpuNameForGpu(index).value_or("NVIDIA GPU");
   if (auto nvml = readNvmlTelemetryForGpu(index)) {
     static_cast<GpuDeviceCounters&>(t) = *nvml;
     t.utilPct = nvml->gpuUtilPct;

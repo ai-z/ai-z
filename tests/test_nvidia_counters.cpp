@@ -4,6 +4,17 @@
 namespace {
 using namespace aiz::nvml;
 
+TEST_CASE("NVML process utilization uses the newest reading for each PID and preserves idle time") {
+  const ProcessUtilizationSample samples[] = {
+      {11, 3, 0, 0, 0, 0}, {12, 1, 30, 0, 0, 0}, {11, 2, 80, 0, 0, 0},
+      {12, 2, 75, 0, 0, 0}, {13, 3, ~0u, 0, 0, 0}, {13, 1, 35, 0, 0, 0},
+  };
+  const auto readings = latestProcessUtilization(samples);
+  REQUIRE(readings.size() == 2);
+  REQUIRE(readings.at(11) == 0);
+  REQUIRE(readings.at(12) == 75);
+}
+
 TEST_CASE("NVML reads a mixed field batch without losing zeros or 64-bit counter precision") {
   CounterApi api;
   api.fields = [](Device, int count, FieldValue* fields) {

@@ -4,7 +4,7 @@ Use `aiz` to sample hardware from a Python process on Linux. The package calls t
 
 ## Install the library
 
-The [PyPI package](https://pypi.org/project/ai-z/) provides Linux x86-64 wheels for CPython 3.9 through 3.12. Install **ai-z** and import **aiz**.
+The [PyPI package](https://pypi.org/project/ai-z/) is named **ai-z**. Import it as **aiz**. The 0.5.1 wheel builds target CPython 3.9 through 3.14 on Linux x86-64. For an unreleased checkout, run `python -m pip install ./python` from the repository root with a C++20 toolchain.
 
 ```sh
 python3 -m venv .venv
@@ -38,6 +38,15 @@ if ram is not None:
 
 A missing value is `None`. Zero is valid, so test explicitly before formatting. A first rate sample without a baseline may return zero or `None`.
 
+In 0.5.1, use `aiz.to_dict(sample)` to export the reading above without advancing the collectors. To collect a fresh reading for JSON, call `aiz.snapshot()`.
+
+```python
+import json
+import aiz
+
+print(json.dumps(aiz.snapshot(), allow_nan=False))
+```
+
 ## Inspect every GPU
 
 ```python
@@ -54,6 +63,32 @@ for gpu in aiz.sample_all_gpus():
 ```
 
 The loop also works on hosts with no visible GPU. If a device is missing, compare `aiz.enumerate_gpus()` with the driver inventory. See [GPU discovery](python-api.md#gpu-discovery) for the difference between Linux DRM and AI-Z indices.
+
+## Stream GPU and inference metrics
+
+Use `aiz.dmon()` for regular GPU polls. It keeps one reader per session, including the history needed for interval counters. The first sample arrives immediately. Each round yields a list, which is empty on a host without visible GPUs.
+
+```python
+import aiz
+
+for devices in aiz.dmon(interval=0.5, count=4):
+    for gpu in devices:
+        print(gpu.index, gpu.vram_util_pct, gpu.memory_activity_pct, gpu.pcie_load_pct)
+```
+
+To compare GPU activity with inference throughput, feed the response body from each server’s `/metrics` endpoint to its own `aiz.InferenceSampler()`. This example replays two readings two seconds apart.
+
+```python
+import aiz
+
+server = aiz.InferenceSampler()
+server.sample("vllm:generation_tokens_total 50", timestamp=10)
+reading = server.sample("vllm:generation_tokens_total 90", timestamp=12)
+if reading is not None:
+    print(reading.engine, reading.generation_tps)
+```
+
+The counter increased by 40 tokens over two seconds, so the result is 20 tokens/s. For live responses, omit `timestamp` to use the monotonic clock. See [sampling sessions](python-api.md#sampling-sessions) for process monitoring and llama.cpp slots.
 
 ## Log a short run
 

@@ -3,10 +3,10 @@
 #include <aiz/platform/dynlib.h>
 
 #if defined(AI_Z_PLATFORM_LINUX)
+#include "../platform/linux/metrics/probe_pipe.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
-#include <sys/select.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -110,16 +110,7 @@ static std::optional<MsgT> callWithTimeout(Fn&& fn, std::chrono::milliseconds ti
 
   ::close(fds[1]);
 
-  fd_set rfds;
-  FD_ZERO(&rfds);
-  FD_SET(fds[0], &rfds);
-
-  struct timeval tv;
-  tv.tv_sec = static_cast<long>(timeout.count() / 1000);
-  tv.tv_usec = static_cast<long>((timeout.count() % 1000) * 1000);
-
-  const int sel = ::select(fds[0] + 1, &rfds, nullptr, nullptr, &tv);
-  if (sel <= 0) {
+  if (!platform::waitForProbePipe(fds[0], std::chrono::steady_clock::now() + timeout)) {
     ::kill(pid, SIGKILL);
     (void)::waitpid(pid, nullptr, 0);
     ::close(fds[0]);

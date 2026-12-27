@@ -37,11 +37,6 @@ struct GpuTelemetrySnapshot : GpuSensors {
   std::optional<double> watts;
   std::optional<double> smActivePct;  // Busy streaming multiprocessors, 0–100%.
 
-  std::optional<double> vramPercent() const {
-    if (!vramUsedGiB || !vramTotalGiB || *vramTotalGiB <= 0.0) return std::nullopt;
-    return 100.0 * *vramUsedGiB / *vramTotalGiB;
-  }
-
   bool hasCombinedVideoOnly() const {
     return videoActivityPct.has_value() && !encoderUtilPct && !decoderUtilPct;
   }

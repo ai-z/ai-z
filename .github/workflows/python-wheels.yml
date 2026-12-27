@@ -69,17 +69,19 @@ jobs:
           PY
 
       - name: Install cibuildwheel
-        run: python -m pip install cibuildwheel==2.16.2
+        run: python -m pip install cibuildwheel==3.2.1
 
       - name: Build wheels
         env:
-          CIBW_BUILD: "cp39-manylinux_x86_64 cp310-manylinux_x86_64 cp311-manylinux_x86_64 cp312-manylinux_x86_64"
-          CIBW_SKIP: "*-musllinux*"
-          CIBW_MANYLINUX_X86_64_IMAGE: manylinux2014
           CIBW_ENVIRONMENT: |
             CMAKE_BUILD_PARALLEL_LEVEL=4
           CIBW_BUILD_VERBOSITY: "3"
         run: python -m cibuildwheel python/ --output-dir wheelhouse
+
+      - name: Check type stubs against the installed CPython 3.11 wheel
+        run: |
+          python -m pip install mypy==2.5.0 wheelhouse/ai_z-*-cp311-cp311-*.whl
+          python -m mypy.stubtest aiz
 
       - name: Upload wheels
         uses: actions/upload-artifact@v4
@@ -133,6 +135,13 @@ jobs:
       - name: Build sdist
         working-directory: python
         run: python -m build --sdist
+
+      - name: Install and test the source archive
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: "4"
+        run: |
+          python -m pip install "pytest>=7" python/dist/*.tar.gz
+          python -m pytest --import-mode=importlib -q python/tests
 
       - name: Upload sdist
         uses: actions/upload-artifact@v4

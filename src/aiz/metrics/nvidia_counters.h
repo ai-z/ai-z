@@ -1,6 +1,8 @@
 #pragma once
 
 #include <aiz/metrics/nvidia_nvml.h>
+#include <span>
+#include <unordered_map>
 
 namespace aiz::nvml {
 
@@ -26,6 +28,14 @@ struct Bar1Memory {
 struct FanSpeed {
   unsigned version, fan, rpm;
 };
+
+struct ProcessUtilizationSample {
+  unsigned pid;
+  unsigned long long timeStamp;
+  unsigned smUtil, memUtil, encUtil, decUtil;
+};
+
+std::unordered_map<unsigned, double> latestProcessUtilization(std::span<const ProcessUtilizationSample> samples);
 
 struct FieldValue {
   unsigned fieldId, scopeId;

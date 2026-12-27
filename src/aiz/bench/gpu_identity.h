@@ -4,6 +4,7 @@
 
 #include <array>
 #include <charconv>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -31,6 +32,16 @@ inline std::optional<PciAddress> parsePciAddress(std::string_view slot) {
     }
   }
   return address;
+}
+
+// Match Linux DRM slot names even when NVML supplies an eight-digit domain.
+inline std::string pciSlotName(std::string_view slot) {
+  const auto address = parsePciAddress(slot);
+  if (!address) return {};
+  const auto [domain, bus, device, function] = *address;
+  char text[17];
+  std::snprintf(text, sizeof(text), "%04x:%02x:%02x.%x", domain, bus, device, function);
+  return text;
 }
 
 inline GpuVendor gpuVendor(unsigned vendorId) {

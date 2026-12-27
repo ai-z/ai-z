@@ -15,6 +15,23 @@
 namespace {
 using namespace aiz;
 
+TEST_CASE("VRAM occupancy distinguishes empty and full memory from inconsistent readings") {
+  GpuSensors gpu;
+  gpu.vramTotalGiB = 8;
+  REQUIRE(!gpu.vramPercent());
+  gpu.vramUsedGiB = 0;
+  REQUIRE(gpu.vramPercent() == 0);
+  gpu.vramUsedGiB = 8;
+  REQUIRE(gpu.vramPercent() == 100);
+  gpu.vramUsedGiB = 9;
+  REQUIRE(!gpu.vramPercent());
+  gpu.vramUsedGiB = -1;
+  REQUIRE(!gpu.vramPercent());
+  gpu.vramTotalGiB = std::numeric_limits<double>::infinity();
+  gpu.vramUsedGiB = 1;
+  REQUIRE(!gpu.vramPercent());
+}
+
 TEST_CASE("OpenCL device version excludes compiler and driver versions") {
   using bench::openClApiVersion;
   REQUIRE(openClApiVersion("OpenCL 2.0 AMD-APP (3686.0)") == "2.0");
@@ -31,6 +48,9 @@ TEST_CASE("GPU matching uses PCI addresses across runtime permutations and visib
   const GpuIdentity amd{GpuVendor::Amd, parsePciAddress("0000:04:00.0")};
   const GpuIdentity second{GpuVendor::Nvidia, parsePciAddress("0000:02:00.0")};
   REQUIRE(nvidia.pci);
+  REQUIRE(pciSlotName("00000000:0A:00.0") == "0000:0a:00.0");
+  REQUIRE(pciSlotName("00010000:0A:1F.7") == "10000:0a:1f.7");
+  REQUIRE(pciSlotName("invalid").empty());
   REQUIRE(nvidia.pci == parsePciAddress("0000:0a:00.0"));
   REQUIRE(!parsePciAddress("0000:0a:00"));
   REQUIRE(!parsePciAddress("0000:0a:00.8"));

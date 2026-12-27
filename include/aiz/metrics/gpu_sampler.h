@@ -17,6 +17,7 @@ struct GpuTelemetry : GpuSensors {
   std::optional<double> powerWatts;
   std::string source;
   std::string pciSlotName;
+  std::optional<double> smActivePct;  // Requires successive samples from the same GPU reader.
 };
 
 /// Returns total GPU count across all backends (NVML + DRM or DXGI).
