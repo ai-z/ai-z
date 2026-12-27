@@ -31,9 +31,9 @@ std::vector<CpuProcessInfo> ProcessSampler::sampleTop(std::size_t maxCount) {
   const auto totalJiffies = platform::readTotalCpuJiffies();
   if (!totalJiffies) return out;
 
-  const std::uint64_t deltaTotal = hasPrev_ ? (*totalJiffies - prevTotalJiffies_) : 0;
+  const auto deltaTotal = hasPrev_ && *totalJiffies > prevTotalJiffies_ ? *totalJiffies - prevTotalJiffies_ : 0;
 
-  std::unordered_map<int, std::uint64_t> curProcJiffies;
+  std::unordered_map<int, ProcessTimes> curProcJiffies;
   curProcJiffies.reserve(1024);
 
   const auto processes = platform::enumerateUserProcesses();
@@ -41,15 +41,14 @@ std::vector<CpuProcessInfo> ProcessSampler::sampleTop(std::size_t maxCount) {
     const int pid = static_cast<int>(p.pid);
     if (pid <= 0) continue;
 
-    curProcJiffies[pid] = p.cpuJiffies;
+    curProcJiffies[pid] = {p.startTicks, p.cpuJiffies};
 
     double cpuPct = 0.0;
-    if (hasPrev_ && deltaTotal > 0) {
-      auto it = prevProcJiffies_.find(pid);
-      if (it != prevProcJiffies_.end()) {
-        const std::uint64_t deltaProc = p.cpuJiffies - it->second;
-        cpuPct = 100.0 * (static_cast<double>(deltaProc) / static_cast<double>(deltaTotal));
-      }
+    const auto it = prevProcJiffies_.find(pid);
+    if (deltaTotal && it != prevProcJiffies_.end() && p.startTicks == it->second.startTicks &&
+        p.cpuJiffies >= it->second.cpuJiffies) {
+      const auto deltaProc = p.cpuJiffies - it->second.cpuJiffies;
+      cpuPct = 100.0 * std::min(deltaProc, deltaTotal) / deltaTotal;
     }
 
     out.push_back(CpuProcessInfo{pid, p.name, p.cmdline, cpuPct, p.memoryBytes});

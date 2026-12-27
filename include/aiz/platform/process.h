@@ -15,6 +15,7 @@ struct ProcessInfo {
   std::string cmdline;
   std::uint64_t cpuJiffies = 0;
   std::uint64_t memoryBytes = 0;
+  std::uint64_t startTicks = 0;  // OS creation time, used only to detect PID reuse.
 };
 
 std::vector<ProcessInfo> enumerateUserProcesses();

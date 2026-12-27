@@ -17,10 +17,11 @@ static std::uint64_t fileTimeToU64(const FILETIME& ft) {
   return (static_cast<std::uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
 }
 
-static bool getProcessTimesU64(HANDLE hProcess, std::uint64_t& out) {
+static bool getProcessTimesU64(HANDLE hProcess, ProcessInfo& info) {
   FILETIME createTime{}, exitTime{}, kernelTime{}, userTime{};
   if (!GetProcessTimes(hProcess, &createTime, &exitTime, &kernelTime, &userTime)) return false;
-  out = fileTimeToU64(kernelTime) + fileTimeToU64(userTime);
+  info.startTicks = fileTimeToU64(createTime);
+  info.cpuJiffies = fileTimeToU64(kernelTime) + fileTimeToU64(userTime);
   return true;
 }
 
@@ -154,17 +155,12 @@ std::vector<ProcessInfo> enumerateUserProcesses() {
     HANDLE hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
     if (!hProcess) continue;
 
-    std::uint64_t cpuJiffies = 0;
-    std::uint64_t memBytes = 0;
-    getProcessTimesU64(hProcess, cpuJiffies);
-    getProcessMemoryBytes(hProcess, memBytes);
-
     ProcessInfo info;
+    getProcessTimesU64(hProcess, info);
+    getProcessMemoryBytes(hProcess, info.memoryBytes);
     info.pid = pid;
     info.name = pe.szExeFile;
     info.cmdline = getProcessImagePath(hProcess);
-    info.cpuJiffies = cpuJiffies;
-    info.memoryBytes = memBytes;
     out.push_back(std::move(info));
 
     CloseHandle(hProcess);
