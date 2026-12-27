@@ -25,12 +25,16 @@
 #include <aiz/metrics/linux_gpu_sysfs.h>
 #include <aiz/metrics/amd_rocm_smi.h>
 #include <aiz/metrics/gpu_sampler.h>
+#include <aiz/metrics/telemetry.h>
 #include <aiz/hw/hardware_info.h>
 
 namespace py = pybind11;
 
+void bindSamplers(py::module_& m);
+
 // Thread-local collectors for stateful sampling
 thread_local aiz::CpuUsageCollector tl_cpuCollector;
+thread_local aiz::CpuCoreUsageCollector tl_coresCollector;
 thread_local aiz::CpuMaxCoreUsageCollector tl_cpuMaxCoreCollector;
 thread_local std::unique_ptr<aiz::DiskBandwidthCollector> tl_diskReadCollector;
 thread_local std::unique_ptr<aiz::DiskBandwidthCollector> tl_diskWriteCollector;
@@ -97,6 +101,31 @@ PYBIND11_MODULE(_aiz_core, m) {
         .def_readwrite("decoder_util_pct", &aiz::NvmlTelemetry::decoderUtilPct)
         .def_readwrite("gpu_clock_mhz", &aiz::NvmlTelemetry::gpuClockMHz)
         .def_readwrite("mem_clock_mhz", &aiz::NvmlTelemetry::memClockMHz)
+        .def_property_readonly("compute_capability", [](const aiz::NvmlTelemetry& t)
+                                  -> std::optional<std::pair<unsigned, unsigned>> {
+            if (!t.smMajor) return {};
+            return std::pair{t.smMajor, t.smMinor};
+        })
+        .def_property_readonly("multiprocessor_count", [](const aiz::NvmlTelemetry& t) -> std::optional<unsigned> {
+            if (!t.multiprocessorCount) return {};
+            return t.multiprocessorCount;
+        })
+        .def_property_readonly("mem_transfer_rate_mts", [](const aiz::NvmlTelemetry& t) -> std::optional<unsigned> {
+            if (!t.memTransferRateMHz) return {};
+            return t.memTransferRateMHz;
+        })
+        .def_property_readonly("mem_bus_width_bits", [](const aiz::NvmlTelemetry& t) -> std::optional<unsigned> {
+            if (!t.memBusWidthBits) return {};
+            return t.memBusWidthBits;
+        })
+        .def_property_readonly("max_mem_bandwidth_gbps", [](const aiz::NvmlTelemetry& t) -> std::optional<double> {
+            if (!t.maxMemBandwidthGBps) return {};
+            return t.maxMemBandwidthGBps;
+        })
+        .def_property_readonly("max_power_limit_watts", [](const aiz::NvmlTelemetry& t) -> std::optional<double> {
+            if (!t.maxPowerLimitWatts) return {};
+            return t.maxPowerLimitWatts;
+        })
         .def("__repr__", [](const aiz::NvmlTelemetry& t) {
             return "<NvmlTelemetry gpu=" + std::to_string(t.gpuUtilPct) + "% mem=" +
                    std::to_string(t.memUsedGiB) + "/" + std::to_string(t.memTotalGiB) +
@@ -131,6 +160,7 @@ PYBIND11_MODULE(_aiz_core, m) {
         .def_readonly("power_burst_watts", &aiz::GpuSensors::powerBurstWatts)
         .def_readonly("power_peak_watts", &aiz::GpuSensors::powerPeakWatts)
         .def_readonly("power_max_limit_watts", &aiz::GpuSensors::powerMaxLimitWatts)
+        .def_property_readonly("vram_util_pct", &aiz::GpuSensors::vramPercent)
         .def_property_readonly("vram_free_gib", &aiz::GpuSensors::vramFreeGiB)
         .def_readonly("board_temp_c", &aiz::GpuSensors::boardTempC)
         .def_readonly("regulator_temp_c", &aiz::GpuSensors::regulatorTempC)
@@ -167,6 +197,10 @@ PYBIND11_MODULE(_aiz_core, m) {
         .def_property_readonly("ecc_deferred", [](const aiz::GpuSensors& t) { return t.eccDeferred; })
         .def_property_readonly("pcie_rx_mbps", [](const aiz::GpuSensors& t) { return t.pcieRxMBps; })
         .def_property_readonly("pcie_tx_mbps", [](const aiz::GpuSensors& t) { return t.pcieTxMBps; })
+        .def_property_readonly("pcie_load_pct", &aiz::pcieLoadPct)
+        .def_property_readonly("pcie_load_estimated", &aiz::estimatedPcieLoad)
+        .def_readonly("pcie_permission_denied", &aiz::GpuSensors::pciePermissionDenied)
+        .def_readonly("pcie_link_note", &aiz::GpuSensors::pcieLinkNote)
         .def_property_readonly("pcie_estimated", [](const aiz::GpuSensors& t) { return t.pcieEstimated; })
         .def_property_readonly("pcie_capacity_gbps", [](const aiz::GpuSensors& t) { return t.pcieCapacityGBps(); })
         .def_property_readonly("pcie_total_gbps", [](const aiz::GpuSensors& t) { return t.pcieTotalGBps(); })
@@ -190,6 +224,7 @@ PYBIND11_MODULE(_aiz_core, m) {
         .def_property_readonly("temp_c", [](const aiz::LinuxGpuTelemetry& t) {
             return t.tempC;
         })
+        .def_readonly("name", &aiz::LinuxGpuTelemetry::name)
         .def_readwrite("pstate", &aiz::LinuxGpuTelemetry::pstate)
         .def_readwrite("source", &aiz::LinuxGpuTelemetry::source)
         .def("__repr__", [](const aiz::LinuxGpuTelemetry& t) {
@@ -232,6 +267,11 @@ PYBIND11_MODULE(_aiz_core, m) {
         .def_readwrite("name", &aiz::GpuTelemetry::name)
         .def_readwrite("vendor", &aiz::GpuTelemetry::vendor)
         .def_readonly("pci_slot_name", &aiz::GpuTelemetry::pciSlotName)
+        .def_readonly("sm_active_pct", &aiz::GpuTelemetry::smActivePct)
+        .def_property_readonly("engine_source", [](const aiz::GpuTelemetry& t) -> std::optional<std::string> {
+            if (t.engineUtilPct.empty()) return {};
+            return t.source.ends_with("+fdinfo") ? "clients" : "device";
+        })
         .def_property_readonly("util_pct", [](const aiz::GpuTelemetry& t) { return t.utilPct; })
         .def_property_readonly("vram_used_gib", [](const aiz::GpuTelemetry& t) { return t.vramUsedGiB; })
         .def_property_readonly("vram_total_gib", [](const aiz::GpuTelemetry& t) { return t.vramTotalGiB; })
@@ -260,10 +300,14 @@ PYBIND11_MODULE(_aiz_core, m) {
         .def_readwrite("cpu_cache_l1", &aiz::HardwareInfo::cpuCacheL1)
         .def_readwrite("cpu_cache_l2", &aiz::HardwareInfo::cpuCacheL2)
         .def_readwrite("cpu_cache_l3", &aiz::HardwareInfo::cpuCacheL3)
+        .def_readwrite("cpu_instructions", &aiz::HardwareInfo::cpuInstructions)
         .def_readwrite("ram_summary", &aiz::HardwareInfo::ramSummary)
         .def_readwrite("gpu_name", &aiz::HardwareInfo::gpuName)
         .def_readwrite("gpu_driver", &aiz::HardwareInfo::gpuDriver)
         .def_readwrite("per_gpu_lines", &aiz::HardwareInfo::perGpuLines)
+        .def_readwrite("per_nic_lines", &aiz::HardwareInfo::perNicLines)
+        .def_readwrite("per_disk_lines", &aiz::HardwareInfo::perDiskLines)
+        .def_readwrite("per_npu_lines", &aiz::HardwareInfo::perNpuLines)
         .def_readwrite("vram_summary", &aiz::HardwareInfo::vramSummary)
         .def_readwrite("cuda_version", &aiz::HardwareInfo::cudaVersion)
         .def_readwrite("nvml_version", &aiz::HardwareInfo::nvmlVersion)
@@ -282,13 +326,20 @@ PYBIND11_MODULE(_aiz_core, m) {
         auto s = tl_cpuCollector.sample();
         if (s) return s->value;
         return std::nullopt;
-    }, "Sample CPU usage percentage (0-100). Returns None on first call (needs baseline).");
+    }, "Sample CPU usage percentage (0-100). The first call establishes a baseline.");
 
     m.def("sample_cpu_max_core", []() -> std::optional<double> {
         auto s = tl_cpuMaxCoreCollector.sample();
         if (s) return s->value;
         return std::nullopt;
     }, "Sample maximum single-core CPU usage percentage (0-100).");
+
+    m.def("sample_cpu_cores", [] {
+        py::dict usage;
+        for (const auto& core : tl_coresCollector.sample())
+            usage[py::int_(core.index)] = py::cast(core.busyPct);
+        return usage;
+    }, "Return logical CPU indices mapped to busy percentages or None during warm-up.");
 
     // --- RAM sampling function ---
     m.def("sample_ram", &aiz::readRamUsage,
@@ -344,10 +395,10 @@ PYBIND11_MODULE(_aiz_core, m) {
         "Enumerate all Linux GPUs via /sys/class/drm.");
 
     m.def("sample_gpu", &aiz::sampleGpuTelemetry,
-        py::arg("index"),
+        py::arg("index"), py::call_guard<py::gil_scoped_release>(),
         "Sample telemetry for GPU at given index. Returns GpuTelemetry or None.");
 
-    m.def("sample_all_gpus", &aiz::sampleAllGpuTelemetry,
+    m.def("sample_all_gpus", &aiz::sampleAllGpuTelemetry, py::call_guard<py::gil_scoped_release>(),
         "Sample telemetry for all detected GPUs. Returns list of GpuTelemetry.");
 
     // --- NVML-specific functions ---
@@ -365,6 +416,8 @@ PYBIND11_MODULE(_aiz_core, m) {
     // --- ROCm SMI functions ---
     m.def("rocm_gpu_count", &aiz::rocmSmiGpuCount,
         "Returns the number of ROCm SMI-visible GPUs, or None if unavailable.");
+
+    bindSamplers(m);
 
     // --- Hardware info ---
     m.def("probe_hardware", &aiz::HardwareInfo::probe,

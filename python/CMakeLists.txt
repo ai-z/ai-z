@@ -34,10 +34,28 @@ find_package(pybind11 CONFIG REQUIRED)
 # Build the Python extension module - links against aiz-core from parent
 pybind11_add_module(_aiz_core
   ${CMAKE_CURRENT_SOURCE_DIR}/src/bindings.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/samplers.cpp
+  ${AI_Z_CORE_DIR}/src/aiz/metrics/inference_parsers.cpp
 )
 
-# Link against the shared aiz-core library
+# The streaming readers are internal to the native core.
+target_include_directories(_aiz_core PRIVATE "${AI_Z_CORE_DIR}/src")
 target_link_libraries(_aiz_core PRIVATE aiz-core)
+
+# Parse caller-supplied responses without linking the CLI HTTP client.
+find_package(nlohmann_json 3.10 CONFIG QUIET)
+if (nlohmann_json_FOUND)
+  target_link_libraries(_aiz_core PRIVATE nlohmann_json::nlohmann_json)
+else()
+  execute_process(
+    COMMAND "${Python3_EXECUTABLE}" -c "import nlohmann_json; print(nlohmann_json.get_include())"
+    OUTPUT_VARIABLE JSON_INCLUDE_DIR OUTPUT_STRIP_TRAILING_WHITESPACE
+  )
+  if (NOT EXISTS "${JSON_INCLUDE_DIR}/nlohmann/json.hpp")
+    message(FATAL_ERROR "Install nlohmann-json in the Python build environment")
+  endif()
+  target_include_directories(_aiz_core SYSTEM PRIVATE "${JSON_INCLUDE_DIR}")
+endif()
 
 # Install the module
 install(TARGETS _aiz_core DESTINATION aiz)

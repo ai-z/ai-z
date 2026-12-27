@@ -1,10 +1,10 @@
 [build-system]
-requires = ["scikit-build-core>=1.0", "pybind11>=2.11"]
+requires = ["scikit-build-core>=1.0", "pybind11>=3.0.1", "nlohmann-json==3.12.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "ai-z"
-version = "0.5.0"
+version = "0.5.1"
 description = "Hardware metrics library for CPU, RAM, GPU telemetry on Linux"
 readme = "README.md"
 license = "MIT"
@@ -22,6 +22,8 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: System :: Hardware",
     "Topic :: System :: Monitoring",
 ]
@@ -56,8 +58,9 @@ wheel.packages = ["aiz"]
 CMAKE_BUILD_TYPE = "Release"
 
 [tool.cibuildwheel]
-build = "cp39-manylinux* cp310-manylinux* cp311-manylinux* cp312-manylinux*"
-skip = "*-musllinux*"
+build = "cp3{9,10,11,12,13,14}-manylinux_x86_64"
+test-requires = ["pytest>=7"]
+test-command = "python -m pytest --import-mode=importlib -q {package}/tests"
 manylinux-x86_64-image = "manylinux2014"
 
 [tool.cibuildwheel.linux]

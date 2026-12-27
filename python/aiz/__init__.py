@@ -6,7 +6,9 @@ Provides real-time hardware telemetry for CPU, RAM, GPU, disk, and network on Li
 
 from __future__ import annotations
 
-from typing import Optional, List
+import math
+import time
+from typing import Any, Iterator, Optional, TypedDict, Union
 
 # Import the native extension module
 from ._aiz_core import (
@@ -19,9 +21,17 @@ from ._aiz_core import (
     GpuTelemetry,
     GpuVendor,
     HardwareInfo,
+    GpuSampler,
+    InferenceSampler,
+    InferenceTelemetry,
+    ProcessSampler,
+    ProcessInfo,
+    ProcessGpuUsage,
     # CPU functions
     sample_cpu,
     sample_cpu_max_core,
+    sample_cpu_cores,
+    sample_cpu_temperatures,
     # RAM functions
     sample_ram,
     # Disk functions
@@ -45,11 +55,22 @@ from ._aiz_core import (
     probe_hardware,
 )
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 __all__ = [
     # Version
     "__version__",
+    "Metrics",
+    "MetricsSample",
+    "snapshot",
+    "to_dict",
+    "dmon",
+    "GpuSampler",
+    "InferenceSampler",
+    "InferenceTelemetry",
+    "ProcessSampler",
+    "ProcessInfo",
+    "ProcessGpuUsage",
     # Structs
     "Sample",
     "RamUsage",
@@ -62,6 +83,8 @@ __all__ = [
     # CPU
     "sample_cpu",
     "sample_cpu_max_core",
+    "sample_cpu_cores",
+    "sample_cpu_temperatures",
     # RAM
     "sample_ram",
     # Disk
@@ -86,49 +109,110 @@ __all__ = [
 ]
 
 
+class MetricsSample(TypedDict):
+    cpu_pct: Optional[float]
+    cpu_max_core_pct: Optional[float]
+    ram: Optional[RamUsage]
+    gpus: list[GpuTelemetry]
+    disk_read_mbps: Optional[float]
+    disk_write_mbps: Optional[float]
+    network_rx_mbps: Optional[float]
+    network_tx_mbps: Optional[float]
+
+
 class Metrics:
-    """
-    Convenience class for sampling all metrics at once.
-    
-    Example:
-        >>> m = aiz.Metrics()
-        >>> m.prime()  # Establish baselines
-        >>> time.sleep(0.5)
-        >>> snapshot = m.sample()
-        >>> print(snapshot)
-    """
-    
-    def __init__(self):
-        self._primed = False
-    
+    """Sample all metrics together. Pass a GpuSampler to retain GPU baselines."""
+
+    def __init__(self, *, gpu_sampler: Optional[GpuSampler] = None) -> None:
+        self._gpu_sampler = gpu_sampler
+
     def prime(self) -> None:
-        """
-        Prime rate-based collectors (CPU, disk, network) by taking an initial sample.
-        Call this once, wait ~500ms, then call sample() for accurate values.
-        """
+        """Initialize rate collectors. Wait one interval before sampling again."""
         sample_cpu()
         sample_cpu_max_core()
         sample_disk_read()
         sample_disk_write()
         sample_network_rx()
         sample_network_tx()
-        self._primed = True
-    
-    def sample(self) -> dict:
-        """
-        Sample all metrics and return as a dictionary.
-        
-        Returns:
-            dict with keys: cpu_pct, cpu_max_core_pct, ram, gpus, disk_read_mbps,
-            disk_write_mbps, network_rx_mbps, network_tx_mbps
-        """
+        if self._gpu_sampler is not None:
+            self._gpu_sampler.sample()
+
+    def sample(self) -> MetricsSample:
+        """Read the metrics on this thread, preserving native RAM and GPU objects."""
         return {
             "cpu_pct": sample_cpu(),
             "cpu_max_core_pct": sample_cpu_max_core(),
             "ram": sample_ram(),
-            "gpus": sample_all_gpus(),
+            "gpus": sample_all_gpus() if self._gpu_sampler is None else self._gpu_sampler.sample(),
             "disk_read_mbps": sample_disk_read(),
             "disk_write_mbps": sample_disk_write(),
             "network_rx_mbps": sample_network_rx(),
             "network_tx_mbps": sample_network_tx(),
         }
+
+
+# Include inherited sensor properties without maintaining a second field list.
+_RECORD_FIELDS = {
+    cls: tuple(
+        name
+        for base in cls.__mro__
+        for name, attr in vars(base).items()
+        if isinstance(attr, property) and not name.startswith("_")
+    )
+    for cls in (
+        Sample, RamUsage, GpuTelemetry, NvmlTelemetry, LinuxGpuTelemetry,
+        LinuxGpuDevice, HardwareInfo, ProcessInfo, ProcessGpuUsage, InferenceTelemetry,
+    )
+}
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, GpuVendor):
+        return value.name
+    if isinstance(value, (tuple, list)):
+        return [_plain(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if type(value) in _RECORD_FIELDS:
+        return {key: _plain(getattr(value, key)) for key in _RECORD_FIELDS[type(value)]}
+    return value
+
+
+def to_dict(value: Union[
+    MetricsSample, Sample, RamUsage, GpuTelemetry, NvmlTelemetry, LinuxGpuTelemetry,
+    LinuxGpuDevice, HardwareInfo, ProcessInfo, ProcessGpuUsage, InferenceTelemetry,
+]) -> dict[str, Any]:
+    """Convert an existing sample or record to JSON-compatible data without polling."""
+    result = _plain(value)
+    if not isinstance(result, dict):
+        raise TypeError("expected an AI-Z record or metrics sample")
+    return result
+
+
+def snapshot() -> dict[str, Any]:
+    """Take one JSON-compatible Metrics sample using the current thread's baselines."""
+    return to_dict(Metrics().sample())
+
+
+def dmon(interval: float = 1.0, count: Optional[int] = None) -> Iterator[list[GpuTelemetry]]:
+    """Yield GPU samples immediately and then every interval seconds, indefinitely by default."""
+    if not math.isfinite(interval) or interval <= 0:
+        raise ValueError("interval must be a finite positive number of seconds")
+    if count is not None and (type(count) is not int or count <= 0):
+        raise ValueError("count must be a positive integer or None")
+
+    sampler = GpuSampler()
+    deadline = time.monotonic()
+    while True:
+        yield sampler.sample()
+        if count is not None:
+            count -= 1
+            if count == 0:
+                return
+        # Include both the native poll and the caller's work in the interval.
+        now = time.monotonic()
+        deadline = max(deadline + interval, now)
+        if deadline > now:
+            time.sleep(deadline - now)
