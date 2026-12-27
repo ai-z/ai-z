@@ -26,9 +26,7 @@ namespace aiz {
 namespace {
 struct BenchRowInternal {
   std::string title;
-  bool isHeader = false;
-  std::unique_ptr<IBenchmark> bench;
-  std::string result;
+  std::optional<BenchSpec> test;
 };
 
 std::string escapeHtml(std::string_view in) {
@@ -118,11 +116,11 @@ std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, const GpuIn
   std::vector<BenchRowInternal> rows;
 
   auto addHeader = [&](const std::string& title) {
-    rows.push_back(BenchRowInternal{title, true, nullptr, {}});
+    rows.push_back(BenchRowInternal{title, std::nullopt});
   };
 
   auto addBench = [&](BenchSpec test) {
-    rows.push_back(BenchRowInternal{test.title(), false, std::move(test.benchmark), {}});
+    rows.push_back(BenchRowInternal{test.title(), std::move(test)});
   };
 
   const std::vector<std::string> gpuNames = parseGpuNamesFromHw(hw, gpuCount);
@@ -238,24 +236,21 @@ std::optional<BenchReport> bench::runReportIn(const std::string& directory, Prog
   const HardwareInfo hw = HardwareInfo::probe();
   std::vector<BenchRowInternal> rows = buildBenchRows(hw, detectBenchmarkGpus());
 
-  const auto total = std::count_if(rows.begin(), rows.end(), [](const auto& row) { return !row.isHeader; });
+  const auto total = std::count_if(rows.begin(), rows.end(), [](const auto& row) { return row.test.has_value(); });
   std::size_t current = 0;
   std::string device;
-  for (auto& row : rows) {
-    if (row.isHeader) {
+  BenchReport report;
+  report.hardwareLines = hw.toLines();
+  for (const auto& row : rows) {
+    if (!row.test) {
       device = row.title;
+      report.rows.push_back({row.title, true, {}});
       continue;
     }
     ++current;
     if (progress) progress(current, total, device, row.title);
-    row.result = row.bench ? bench::reportResult(*row.bench) : "n/a";
-  }
-
-  BenchReport report;
-  report.hardwareLines = hw.toLines();
-  report.rows.reserve(rows.size());
-  for (const auto& row : rows) {
-    report.rows.push_back(BenchReportRow{row.title, row.isHeader, row.result});
+    auto measurement = bench::measure(*row.test);
+    report.rows.push_back({row.title, false, measurement.displayText(), std::move(measurement)});
   }
 
   const auto path = writeReportIn(directory, report.rows, report.hardwareLines);

@@ -76,7 +76,7 @@ inline BenchResult result(const Plan& plan, KernelTiming timing, const Samples& 
   if (plan.mode == copy) out << ", read + write";
   out << ")";
   timing.describe(out);
-  return {true, out.str(), rate};
+  return {true, out.str(), rate, std::nullopt, false, std::to_string(plan.bytes() >> 20) + " MiB"};
 }
 
 }  // namespace aiz::bench::vram

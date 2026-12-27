@@ -24,6 +24,7 @@ internal static class Program
     {
         try
         {
+            BenchmarkSessionSmoke.Run().GetAwaiter().GetResult();
             using var engine = Telemetry.Start();
             if (engine.IsInvalid) return 1;
             engine.SetInterval(200);

@@ -13,7 +13,7 @@ namespace {
 
 using aiz::dmon::Options;
 using aiz::dmon::monitor;
-using aiz::ncurses::GpuTelemetry;
+using aiz::metrics::GpuTelemetry;
 
 std::string parseArgs(Options& opts, std::initializer_list<std::string_view> args) {
   return aiz::dmon::parse({args.begin(), args.size()}, opts);
@@ -180,7 +180,7 @@ TEST_CASE("dmon maps AMD and Intel sysfs devices after NVML and rereads live cou
   std::ofstream(amd / "gpu_busy_percent") << "0";
   std::ofstream(amd / "mem_busy_percent") << "13";
   std::ofstream(intel / "gt_busy_percent") << "41";
-  aiz::ncurses::GpuReader reader(inventory.nvmlCount, inventory.drm, {.pcieTraffic = false});
+  aiz::metrics::GpuReader reader(inventory.nvmlCount, inventory.drm, {.pcieTraffic = false});
   Options opts;
   REQUIRE(parseArgs(opts, {"-c", "2", "-d", "0.01", "-s", "u", "-i", "2,1", "--format=csv,noheader"}).empty());
   std::ostringstream out, error;

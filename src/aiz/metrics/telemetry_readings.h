@@ -1,9 +1,8 @@
 #pragma once
 
-#include "../metrics/nvidia_counters.h"
-#include "../metrics/intel_gpu.h"
-#include <aiz/metrics/ram_usage.h>
-#include <aiz/tui/telemetry.h>
+#include "nvidia_counters.h"
+#include "intel_gpu.h"
+#include <aiz/metrics/telemetry.h>
 
 #include <cstdint>
 #include <map>
@@ -11,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiz::ncurses {
+namespace aiz::metrics {
 
 #if defined(_WIN32)
 // Per-process GPU usage from Windows PDH counters (GPU Engine).
@@ -48,11 +47,4 @@ std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::opt
 // Returns one representative package temperature per detected CPU device.
 std::vector<double> readCpuTemperatures();
 
-#if defined(_WIN32)
-// Diagnostics for Windows PDH GPU memory counters.
-std::string windowsPdhGpuMemoryDiagnostics();
-#endif
-
-std::string formatRamText(const std::optional<RamUsage>& ram);
-
-}  // namespace aiz::ncurses
+}  // namespace aiz::metrics

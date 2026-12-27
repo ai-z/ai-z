@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../tui/ncurses_telemetry.h"
+#include "telemetry_readings.h"
 #include "nvidia_gpm.h"
 #if defined(AI_Z_PLATFORM_LINUX)
 #include "amd_pcie.h"
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiz::ncurses {
+namespace aiz::metrics {
 
 struct GpuReadOptions {
   bool smActivity = true;
@@ -46,4 +46,4 @@ private:
 #endif
 };
 
-}  // namespace aiz::ncurses
+}  // namespace aiz::metrics

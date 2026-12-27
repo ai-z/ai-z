@@ -49,7 +49,7 @@ public sealed partial class MainWindow : Window
         closed = true;
         timer.Stop();
         AppWindow.Changed -= WindowChanged;
-        StopBenchmark();
+        benchmarks.Cancel();
         var current = engine;
         engine = null;
         return current;
@@ -118,6 +118,11 @@ public sealed partial class MainWindow : Window
             }
             return;
         }
+        ApplySnapshot(next);
+    }
+
+    private void ApplySnapshot(Snapshot next)
+    {
         latest = next;
         Cpu.Text = Format(next.Cpu, "%");
         Ram.Text = Memory(next.UsedGiB, next.TotalGiB);
@@ -133,6 +138,11 @@ public sealed partial class MainWindow : Window
         if (!ids.SequenceEqual(deviceIds))
         {
             string? selected = deviceIds.ElementAtOrDefault(Adapters.SelectedIndex);
+            foreach (var removed in deviceIds.Except(ids))
+            {
+                history.Remove(removed);
+                if (overviewButtons.Remove(removed, out var card)) OverviewCards.Children.Remove(card);
+            }
             deviceIds = ids;
             Adapters.ItemsSource = next.Devices.Select(gpu => gpu.Name).ToArray();
             Adapters.SelectedIndex = ids.Length == 0 ? -1 : Math.Max(0, Array.IndexOf(ids, selected));

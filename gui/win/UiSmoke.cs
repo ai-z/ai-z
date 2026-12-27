@@ -28,6 +28,15 @@ public sealed partial class MainWindow
             await ProcessesPage.ExerciseTable();
             Nav.SelectedItem = NavOverview;
             if (overviewButtons.Count != latest.Devices.Length) throw new InvalidOperationException("Missing overview device");
+            var actual = latest;
+            var adapter = new Gpu("smoke-adapter", "Test adapter", 0, null, null, null, null,
+                null, null, null, null, null, null, null);
+            ApplySnapshot(actual with { Devices = [..actual.Devices, adapter] });
+            Adapters.SelectedIndex = deviceIds.Length - 1;
+            ApplySnapshot(actual);
+            if (overviewButtons.ContainsKey(adapter.Id) || history.ContainsKey(adapter.Id) ||
+                deviceIds.Contains(adapter.Id) || Adapters.SelectedIndex != (deviceIds.Length == 0 ? -1 : 0))
+                throw new InvalidOperationException("Removed adapter remained in the view");
             Nav.SelectedItem = NavHardware;
             while (readingHardware && timeout.Elapsed.TotalSeconds < 45) await Task.Delay(100);
             if (readingHardware || HardwareInfo.Text.Length < 30) throw new InvalidOperationException("Hardware unavailable");
@@ -48,7 +57,11 @@ public sealed partial class MainWindow
             }
             string? report = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_REPORT");
             Nav.SelectedItem = NavBenchmarks;
-            if (!string.IsNullOrEmpty(report)) await DisplayReport(report, ++reportVersion);
+            if (!string.IsNullOrEmpty(report))
+            {
+                int version = ++reportVersion;
+                DisplayReport(await BenchmarkSession.LoadAsync(report), version);
+            }
             else
             {
                 ++reportVersion;
@@ -197,5 +210,43 @@ public sealed partial class BenchmarkResults
         Details.IsChecked = false;
         if (Metric.Items.Count > 0 && Bars.Items.Count < 2) throw new InvalidOperationException("Missing device comparison");
         await Task.Delay(150);
+    }
+}
+
+internal static class BenchmarkSessionSmoke
+{
+    internal static async Task Run()
+    {
+        string directory = Directory.CreateTempSubdirectory("ai-z-session-").FullName;
+        try
+        {
+            var session = new BenchmarkSession(directory, Environment.ProcessPath!);
+            var run = session.RunAsync(new Progress<BenchmarkProgress>());
+            session.Cancel();
+            try { await run; throw new InvalidOperationException("Cancellation published a report"); }
+            catch (OperationCanceledException) { }
+            if (session.Running || Directory.EnumerateFileSystemEntries(directory).Any())
+                throw new InvalidOperationException("Cancelled benchmark left an incomplete session");
+
+            string saved = Directory.CreateDirectory(Path.Combine(directory, "saved")).FullName;
+            string html = Path.Combine(saved, "ai-z-bench-test.html");
+            await File.WriteAllTextAsync(html,
+                """<table><tr class="section"><th>GPU0 - Test</th></tr><tr><td>PCIe</td><td>RX: 4.5 GB/s, TX: 3.5 GB/s</td></tr></table>""");
+            var legacy = await session.LoadLatestAsync();
+            if (legacy?.Path != html || legacy.Report.Devices[0].Tests[0].Tx != 3.5)
+                throw new InvalidOperationException("Legacy report unavailable");
+            string json = Path.ChangeExtension(html, ".json");
+            await File.WriteAllTextAsync(json, """
+                {"schemaVersion":1,"generatedMs":1,"devices":[{"name":"GPU0 - Test","tests":[
+                  {"metric":"PCIe","backend":"Test","version":"1","family":"MemoryTransfers","unit":"GB/s",
+                   "status":"measured","summary":"completed","emulated":false,"workload":"128 MiB","rate":6,"tx":5}]}]}
+                """);
+            var latest = await session.LoadLatestAsync();
+            var rates = latest?.Report.Devices[0].Tests[0].ComparisonRates().ToArray();
+            if (latest?.Path != json || rates is not { Length: 2 } || rates[0].Rate != 6 || rates[1].Rate != 5 ||
+                rates[0].Key == rates[1].Key || !rates[0].Key.Contains("128 MiB"))
+                throw new InvalidOperationException("Structured report lost comparison data");
+        }
+        finally { Directory.Delete(directory, recursive: true); }
     }
 }

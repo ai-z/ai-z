@@ -142,14 +142,13 @@ set(AI_Z_CORE_SOURCES
   src/aiz/bench/npu_bench.cpp
   src/aiz/metrics/gpu_reader.cpp
   src/aiz/metrics/gpu_sampler.cpp
-  src/aiz/tui/ncurses_telemetry.cpp
+  src/aiz/metrics/telemetry_readings.cpp
   src/aiz/snapshot/snapshot.cpp
   src/aiz/snapshot/json_writer.cpp
 )
 
 if (AI_Z_PLATFORM_LINUX)
   set(AI_Z_PLATFORM_SOURCES
-    src/aiz/app.cpp
     src/aiz/platform/linux/dynlib_linux.cpp
     src/aiz/platform/linux/config_paths_linux.cpp
     src/aiz/platform/linux/process_linux.cpp
@@ -170,9 +169,10 @@ if (AI_Z_PLATFORM_LINUX)
   )
 elseif (AI_Z_PLATFORM_WINDOWS)
   set(AI_Z_PLATFORM_SOURCES
-    src/aiz/platform/windows/app_windows.cpp
     src/aiz/platform/windows/dynlib_windows.cpp
     src/aiz/platform/windows/config_paths_windows.cpp
+    src/aiz/platform/windows/desktop_gpu_sampler.cpp
+    src/aiz/platform/windows/process_sampler.cpp
     src/aiz/platform/windows/process_windows.cpp
     src/aiz/platform/windows/metrics/cpu_windows.cpp
     src/aiz/platform/windows/metrics/memory_windows.cpp
@@ -283,8 +283,9 @@ if (AI_Z_BUILD_CLI)
   add_executable(ai-z src/main.cpp)
   target_link_libraries(ai-z PRIVATE aiz-core)
   if (AI_Z_PLATFORM_LINUX)
-    target_sources(ai-z PRIVATE src/aiz/platform/linux/clipboard_linux.cpp)
+    target_sources(ai-z PRIVATE src/aiz/app.cpp src/aiz/platform/linux/clipboard_linux.cpp)
   elseif (AI_Z_PLATFORM_WINDOWS)
+    target_sources(ai-z PRIVATE src/aiz/platform/windows/app_windows.cpp)
     set_target_properties(ai-z PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
   endif()
 

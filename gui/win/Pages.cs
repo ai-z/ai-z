@@ -1,6 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.Storage.Pickers;
+using Microsoft.Windows.Storage.Pickers;
 
 namespace Aiz.Gui;
 
@@ -92,10 +92,15 @@ public sealed partial class MainWindow
     private void Connect(object sender, RoutedEventArgs args)
     {
         var value = Endpoint.Text.Trim();
-        if (value.Length != 0 && (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")))
+        if (value.Length != 0)
         {
-            Servers.Text = Strings.Get("EndpointInvalid");
-            return;
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
+                uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+            {
+                Servers.Text = Strings.Get("EndpointInvalid");
+                return;
+            }
+            value = uri.AbsoluteUri;
         }
         endpoint = value;
         nextInference = 0;
@@ -119,11 +124,11 @@ public sealed partial class MainWindow
         finally { readingHardware = false; if (!closed) RefreshHardware.IsEnabled = true; }
     }
 
-    private static readonly string ReportsDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI-Z", "Reports");
+    private readonly BenchmarkSession benchmarks = new(
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI-Z", "Reports"),
+        Environment.ProcessPath!);
     private bool checkedReports;
     private int reportVersion;
-    private bool cancelRequested;
 
     private void SetBenchmarkStatus(string message)
     {
@@ -131,14 +136,13 @@ public sealed partial class MainWindow
         BenchmarkStatus.Visibility = Visibility.Visible;
     }
 
-    private async Task DisplayReport(string file, int version)
+    private void DisplayReport(LoadedReport loaded, int version)
     {
-        var report = await Task.Run(() => BenchmarkReport.Read(file));
         if (closed || version != reportVersion) return;
-        Results.Show(report);
-        SetBenchmarkStatus(report.Generated is DateTime stamp
-            ? string.Format(Strings.Get("ReportGenerated"), stamp) : Path.GetFileName(file));
-        ToolTipService.SetToolTip(BenchmarkStatus, file);
+        Results.Show(loaded.Report);
+        SetBenchmarkStatus(loaded.Report.Generated is DateTime stamp
+            ? string.Format(Strings.Get("ReportGenerated"), stamp) : Path.GetFileName(loaded.Path));
+        ToolTipService.SetToolTip(BenchmarkStatus, loaded.Path);
     }
 
     private async void LoadLastReport()
@@ -147,77 +151,35 @@ public sealed partial class MainWindow
         int version = ++reportVersion;
         try
         {
-            var file = await Task.Run(() => Directory.Exists(ReportsDirectory)
-                ? Directory.EnumerateFiles(ReportsDirectory, "ai-z-bench-*.html", SearchOption.AllDirectories)
-                    .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault() : null);
-            if (file != null && !closed && version == reportVersion) await DisplayReport(file, version);
+            if (await benchmarks.LoadLatestAsync() is { } loaded) DisplayReport(loaded, version);
         }
         catch (Exception e) { if (!closed && version == reportVersion) SetBenchmarkStatus(e.Message); }
     }
 
-    private System.Diagnostics.Process? benchmark;
-
-    private void StopBenchmark()
-    {
-        if (benchmark is { HasExited: false } job)
-        {
-            try { job.Kill(); } catch (InvalidOperationException) { } // Already finished.
-        }
-    }
-
-    private async Task ReadBenchmarkProgress(System.Diagnostics.Process worker, int version)
-    {
-        const string prefix = "AI-Z-BENCH ";
-        while (await worker.StandardOutput.ReadLineAsync() is string line)
-        {
-            if (closed || version != reportVersion || !line.StartsWith(prefix, StringComparison.Ordinal)) continue;
-            using var update = System.Text.Json.JsonDocument.Parse(line[prefix.Length..]);
-            var fields = update.RootElement;
-            int index = fields.GetProperty("index").GetInt32();
-            int total = fields.GetProperty("total").GetInt32();
-            SuiteProgress.Maximum = total;
-            SuiteProgress.Value = index - 1;
-            SuiteProgress.Visibility = Visibility.Visible;
-            SetBenchmarkStatus(string.Format(Strings.Get("SuiteStep"), index, total,
-                fields.GetProperty("device").GetString()?.Trim(), fields.GetProperty("test").GetString()));
-        }
-    }
-
     private async void RunSuite(object sender, RoutedEventArgs args)
     {
-        if (benchmark != null) { cancelRequested = true; StopBenchmark(); return; }
-        cancelRequested = false;
+        if (benchmarks.Running) { benchmarks.Cancel(); return; }
         int version = ++reportVersion;
-        var directory = Path.Combine(ReportsDirectory, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8]);
+        var progress = new Progress<BenchmarkProgress>(step =>
+        {
+            if (closed || version != reportVersion || !benchmarks.Running) return;
+            SuiteProgress.Maximum = step.Total;
+            SuiteProgress.Value = step.Index - 1;
+            SuiteProgress.Visibility = Visibility.Visible;
+            SetBenchmarkStatus(string.Format(Strings.Get("SuiteStep"), step.Index, step.Total, step.Device.Trim(), step.Test));
+        });
         try
         {
-            Directory.CreateDirectory(directory);
-            var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, "--benchmark-worker")
-                { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = directory,
-                  RedirectStandardOutput = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
-            benchmark = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException(Strings.Get("ReportFailed"));
             SetBenchmarkStatus(Strings.Get("RunningSuite"));
             BenchmarkProgress.IsActive = true;
             OpenReport.IsEnabled = false;
             RunBenchmark.Content = Strings.Get("Cancel");
-            await Task.WhenAll(ReadBenchmarkProgress(benchmark, version), benchmark.WaitForExitAsync());
-            if (closed) return;
-            if (benchmark.ExitCode != 0)
-            {
-                SetBenchmarkStatus(cancelRequested ? Strings.Get("RunStopped") : string.Format(Strings.Get("SuiteFailed"), benchmark.ExitCode));
-                return;
-            }
-            var file = Directory.EnumerateFiles(directory, "ai-z-bench-*.html").Single();
-            await DisplayReport(file, version);
+            DisplayReport(await benchmarks.RunAsync(progress), version);
         }
-        catch (Exception e)
-        {
-            if (!closed) SetBenchmarkStatus(e.Message);
-        }
+        catch (OperationCanceledException) { if (!closed) SetBenchmarkStatus(Strings.Get("RunStopped")); }
+        catch (Exception e) { if (!closed) SetBenchmarkStatus(e.Message); }
         finally
         {
-            benchmark?.Dispose();
-            benchmark = null;
             if (!closed)
             {
                 RunBenchmark.Content = Strings.Get("RunBenchmarks");
@@ -230,14 +192,15 @@ public sealed partial class MainWindow
 
     private async void ChooseReport(object sender, RoutedEventArgs args)
     {
-        var picker = new FileOpenPicker();
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-        picker.FileTypeFilter.Add(".html");
         try
         {
+            var picker = new FileOpenPicker(AppWindow.Id);
+            picker.FileTypeFilter.Add(".html");
+            picker.FileTypeFilter.Add(".json");
             var file = await picker.PickSingleFileAsync();
             if (file == null) return;
-            await DisplayReport(file.Path, ++reportVersion);
+            int version = ++reportVersion;
+            DisplayReport(await BenchmarkSession.LoadAsync(file.Path), version);
         }
         catch (Exception e)
         {

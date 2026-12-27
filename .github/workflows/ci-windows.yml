@@ -43,22 +43,7 @@ jobs:
 
       - name: Package (zip)
         shell: pwsh
-        run: |
-          # CMake installs the MSVC redistributables. vcpkg stages its DLLs beside the build output.
-          cmake --install build-ci --config Release --prefix "$PWD/dist"
-          if ($LASTEXITCODE -ne 0) { throw 'CMake install failed' }
-          $stage = Join-Path $PWD 'dist/bin'
-          $smoke = Start-Process (Join-Path $stage 'gui/Aiz.Gui.exe') -ArgumentList '--smoke' -PassThru -Wait -WindowStyle Hidden
-          if ($smoke.ExitCode -ne 0) { throw "GUI smoke failed ($($smoke.ExitCode))" }
-          Copy-Item 'build-ci/Release/*.dll' $stage
-          foreach ($file in 'ai-z.exe', 'msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
-            if (-not (Test-Path "$stage/$file" -PathType Leaf)) { throw "Missing portable file: $file" }
-          }
-          Copy-Item "build-ci/vcpkg_installed/x64-windows/share/curl/copyright" (Join-Path $stage "LICENSE-libcurl")
-
-          $zip = Join-Path $PWD "ai-z-windows-${{ github.sha }}.zip"
-          if (Test-Path $zip) { Remove-Item -Force $zip }
-          [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+        run: ./packaging/windows/stage-portable.ps1 -BuildDir build-ci -InstallPrefix dist -Archive "ai-z-windows-${{ github.sha }}.zip"
 
       - name: Smoke test the finished portable zip
         shell: pwsh

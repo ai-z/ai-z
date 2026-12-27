@@ -2,7 +2,7 @@
 
 #include <aiz/config/config.h>
 #include <aiz/platform/process.h>
-#include <aiz/tui/telemetry.h>
+#include <aiz/metrics/telemetry.h>
 
 #include <cstdint>
 #include <filesystem>

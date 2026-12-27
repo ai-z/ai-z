@@ -24,7 +24,7 @@ public:
   void start();
   void stop();
 
-  void snapshot(std::vector<std::optional<GpuTelemetry>>& outGpu,
+  void snapshot(std::vector<std::optional<metrics::GpuTelemetry>>& outGpu,
                 std::optional<GpuPcieThroughput>& outPcie) const;
 
   static bool isPcieThroughputSupported();
@@ -37,7 +37,7 @@ private:
   std::vector<LinuxGpuDevice> linuxGpus_;
 
   mutable std::mutex mu_;
-  std::vector<std::optional<GpuTelemetry>> cachedGpu_;
+  std::vector<std::optional<metrics::GpuTelemetry>> cachedGpu_;
   std::optional<GpuPcieThroughput> cachedPcie_;
 
   std::atomic<bool> stop_{false};

@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "../src/aiz/platform/windows/process_inventory.h"
+#include "../src/aiz/platform/windows/process_sampler.h"
 #include <algorithm>
 #include <windows.h>
 
@@ -26,9 +27,16 @@ TEST_CASE("Windows process actions check creation time on the target handle") {
   REQUIRE(row != rows.end());
   REQUIRE(row->created.has_value());
   REQUIRE(!row->path.empty());
+  REQUIRE(row->name == row->path.substr(row->path.find_last_of("\\/") + 1));
   REQUIRE(aiz::platform::endWindowsProcess(row->pid, *row->created + 1) == ERROR_NOT_FOUND);
   REQUIRE(WaitForSingleObject(child.hProcess, 0) == WAIT_TIMEOUT);
   REQUIRE(aiz::platform::endWindowsProcess(row->pid, *row->created) == ERROR_SUCCESS);
   REQUIRE(WaitForSingleObject(child.hProcess, 5000) == WAIT_OBJECT_0);
   REQUIRE(aiz::platform::endWindowsProcess(GetCurrentProcessId(), *row->created) == ERROR_ACCESS_DENIED);
+}
+
+TEST_CASE("Process CPU is normalized across all Windows processor groups") {
+  REQUIRE(aiz::platform::processCpuPercent(640000000, 1.0, 128) == 50.0);
+  REQUIRE(aiz::platform::processCpuPercent(1280000000, 1.0, 128) == 100.0);
+  REQUIRE(!aiz::platform::processCpuPercent(1, 0, 128));
 }

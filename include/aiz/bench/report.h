@@ -1,15 +1,29 @@
 #pragma once
 
+#include <aiz/bench/bench.h>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace aiz {
 
+struct BenchMeasurement {
+  BenchMetric metric;
+  std::string backend, version;
+  bool available;
+  BenchResult outcome;
+
+  std::string displayText() const {
+    if (!available) return outcome.summary.empty() ? "n/a" : "n/a (" + outcome.summary + ")";
+    return outcome.ok ? outcome.summary : "FAIL: " + outcome.summary;
+  }
+};
+
 struct BenchReportRow {
   std::string title;
   bool isHeader = false;
   std::string result;
+  std::optional<BenchMeasurement> measurement{};
 };
 
 struct BenchReport {

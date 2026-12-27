@@ -6,6 +6,7 @@
 #include <cmath>
 #include <exception>
 #include <new>
+#include <utility>
 
 namespace aiz::bench {
 
@@ -31,13 +32,11 @@ inline BenchResult run(IBenchmark& test) {
   }
 }
 
-inline std::string reportResult(IBenchmark& test) {
-  if (!test.isAvailable()) {
-    const auto why = test.unavailableReason();
-    return why.empty() ? "n/a" : "n/a (" + why + ")";
-  }
-  const auto result = run(test);
-  return result.ok ? result.summary : "FAIL: " + result.summary;
+inline BenchMeasurement measure(const BenchSpec& spec) {
+  const bool available = spec.benchmark && spec.benchmark->isAvailable();
+  auto outcome = available ? run(*spec.benchmark)
+                           : BenchResult{false, spec.benchmark ? spec.benchmark->unavailableReason() : ""};
+  return {spec.metric, spec.backend, spec.version, available, std::move(outcome)};
 }
 
 // Create a distinct HTML file even if another export uses the same prefix.

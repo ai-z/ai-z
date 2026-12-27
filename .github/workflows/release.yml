@@ -38,7 +38,15 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Checkout Windows packaging scripts from the workflow revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: release-tools
+          sparse-checkout: packaging/windows
+
       - uses: actions/setup-dotnet@v4
+        if: hashFiles('gui/win/global.json') != ''
         with:
           global-json-file: gui/win/global.json
 
@@ -50,8 +58,9 @@ jobs:
       - name: Configure
         run: |
           $version = "${{ env.TAG }}" -replace '^v', ''
+          $guiArgs = if (Test-Path 'gui/win/Aiz.Gui.csproj') { '-DAI_Z_BUILD_WIN_GUI=ON' }
           cmake -S . -B build-release -G "Visual Studio 17 2022" -A x64 `
-            -DAI_Z_BUILD_WIN_GUI=ON `
+            @guiArgs `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake" `
             -DAI_Z_VERSION_OVERRIDE="$version" `
@@ -61,35 +70,14 @@ jobs:
       - name: Build
         run: cmake --build build-release --config Release
 
-      - name: Stage portable folder
+      - name: Package and test portable zip
         shell: pwsh
         run: |
-          # CMake installs the MSVC redistributables. vcpkg stages its DLLs beside the build output.
-          cmake --install build-release --config Release --prefix "$PWD/dist"
-          if ($LASTEXITCODE -ne 0) { throw 'CMake install failed' }
-          $stage = Join-Path $PWD 'dist/bin'
-          $smoke = Start-Process (Join-Path $stage 'gui/Aiz.Gui.exe') -ArgumentList '--smoke' -PassThru -Wait -WindowStyle Hidden
-          if ($smoke.ExitCode -ne 0) { throw "GUI smoke failed ($($smoke.ExitCode))" }
-          Copy-Item 'build-release/Release/*.dll' $stage
-          foreach ($file in 'ai-z.exe', 'msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
-            if (-not (Test-Path "$stage/$file" -PathType Leaf)) { throw "Missing portable file: $file" }
-          }
-          Copy-Item "build-release/vcpkg_installed/x64-windows/share/curl/copyright" (Join-Path $stage "LICENSE-libcurl")
-
-          Copy-Item -Force LICENSE (Join-Path $stage "LICENSE")
-          Copy-Item -Force README.md (Join-Path $stage "README.md")
-
-      - name: Create zip
-        shell: pwsh
-        run: |
-          $zipVersioned = Join-Path $PWD "dist\ai-z-${{ env.TAG }}-windows-x64.zip"
-          $zipLatest = Join-Path $PWD "dist\ai-z-windows-x64.zip"
-          if (Test-Path $zipVersioned) { Remove-Item -Force $zipVersioned }
-          if (Test-Path $zipLatest) { Remove-Item -Force $zipLatest }
-
-          [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $PWD 'dist/bin'), $zipVersioned, [IO.Compression.CompressionLevel]::Optimal, $false)
-          ./packaging/windows/test-portable.ps1 -Archive $zipVersioned -Destination (Join-Path $env:RUNNER_TEMP 'ai-z-release-smoke')
-          Copy-Item -Force $zipVersioned $zipLatest
+          $zip = Join-Path $PWD "dist/ai-z-$env:TAG-windows-x64.zip"
+          ./release-tools/packaging/windows/stage-portable.ps1 -BuildDir build-release -InstallPrefix dist -Archive $zip
+          $legacy = !(Test-Path 'gui/win/Aiz.Gui.csproj')
+          ./release-tools/packaging/windows/test-portable.ps1 -Archive $zip -Destination (Join-Path $env:RUNNER_TEMP 'ai-z-release-smoke') -LegacyCli:$legacy -ExpectedVersion ($env:TAG -replace '^v', '')
+          Copy-Item $zip (Join-Path $PWD 'dist/ai-z-windows-x64.zip')
 
       - name: Build installer (Inno Setup)
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_installer) || github.event_name == 'release' }}
@@ -99,7 +87,7 @@ jobs:
 
           $version = "${{ env.TAG }}" -replace '^v', ''
 
-          $iscc = & ./packaging/windows/find-iscc.ps1
+          $iscc = & ./release-tools/packaging/windows/find-iscc.ps1
 
           $outDir = Join-Path $PWD "dist"
           $sourceDir = Join-Path $PWD "dist/bin"

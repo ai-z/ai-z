@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <future>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -62,7 +63,7 @@
 
 // Reuse the existing helpers from the ncurses implementation.
 #include "ncurses_probe.h"
-#include "ncurses_telemetry.h"
+#include "../metrics/telemetry_readings.h"
 #include "ncurses_bench.h"
 #include "ncurses_sampler.h"
 #include "../metrics/gpu_inventory.h"
@@ -114,6 +115,14 @@ static int parseFirstInt(const std::string& s) {
     }
   }
   return inNum ? cur : 0;
+}
+
+static std::string formatRamText(const std::optional<RamUsage>& ram) {
+  if (!ram) return "--";
+  std::ostringstream out;
+  out << std::fixed << std::setprecision(1) << ram->usedGiB << "/" << ram->totalGiB
+      << "G(" << std::setprecision(0) << ram->usedPct << "%)";
+  return out.str();
 }
 
 static std::string formatTimelineRamDevice(const HardwareInfo& hw) {
@@ -1070,7 +1079,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       std::vector<CpuCoreUsage> cpuCores;
       std::optional<RamUsage> ram;
       std::optional<Sample> ramPct, pcieRx, pcieTx;
-      std::vector<std::optional<ncurses::GpuTelemetry>> gpuTel(gpuCount);
+      std::vector<std::optional<metrics::GpuTelemetry>> gpuTel(gpuCount);
       
       if (debugMode) {
         const double cpuVal = dbgCpu.next();
@@ -1093,7 +1102,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         ramPct = Sample{ramPctV, "%", "debug"};
 
         const double util = dbgGpu.next();
-        ncurses::GpuTelemetry gt;
+        metrics::GpuTelemetry gt;
         gt.utilPct = util;
         gt.smActivePct = util * (0.6 + 0.3 * std::sin(uiTick * 0.14));
         gt.memUtilPct = util * 0.8;
@@ -1307,8 +1316,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       state.latest.pcieTx = pcieTx;
       state.latest.ram = ram;
       state.latest.ramPct = ramPct;
-      state.latest.ramText = ncurses::formatRamText(ram);
-      state.latest.cpuTempsC = debugMode ? std::vector<double>{dbgGpuTemp.next()} : ncurses::readCpuTemperatures();
+      state.latest.ramText = formatRamText(ram);
+      state.latest.cpuTempsC = debugMode ? std::vector<double>{dbgGpuTemp.next()} : metrics::readCpuTemperatures();
       
       state.latest.gpus.clear();
       state.latest.gpus.reserve(gpuTel.size());

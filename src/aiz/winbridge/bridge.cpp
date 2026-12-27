@@ -1,10 +1,8 @@
 #include "bridge.h"
-#include "pages.h"
+#include "../platform/windows/process_sampler.h"
 #include "../metrics/inference.h"
 #include <aiz/hw/hardware_info.h>
-#include "../bench/benchmark_runner.h"
-#include "../metrics/gpu_inventory.h"
-#include "../metrics/gpu_reader.h"
+#include "../platform/windows/desktop_gpu_sampler.h"
 
 #include <aiz/metrics/cpu_usage.h>
 #include <aiz/metrics/ram_usage.h>
@@ -13,7 +11,6 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
-#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <thread>
@@ -31,22 +28,6 @@ auto timestamp() {
   return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
 }
 
-json deviceList(const aiz::GpuInventory& inventory, const std::vector<std::optional<uint64_t>>& luids) {
-  json result = json::array();
-  for (unsigned i = 0; i < inventory.size(); ++i) {
-    json device;
-    if (const auto* adapter = inventory.device(i)) {
-      device["id"] = "dxgi:" + std::to_string(*adapter->luid);
-      device["name"] = adapter->name;
-    } else {
-      device["id"] = "nvml:" + aiz::readNvmlPciBusIdForGpu(i).value_or(std::to_string(i));
-      if (luids[i]) device["id"] = "dxgi:" + std::to_string(*luids[i]);
-      device["name"] = aiz::readNvmlGpuNameForGpu(i).value_or("NVIDIA GPU");
-    }
-    result.push_back(std::move(device));
-  }
-  return result;
-}
 }  // namespace
 
 struct AizEngine {
@@ -56,7 +37,7 @@ struct AizEngine {
   bool stopping = false;
   uint64_t generation = 0;
   std::string latest;
-  WindowsProcesses processes;
+  aiz::platform::WindowsProcessSampler processes;
   aiz::inference::Monitor inference;
   std::mutex processMutex, inferenceMutex;
   std::thread worker;
@@ -79,10 +60,7 @@ struct AizEngine {
   }
   void run() {
     try {
-      const auto inventory = aiz::detectGpus();
-      const auto nvmlLuids = aiz::windowsNvmlLuids(inventory.nvmlCount);
-      const auto devices = deviceList(inventory, nvmlLuids);
-      aiz::ncurses::GpuReader reader(inventory.nvmlCount, inventory.drm);
+      aiz::platform::DesktopGpuSampler gpus;
       aiz::CpuUsageCollector cpu;
       for (;;) {
         milliseconds cadence;
@@ -93,18 +71,15 @@ struct AizEngine {
           cadence = interval;
         }
         const auto start = steady_clock::now();
-        json sample = {{"devices", devices}};
+        json sample = {{"devices", json::array()}};
         if (const auto value = cpu.sample()) sample["cpu"] = value->value;
         if (const auto ram = aiz::readRamUsage()) {
           sample["usedGiB"] = ram->usedGiB;
           sample["totalGiB"] = ram->totalGiB;
         }
-        const auto windows = aiz::ncurses::readWindowsAdapterCounters();
-        for (unsigned i = 0; i < inventory.size(); ++i) {
-          const auto* adapter = inventory.device(i);
-          const auto luid = adapter ? adapter->luid : nvmlLuids[i];
-          if (const auto gpu = reader.read(i)) {
-            auto& d = sample["devices"][i];
+        for (const auto& reading : gpus.sample()) {
+          json d = {{"id", reading.id}, {"name", reading.name}};
+          if (const auto& gpu = reading.sensors) {
             put(d, "util", gpu->utilPct);
             put(d, "temperature", gpu->tempC);
             put(d, "power", gpu->watts);
@@ -116,16 +91,12 @@ struct AizEngine {
             put(d, "rx", gpu->pcieRxMBps);
             put(d, "tx", gpu->pcieTxMBps);
           }
-          if (luid) {
-            if (const auto it = windows.find(*luid); it != windows.end()) {
-              auto& d = sample["devices"][i];
-              put(d, "shared", it->second.sharedGiB);
-              put(d, "dedicated", it->second.dedicatedGiB);
-              put(d, "util", it->second.busiestPct);
-              put(d, "compute", it->second.computePct);
-              put(d, "copy", it->second.copyPct);
-            }
-          }
+          put(d, "shared", reading.counters.sharedGiB);
+          put(d, "dedicated", reading.counters.dedicatedGiB);
+          put(d, "util", reading.counters.busiestPct);
+          put(d, "compute", reading.counters.computePct);
+          put(d, "copy", reading.counters.copyPct);
+          sample["devices"].push_back(std::move(d));
         }
         publish(std::move(sample));
         std::unique_lock lock(mutex);
@@ -179,17 +150,6 @@ void aiz_free(char* text) { delete[] text; }
 uint32_t aiz_end_task(uint32_t pid, uint64_t creation) {
   return aiz::platform::endWindowsProcess(pid, creation);
 }
-int aiz_run_benchmarks() {
-  try {
-    const auto progress = [](std::size_t index, std::size_t total, const std::string& device, const std::string& test) {
-      const json update = {{"index", index}, {"total", total}, {"device", device}, {"test", test}};
-      const auto line = update.dump(-1, ' ', false, json::error_handler_t::replace);
-      std::fprintf(stdout, "AI-Z-BENCH %s\n", line.c_str());
-      std::fflush(stdout);
-    };
-    return aiz::bench::runReportIn(".", progress) ? 0 : 1;
-  } catch (...) { return 1; }
-}
 char* aiz_hardware() {
   return jsonResult([] { return json(aiz::HardwareInfo::probe().toLines()); });
 }
@@ -197,7 +157,20 @@ char* aiz_processes(AizEngine* engine) {
   if (!engine) return nullptr;
   return jsonResult([&] {
     std::lock_guard lock(engine->processMutex);
-    return engine->processes.sample();
+    json rows = json::array();
+    for (const auto& reading : engine->processes.sample()) {
+      const auto& p = reading.process;
+      json row = {{"pid", p.pid}, {"name", p.name}, {"path", p.path}};
+      put(row, "created", p.created);
+      put(row, "workingSet", p.workingSet);
+      put(row, "cpu", reading.cpu);
+      put(row, "gpu", reading.gpu);
+      put(row, "gpuMemory", reading.gpuMemoryGiB);
+      put(row, "read", reading.readBytesPerSecond);
+      put(row, "write", reading.writeBytesPerSecond);
+      rows.push_back(std::move(row));
+    }
+    return rows;
   });
 }
 char* aiz_inference(AizEngine* engine, const char* endpoint) {

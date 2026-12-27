@@ -96,14 +96,16 @@ std::vector<WindowsProcess> enumerateWindowsProcesses() {
     row.name = utf8(entry.szExeFile, static_cast<int>(wcslen(entry.szExeFile)));
     OwnedHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, row.pid));
     if (!process) continue;  // Toolhelp can still identify inaccessible processes.
-    FILETIME created{}, exited{}, kernel{}, user{};
-    if (GetProcessTimes(process.get(), &created, &exited, &kernel, &user)) {
-      row.created = fileTimeToU64(created);
-      row.cpuTicks = fileTimeToU64(kernel) + fileTimeToU64(user);
-    }
     DWORD size = static_cast<DWORD>(path.size());
-    if (QueryFullProcessImageNameW(process.get(), 0, path.data(), &size))
+    if (QueryFullProcessImageNameW(process.get(), 0, path.data(), &size)) {
       row.path = utf8(path.data(), static_cast<int>(size));
+      row.name = row.path.substr(row.path.find_last_of("\\/") + 1);
+      FILETIME created{}, exited{}, kernel{}, user{};
+      if (GetProcessTimes(process.get(), &created, &exited, &kernel, &user)) {
+        row.created = fileTimeToU64(created);
+        row.cpuTicks = fileTimeToU64(kernel) + fileTimeToU64(user);
+      }
+    }
     uint64_t bytes{};
     if (getProcessMemoryBytes(process.get(), bytes)) row.workingSet = bytes;
     IO_COUNTERS io{};

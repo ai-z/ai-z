@@ -1,4 +1,4 @@
-#include "ncurses_telemetry.h"
+#include "telemetry_readings.h"
 
 #include <aiz/metrics/nvidia_nvml.h>
 #include <aiz/metrics/amd_adlx.h>
@@ -10,6 +10,7 @@
 #include <dxgi1_4.h>
 #include <pdh.h>
 #include <pdhmsg.h>
+#include <mutex>
 #endif
 
 #include <chrono>
@@ -29,25 +30,8 @@
 #include <string_view>
 #include <vector>
 
-namespace aiz::ncurses {
+namespace aiz::metrics {
 
-namespace {
-std::string fmt1(double v) {
-  std::ostringstream oss;
-  oss.setf(std::ios::fixed);
-  oss.precision(1);
-  oss << v;
-  return oss.str();
-}
-
-std::string fmt0(double v) {
-  std::ostringstream oss;
-  oss.setf(std::ios::fixed);
-  oss.precision(0);
-  oss << v;
-  return oss.str();
-}
-}  // namespace
 
 #if defined(_WIN32)
 namespace {
@@ -93,32 +77,42 @@ static std::string dxgiAdapterKey(const DXGI_ADAPTER_DESC1& desc, const std::str
 struct PdhQueryState {
   HQUERY query = nullptr;
   HCOUNTER counter = nullptr;
-  bool initialized = false;
+  std::mutex mutex;
+  std::chrono::steady_clock::time_point retryAfter{};
   bool primed = false;
+
+  ~PdhQueryState() { if (query) PdhCloseQuery(query); }
+  void retry() {
+    if (query) PdhCloseQuery(query);
+    query = nullptr;
+    counter = nullptr;
+    primed = false;
+    retryAfter = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  }
 };
 
 struct PdhArrayResult {
-  // PDH writes structured data into this buffer and assumes natural alignment.
-  // Using std::byte would only guarantee 1-byte alignment, which can crash.
+  // The counter items and their instance names both point into this aligned buffer.
   std::vector<std::uint64_t> buffer;
   PDH_FMT_COUNTERVALUE_ITEM_W* items = nullptr;
   DWORD count = 0;
+  bool isLarge = false;
 };
 
-std::optional<PdhArrayResult> readPdhArray(PdhQueryState& state, const wchar_t* path) {
-  if (!state.initialized) {
-    state.initialized = true;
-    if (PdhOpenQueryW(nullptr, 0, &state.query) != ERROR_SUCCESS) return std::nullopt;
-    if (PdhAddEnglishCounterW(state.query, path, 0, &state.counter) != ERROR_SUCCESS) {
-      PdhCloseQuery(state.query);
-      state.query = nullptr;
-      state.counter = nullptr;
+std::optional<PdhArrayResult> readPdhArray(PdhQueryState& state, const wchar_t* path, DWORD format = PDH_FMT_LARGE) {
+  std::lock_guard lock(state.mutex);
+  if (!state.query) {
+    if (std::chrono::steady_clock::now() < state.retryAfter) return std::nullopt;
+    if (PdhOpenQueryW(nullptr, 0, &state.query) != ERROR_SUCCESS ||
+        PdhAddEnglishCounterW(state.query, path, 0, &state.counter) != ERROR_SUCCESS) {
+      state.retry();
       return std::nullopt;
     }
   }
-
-  if (!state.query || !state.counter) return std::nullopt;
-  if (PdhCollectQueryData(state.query) != ERROR_SUCCESS) return std::nullopt;
+  if (PdhCollectQueryData(state.query) != ERROR_SUCCESS) {
+    state.retry();
+    return std::nullopt;
+  }
   if (!state.primed) {
     state.primed = true;
     return std::nullopt;
@@ -126,8 +120,13 @@ std::optional<PdhArrayResult> readPdhArray(PdhQueryState& state, const wchar_t* 
 
   DWORD bufferSize = 0;
   DWORD itemCount = 0;
-  PDH_STATUS status = PdhGetFormattedCounterArrayW(state.counter, PDH_FMT_LARGE, &bufferSize, &itemCount, nullptr);
-  if (status != PDH_MORE_DATA || bufferSize == 0 || itemCount == 0) return std::nullopt;
+  PDH_STATUS status = PdhGetFormattedCounterArrayW(state.counter, format, &bufferSize, &itemCount, nullptr);
+  if (format == PDH_FMT_DOUBLE && (status != PDH_MORE_DATA || !bufferSize || !itemCount)) {
+    format = PDH_FMT_LARGE;
+    bufferSize = itemCount = 0;
+    status = PdhGetFormattedCounterArrayW(state.counter, format, &bufferSize, &itemCount, nullptr);
+  }
+  if (status != PDH_MORE_DATA || !bufferSize || !itemCount) return std::nullopt;
 
   PdhArrayResult result;
   const std::size_t words = (static_cast<std::size_t>(bufferSize) + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t);
@@ -137,61 +136,10 @@ std::optional<PdhArrayResult> readPdhArray(PdhQueryState& state, const wchar_t* 
 
   DWORD alignedBytes = static_cast<DWORD>(result.buffer.size() * sizeof(std::uint64_t));
   DWORD itemCount2 = itemCount;
-  status = PdhGetFormattedCounterArrayW(state.counter, PDH_FMT_LARGE, &alignedBytes, &itemCount2, result.items);
+  status = PdhGetFormattedCounterArrayW(state.counter, format, &alignedBytes, &itemCount2, result.items);
   if (status != ERROR_SUCCESS) return std::nullopt;
   result.count = itemCount2;
-  return result;
-}
-
-struct PdhArrayResultDouble {
-  // PDH writes structured data into this buffer and assumes natural alignment.
-  std::vector<std::uint64_t> buffer;
-  PDH_FMT_COUNTERVALUE_ITEM_W* items = nullptr;
-  DWORD count = 0;
-  bool isLarge = false;
-};
-
-std::optional<PdhArrayResultDouble> readPdhArrayDouble(PdhQueryState& state, const wchar_t* path) {
-  if (!state.initialized) {
-    state.initialized = true;
-    if (PdhOpenQueryW(nullptr, 0, &state.query) != ERROR_SUCCESS) return std::nullopt;
-    if (PdhAddEnglishCounterW(state.query, path, 0, &state.counter) != ERROR_SUCCESS) {
-      PdhCloseQuery(state.query);
-      state.query = nullptr;
-      state.counter = nullptr;
-      return std::nullopt;
-    }
-  }
-
-  if (!state.query || !state.counter) return std::nullopt;
-  if (PdhCollectQueryData(state.query) != ERROR_SUCCESS) return std::nullopt;
-  if (!state.primed) {
-    state.primed = true;
-    return std::nullopt;
-  }
-
-  DWORD bufferSize = 0;
-  DWORD itemCount = 0;
-  PDH_STATUS status = PdhGetFormattedCounterArrayW(state.counter, PDH_FMT_DOUBLE, &bufferSize, &itemCount, nullptr);
-  bool useLarge = false;
-  if (status != PDH_MORE_DATA || bufferSize == 0 || itemCount == 0) {
-    status = PdhGetFormattedCounterArrayW(state.counter, PDH_FMT_LARGE, &bufferSize, &itemCount, nullptr);
-    useLarge = true;
-    if (status != PDH_MORE_DATA || bufferSize == 0 || itemCount == 0) return std::nullopt;
-  }
-
-  PdhArrayResultDouble result;
-  const std::size_t words = (static_cast<std::size_t>(bufferSize) + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t);
-  result.buffer.resize(words);
-  result.items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(result.buffer.data());
-  result.count = itemCount;
-
-  DWORD alignedBytes = static_cast<DWORD>(result.buffer.size() * sizeof(std::uint64_t));
-  DWORD itemCount2 = itemCount;
-  status = PdhGetFormattedCounterArrayW(state.counter, useLarge ? PDH_FMT_LARGE : PDH_FMT_DOUBLE, &alignedBytes, &itemCount2, result.items);
-  if (status != ERROR_SUCCESS) return std::nullopt;
-  result.count = itemCount2;
-  result.isLarge = useLarge;
+  result.isLarge = format == PDH_FMT_LARGE;
   return result;
 }
 
@@ -321,7 +269,7 @@ bool parseLuidFromInstance(std::wstring_view inst, LUID& out) {
 std::optional<double> readWindowsGpuUtilizationForLuid(const std::optional<LUID>& luidOpt, bool requireMatch) {
   if (windowsEnvFlagSet("AI_Z_DISABLE_PDH")) return std::nullopt;
   static PdhQueryState state;
-  auto arr = readPdhArrayDouble(state, L"\\GPU Engine(*)\\Utilization Percentage");
+  auto arr = readPdhArray(state, L"\\GPU Engine(*)\\Utilization Percentage", PDH_FMT_DOUBLE);
   if (!arr) return std::nullopt;
 
   const bool hasLuid = luidOpt.has_value();
@@ -342,7 +290,8 @@ std::optional<double> readWindowsGpuUtilizationForLuid(const std::optional<LUID>
       continue;
     }
 
-    const double v = arr->items[i].FmtValue.doubleValue;
+    const auto& value = arr->items[i].FmtValue;
+    const double v = arr->isLarge ? static_cast<double>(value.largeValue) : value.doubleValue;
     if (!std::isfinite(v)) continue;
     total += v;
     if (hasLuid) {
@@ -545,7 +494,7 @@ std::unordered_map<std::uint32_t, ProcGpuAccum> readWindowsGpuProcessMapInternal
 
   // Read GPU Engine utilization per process.
   static PdhQueryState gpuEngState;
-  auto engArr = readPdhArrayDouble(gpuEngState, L"\\GPU Engine(*)\\Utilization Percentage");
+  auto engArr = readPdhArray(gpuEngState, L"\\GPU Engine(*)\\Utilization Percentage", PDH_FMT_DOUBLE);
   if (engArr) {
     for (DWORD i = 0; i < engArr->count; ++i) {
       const auto* name = engArr->items[i].szName;
@@ -632,7 +581,7 @@ std::map<std::uint64_t, WindowsAdapterCounters> readWindowsAdapterCounters() {
   // GPU Engine instances include the PID and the physical engine identity.
   // Sum processes sharing one engine, then take the busiest engine per adapter.
   static PdhQueryState engines;
-  if (const auto readings = readPdhArrayDouble(engines, LR"(\GPU Engine(*)\Utilization Percentage)")) {
+  if (const auto readings = readPdhArray(engines, LR"(\GPU Engine(*)\Utilization Percentage)", PDH_FMT_DOUBLE)) {
     std::map<std::pair<uint64_t, std::wstring>, double> byEngine;
     for (DWORD i = 0; i < readings->count; ++i) {
       const auto& item = readings->items[i];
@@ -677,132 +626,6 @@ std::vector<WindowsGpuProcessInfo> readWindowsGpuProcessList() {
   return out;
 }
 #endif
-
-#if defined(_WIN32)
-std::string windowsPdhGpuMemoryDiagnostics() {
-  std::ostringstream oss;
-  oss << "PDH GPU memory diagnostics (Windows)\n";
-
-  if (windowsEnvFlagSet("AI_Z_DISABLE_PDH")) {
-    oss << "- status: disabled via AI_Z_DISABLE_PDH\n";
-    return oss.str();
-  }
-
-  static PdhQueryState dedicatedUsage;
-  static PdhQueryState dedicatedLimit;
-  static PdhQueryState sharedUsage;
-  static PdhQueryState sharedLimit;
-  static PdhQueryState procDedicated;
-  static PdhQueryState procShared;
-
-  auto du = readPdhArray(dedicatedUsage, L"\\GPU Adapter Memory(*)\\Dedicated Usage");
-  auto dl = readPdhArray(dedicatedLimit, L"\\GPU Adapter Memory(*)\\Dedicated Limit");
-  auto su = readPdhArray(sharedUsage, L"\\GPU Adapter Memory(*)\\Shared Usage");
-  auto sl = readPdhArray(sharedLimit, L"\\GPU Adapter Memory(*)\\Shared Limit");
-
-  auto pdu = readPdhArray(procDedicated, L"\\GPU Process Memory(*)\\Dedicated Usage");
-  auto psu = readPdhArray(procShared, L"\\GPU Process Memory(*)\\Shared Usage");
-
-  if (!du) {
-    oss << "- adapter memory counters: unavailable\n";
-  } else {
-    oss << "- adapter memory counters: ok\n";
-    for (DWORD i = 0; i < du->count; ++i) {
-      const auto* name = du->items[i].szName;
-      if (!name) continue;
-      const std::wstring_view inst(name);
-      LUID instLuid{};
-      const bool hasLuid = parseLuidFromInstance(inst, instLuid);
-      const double dedicatedUsed = static_cast<double>(du->items[i].FmtValue.largeValue);
-
-      double dedicatedLim = 0.0;
-      if (dl) {
-        for (DWORD j = 0; j < dl->count; ++j) {
-          const auto* name2 = dl->items[j].szName;
-          if (!name2) continue;
-          if (std::wstring_view(name2) == inst) {
-            dedicatedLim = static_cast<double>(dl->items[j].FmtValue.largeValue);
-            break;
-          }
-        }
-      }
-
-      double sharedUsed = 0.0;
-      if (su) {
-        for (DWORD j = 0; j < su->count; ++j) {
-          const auto* name2 = su->items[j].szName;
-          if (!name2) continue;
-          if (std::wstring_view(name2) == inst) {
-            sharedUsed = static_cast<double>(su->items[j].FmtValue.largeValue);
-            break;
-          }
-        }
-      }
-
-      double sharedLim = 0.0;
-      if (sl) {
-        for (DWORD j = 0; j < sl->count; ++j) {
-          const auto* name2 = sl->items[j].szName;
-          if (!name2) continue;
-          if (std::wstring_view(name2) == inst) {
-            sharedLim = static_cast<double>(sl->items[j].FmtValue.largeValue);
-            break;
-          }
-        }
-      }
-
-      oss << "  instance: " << wideViewToUtf8(inst) << "\n";
-      if (hasLuid) {
-        oss << "    luid: 0x" << std::hex << instLuid.HighPart << ":0x" << instLuid.LowPart << std::dec << "\n";
-      }
-      oss << "    dedicated used: " << (dedicatedUsed / (1024.0 * 1024.0 * 1024.0)) << " GiB\n";
-      if (dedicatedLim > 0.0) oss << "    dedicated limit: " << (dedicatedLim / (1024.0 * 1024.0 * 1024.0)) << " GiB\n";
-      if (sharedUsed > 0.0) oss << "    shared used: " << (sharedUsed / (1024.0 * 1024.0 * 1024.0)) << " GiB\n";
-      if (sharedLim > 0.0) oss << "    shared limit: " << (sharedLim / (1024.0 * 1024.0 * 1024.0)) << " GiB\n";
-    }
-  }
-
-  if (!pdu) {
-    oss << "- process memory counters: unavailable\n";
-  } else {
-    oss << "- process memory counters: ok\n";
-    for (DWORD i = 0; i < pdu->count; ++i) {
-      const auto* name = pdu->items[i].szName;
-      if (!name) continue;
-      const std::wstring_view inst(name);
-      LUID instLuid{};
-      const bool hasLuid = parseLuidFromInstance(inst, instLuid);
-      const double dedicatedUsed = static_cast<double>(pdu->items[i].FmtValue.largeValue);
-
-      double sharedUsed = 0.0;
-      if (psu) {
-        for (DWORD j = 0; j < psu->count; ++j) {
-          const auto* name2 = psu->items[j].szName;
-          if (!name2) continue;
-          if (std::wstring_view(name2) == inst) {
-            sharedUsed = static_cast<double>(psu->items[j].FmtValue.largeValue);
-            break;
-          }
-        }
-      }
-
-      oss << "  proc: " << wideViewToUtf8(inst) << "\n";
-      if (hasLuid) {
-        oss << "    luid: 0x" << std::hex << instLuid.HighPart << ":0x" << instLuid.LowPart << std::dec << "\n";
-      }
-      oss << "    dedicated used: " << (dedicatedUsed / (1024.0 * 1024.0 * 1024.0)) << " GiB\n";
-      if (sharedUsed > 0.0) oss << "    shared used: " << (sharedUsed / (1024.0 * 1024.0 * 1024.0)) << " GiB\n";
-    }
-  }
-
-  return oss.str();
-}
-#endif
-
-std::string formatRamText(const std::optional<RamUsage>& ram) {
-  if (!ram) return "--";
-  return fmt1(ram->usedGiB) + "/" + fmt1(ram->totalGiB) + "G(" + fmt0(ram->usedPct) + "%)";
-}
 
 std::vector<double> readCpuTemperatures() {
   std::vector<double> temperatures;
@@ -1109,4 +932,4 @@ std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::opt
 }
 #endif
 
-}  // namespace aiz::ncurses
+}  // namespace aiz::metrics

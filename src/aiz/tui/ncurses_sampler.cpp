@@ -166,7 +166,7 @@ void GpuTelemetrySampler::stop() {
   if (thread_.joinable()) thread_.join();
 }
 
-void GpuTelemetrySampler::snapshot(std::vector<std::optional<GpuTelemetry>>& outGpu,
+void GpuTelemetrySampler::snapshot(std::vector<std::optional<metrics::GpuTelemetry>>& outGpu,
                                   std::optional<GpuPcieThroughput>& outPcie) const {
   std::lock_guard<std::mutex> lk(mu_);
   outGpu = cachedGpu_;
@@ -182,16 +182,16 @@ bool GpuTelemetrySampler::isPcieThroughputSupported() {
 }
 
 void GpuTelemetrySampler::run() {
-  GpuReader reader(nvmlCount_, linuxGpus_);
+  metrics::GpuReader reader(nvmlCount_, linuxGpus_);
   while (!stop_.load()) {
-    std::vector<std::optional<GpuTelemetry>> nextGpu(gpuCount_);
+    std::vector<std::optional<metrics::GpuTelemetry>> nextGpu(gpuCount_);
     std::optional<GpuPcieThroughput> nextPcie;
     for (unsigned int i = 0; i < gpuCount_; ++i) {
       auto& gpu = nextGpu[i];
       gpu = reader.read(i);
 #if defined(AI_Z_PLATFORM_WINDOWS)
       // The dashboard can also start with only a count from probeGpuCountFast.
-      if (!gpu && linuxGpus_.empty() && nvmlCount_ == 0) gpu = readWindowsGpuTelemetry(i, std::nullopt);
+      if (!gpu && linuxGpus_.empty() && nvmlCount_ == 0) gpu = metrics::readWindowsGpuTelemetry(i, std::nullopt);
 #endif
       if (!gpu || !gpu->pcieRxMBps || !gpu->pcieTxMBps) continue;
       const char* source = i < nvmlCount_ ? "nvml" : gpu->pcieEstimated ? "pcie_bw" : "level-zero";

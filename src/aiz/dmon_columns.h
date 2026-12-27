@@ -1,6 +1,6 @@
 #pragma once
 
-#include <aiz/tui/telemetry.h>
+#include <aiz/metrics/telemetry.h>
 
 #include <set>
 #include <string>

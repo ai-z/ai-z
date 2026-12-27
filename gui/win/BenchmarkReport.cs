@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using System.Text.Json;
 
 namespace Aiz.Gui;
 
@@ -13,12 +14,27 @@ public sealed record BenchmarkMeasurement(string Test, string Backend, string Va
         ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
     public Microsoft.UI.Xaml.Visibility BackendVisibility => Backend.Length > 0 && ShowBackend
         ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
-    public string DisplayValue => Rate is double n
-        ? $"{n:N2} {Unit}{(Notes.Contains("(emulated)", StringComparison.OrdinalIgnoreCase) ? " (" + Strings.Get("Emulated") + ")" : "")}"
-        : Value;
+    public double? Tx { get; init; }
+    public bool Emulated { get; init; }
+    internal string? ReportFamily { get; init; }
+    public string DisplayValue => Rate is not double n ? Value : Tx is double tx
+        ? $"RX {n:N2} / TX {tx:N2} {Unit}"
+        : $"{n:N2} {Unit}{(Emulated ? " (" + Strings.Get("Emulated") + ")" : "")}";
+
+    internal IEnumerable<(string Key, double Rate)> ComparisonRates()
+    {
+        if (!Available || Rate is not double rate) yield break;
+        if (Tx is double tx)
+        {
+            yield return (ComparisonKey + " · RX", rate);
+            yield return (ComparisonKey + " · TX", tx);
+        }
+        else yield return (ComparisonKey, rate);
+    }
     public string DetailText => Notes.Replace(") (", " · ").Trim('(', ')');
     public string Description => $"{Backend} {Test}   {DisplayValue}   {DetailText}".Trim();
-    internal string Family => Test.Contains("memory", StringComparison.OrdinalIgnoreCase) ||
+    internal string Family => ReportFamily ?? LegacyFamily;
+    private string LegacyFamily => Test.Contains("memory", StringComparison.OrdinalIgnoreCase) ||
         Test.Contains("VRAM", StringComparison.OrdinalIgnoreCase) || Test.Contains("PCIe", StringComparison.OrdinalIgnoreCase)
         ? "MemoryTransfers"
         : Regex.IsMatch(Test, "FP[0-9]|INT[0-9]|MatMul|GEMM", RegexOptions.IgnoreCase) ? "ComputeTests" : "OtherTests";
@@ -31,7 +47,45 @@ public sealed record BenchmarkDevice(string Name, IReadOnlyList<BenchmarkMeasure
 
 internal sealed record BenchmarkReport(DateTime? Generated, IReadOnlyList<BenchmarkDevice> Devices)
 {
-    internal static BenchmarkReport Read(string path) => ParseHtml(File.ReadAllText(path));
+    internal static BenchmarkReport Read(string path)
+    {
+        var text = File.ReadAllText(path);
+        return Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase)
+            ? ParseMeasurements(text) : ParseHtml(text);
+    }
+
+    private sealed record Measurement(string Metric, string Backend, string Version, string Family,
+        string Unit, string Status, string Summary, bool Emulated, string Workload, double? Rate, double? Tx);
+    private sealed record DeviceData(string Name, Measurement[] Tests);
+    private sealed record ReportData(int SchemaVersion, long GeneratedMs, DeviceData[] Devices);
+
+    internal static BenchmarkReport ParseMeasurements(string text)
+    {
+        var data = JsonSerializer.Deserialize<ReportData>(text, JsonSerializerOptions.Web);
+        if (data is not { SchemaVersion: 1, Devices.Length: > 0 })
+            throw new InvalidDataException(Strings.Get("InvalidReport"));
+        var devices = data.Devices.Select(device => new BenchmarkDevice(DeviceLabel(device.Name),
+            device.Tests.Select(m =>
+            {
+                if (m.Status is not ("measured" or "unavailable" or "failed") ||
+                    string.IsNullOrWhiteSpace(m.Metric) || m.Backend == null || m.Version == null ||
+                    m.Summary == null || m.Workload == null || m.Unit == null || m.Family == null ||
+                    m.Rate is <= 0 || m.Tx is <= 0 || (m.Tx.HasValue && !m.Rate.HasValue))
+                    throw new InvalidDataException(Strings.Get("InvalidReport"));
+                var backend = string.Join(" ", new[] { m.Backend, m.Version }.Where(s => s.Length > 0));
+                var key = $"{backend} {m.Metric} · {m.Unit}";
+                if (m.Emulated) key += " (" + Strings.Get("Emulated") + ")";
+                if (m.Workload.Length > 0) key += $" ({m.Workload})";
+                // The summary is display-only. Rates, units and comparability come from typed fields.
+                int detailsAt = m.Summary.IndexOf(" (", StringComparison.Ordinal);
+                string notes = m.Status == "measured" && detailsAt >= 0 ? m.Summary[(detailsAt + 1)..] : "";
+                return new BenchmarkMeasurement(m.Metric, backend, m.Summary, notes, m.Status == "measured",
+                    m.Rate, m.Unit, key) { Tx = m.Tx, Emulated = m.Emulated, ReportFamily = m.Family };
+            }).ToArray())).ToArray();
+        return new(DateTimeOffset.FromUnixTimeMilliseconds(data.GeneratedMs).LocalDateTime, devices);
+    }
+
+    private static string DeviceLabel(string label) => Regex.Replace(label.Trim(), @"^(GPU|CPU|NPU)(\d+) - ", "$1 $2 · ");
 
     internal static BenchmarkReport ParseHtml(string html)
     {
@@ -50,7 +104,7 @@ internal sealed record BenchmarkReport(DateTime? Generated, IReadOnlyList<Benchm
             {
                 tests = [];
                 var label = (row.Element("th")?.Value ?? "").Trim();
-                devices.Add(new(Regex.Replace(label, @"^(GPU|CPU|NPU)(\d+) - ", "$1 $2 · "), tests));
+                devices.Add(new(DeviceLabel(label), tests));
                 continue;
             }
             var cells = row.Elements("td").ToArray();
@@ -77,11 +131,14 @@ internal sealed record BenchmarkReport(DateTime? Generated, IReadOnlyList<Benchm
         string value = notesAt < 0 ? result : result[..notesAt];
         string notes = notesAt < 0 ? "" : result[(notesAt + 1)..];
         var scalar = Regex.Match(value, @"^(\d+(?:\.\d+)?) (GFLOPS|TFLOPS|GOPS|TOPS|GB/s|GiB/s)$");
-        double? rate = scalar.Success && double.TryParse(scalar.Groups[1].Value, NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture, out double number) && double.IsFinite(number) ? number : null;
-        string unit = scalar.Groups[2].Value;
+        var duplex = Regex.Match(value, @"^RX:\s*(\d+(?:\.\d+)?) GB/s,?\s+TX:\s*(\d+(?:\.\d+)?) GB/s$");
+        static double? Rate(Group group) => double.TryParse(group.Value, NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) && n > 0 ? n : null;
+        double? rate = Rate(duplex.Success ? duplex.Groups[1] : scalar.Groups[1]);
+        double? tx = duplex.Success ? Rate(duplex.Groups[2]) : null;
+        string unit = duplex.Success ? "GB/s" : scalar.Groups[2].Value;
         // Compare the same test, backend, unit and workload (including emulation and buffer size).
         string conditions = Regex.Replace(notes, @"\s*\(median of [^()]*\)", "").Trim();
-        return new(test, api, value, notes, available, rate, unit, $"{title} · {unit}{(conditions.Length > 0 ? " " + conditions : "")}");
+        return new BenchmarkMeasurement(test, api, value, notes, available, rate, unit, $"{title} · {unit}{(conditions.Length > 0 ? " " + conditions : "")}") { Tx = tx, Emulated = notes.Contains("(emulated)", StringComparison.OrdinalIgnoreCase) };
     }
 }

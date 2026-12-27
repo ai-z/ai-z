@@ -4,7 +4,7 @@
 #include <objbase.h>
 #endif
 
-namespace aiz::ncurses {
+namespace aiz::metrics {
 
 GpuReader::GpuReader(unsigned int nvmlCount, const std::vector<LinuxGpuDevice>& devices, GpuReadOptions options)
     : devices_(devices), options_(options), smCounters_(nvmlCount) {
@@ -69,4 +69,4 @@ std::optional<GpuTelemetry> GpuReader::read(unsigned int index) {
 #endif
 }
 
-}  // namespace aiz::ncurses
+}  // namespace aiz::metrics

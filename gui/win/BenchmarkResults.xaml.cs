@@ -17,11 +17,10 @@ public sealed partial class BenchmarkResults : UserControl
         Empty.Visibility = Visibility.Collapsed;
         ResultsCard.Visibility = Visibility.Visible;
         Device.ItemsSource = result.Devices;
-        Device.SelectedIndex = 0;
+        Device.SelectedItem = result.Devices.FirstOrDefault(d => d.Tests.Any(t => t.Available)) ?? result.Devices[0];
         var comparable = result.Devices
-            .SelectMany(d => d.Tests.Where(t => t.Available && t.Rate.HasValue)
-                .Select(t => (Device: d.Name, t.ComparisonKey)))
-            .GroupBy(x => x.ComparisonKey)
+            .SelectMany(d => d.Tests.SelectMany(t => t.ComparisonRates()).Select(r => (Device: d.Name, r.Key)))
+            .GroupBy(x => x.Key)
             .Where(g => g.Count() > 1 && g.Select(x => x.Device).Distinct().Count() == g.Count())
             .Select(g => g.Key).ToArray();
         CompareCard.Visibility = comparable.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -34,8 +33,9 @@ public sealed partial class BenchmarkResults : UserControl
     {
         if (report == null || Metric.SelectedItem is not string key) return;
         var rows = report.Devices.SelectMany(d => d.Tests
-            .Where(t => t.ComparisonKey == key && t.Rate.HasValue)
-            .Select(t => (d.Name, Value: t.DisplayValue, Rate: t.Rate!.Value))).ToArray();
+            .SelectMany(t => t.ComparisonRates().Where(r => r.Key == key)
+                .Select(r => (d.Name, Value: $"{r.Rate:N2} {t.Unit}", r.Rate)))).ToArray();
+        if (rows.Length == 0) return;
         double max = rows.Max(r => r.Rate);
         Bars.ItemsSource = rows.Select(r => new ComparisonBar(r.Name, r.Value, max == 0 ? 0 : 100 * r.Rate / max)).ToArray();
     }
