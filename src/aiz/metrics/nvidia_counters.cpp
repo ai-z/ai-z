@@ -105,4 +105,17 @@ GpuDeviceCounters readCounters(Device device, const CounterApi& api, CounterSele
   return out;
 }
 
+std::unordered_map<unsigned, double> latestProcessUtilization(std::span<const ProcessUtilizationSample> samples) {
+  std::unordered_map<unsigned, const ProcessUtilizationSample*> latest;
+  for (const auto& sample : samples) {
+    auto& current = latest[sample.pid];
+    if (!current || current->timeStamp < sample.timeStamp) current = &sample;
+  }
+  std::unordered_map<unsigned, double> result;
+  for (const auto& [pid, sample] : latest) {
+    if (sample->smUtil <= 100) result.emplace(pid, sample->smUtil);
+  }
+  return result;
+}
+
 }  // namespace aiz::nvml

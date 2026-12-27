@@ -15,6 +15,23 @@
 namespace {
 using namespace aiz;
 
+TEST_CASE("VRAM occupancy distinguishes empty and full memory from inconsistent readings") {
+  GpuSensors gpu;
+  gpu.vramTotalGiB = 8;
+  REQUIRE(!gpu.vramPercent());
+  gpu.vramUsedGiB = 0;
+  REQUIRE(gpu.vramPercent() == 0);
+  gpu.vramUsedGiB = 8;
+  REQUIRE(gpu.vramPercent() == 100);
+  gpu.vramUsedGiB = 9;
+  REQUIRE(!gpu.vramPercent());
+  gpu.vramUsedGiB = -1;
+  REQUIRE(!gpu.vramPercent());
+  gpu.vramTotalGiB = std::numeric_limits<double>::infinity();
+  gpu.vramUsedGiB = 1;
+  REQUIRE(!gpu.vramPercent());
+}
+
 TEST_CASE("OpenCL device version excludes compiler and driver versions") {
   using bench::openClApiVersion;
   REQUIRE(openClApiVersion("OpenCL 2.0 AMD-APP (3686.0)") == "2.0");

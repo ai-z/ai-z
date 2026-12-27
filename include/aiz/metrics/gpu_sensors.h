@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -124,12 +125,13 @@ struct GpuSensors : GpuDeviceCounters {
   std::string pcieLinkNote;
 
   std::optional<double> vramPercent() const {
-    if (!vramUsedGiB || !vramTotalGiB || *vramTotalGiB <= 0.0) return std::nullopt;
-    return 100.0 * *vramUsedGiB / *vramTotalGiB;
+    if (!vramFreeGiB()) return std::nullopt;
+    return (*vramUsedGiB / *vramTotalGiB) * 100.0;
   }
 
   std::optional<double> vramFreeGiB() const {
-    if (vramTotalGiB && vramUsedGiB && *vramTotalGiB > 0 && *vramUsedGiB >= 0 && *vramUsedGiB <= *vramTotalGiB)
+    if (vramTotalGiB && vramUsedGiB && std::isfinite(*vramTotalGiB) &&
+        *vramTotalGiB > 0 && *vramUsedGiB >= 0 && *vramUsedGiB <= *vramTotalGiB)
       return *vramTotalGiB - *vramUsedGiB;
     return {};
   }

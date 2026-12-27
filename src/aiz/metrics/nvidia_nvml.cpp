@@ -6,9 +6,9 @@
 #include "nvidia_gpm.h"
 
 #if defined(AI_Z_PLATFORM_LINUX)
+#include "../platform/linux/metrics/probe_pipe.h"
 #include <errno.h>
 #include <signal.h>
-#include <sys/select.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -161,19 +161,7 @@ static std::optional<MsgT> callWithTimeout(Fn&& fn, std::chrono::milliseconds ti
   forkLock.unlock();
   ::close(fds[1]);
 
-  fd_set rfds;
-  FD_ZERO(&rfds);
-  FD_SET(fds[0], &rfds);
-
-  const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
-      deadline - std::chrono::steady_clock::now());
-  const auto us = std::max<std::int64_t>(0, remaining.count());
-  struct timeval tv;
-  tv.tv_sec = static_cast<long>(us / 1000000);
-  tv.tv_usec = static_cast<long>(us % 1000000);
-
-  const int sel = ::select(fds[0] + 1, &rfds, nullptr, nullptr, &tv);
-  if (sel <= 0) {
+  if (!platform::waitForProbePipe(fds[0], deadline)) {
     // Timeout or error.
     ::kill(pid, SIGKILL);
     (void)::waitpid(pid, nullptr, 0);
@@ -229,14 +217,7 @@ struct nvmlProcessInfo_t {
   unsigned int computeInstanceId;
 };
 
-struct nvmlProcessUtilizationSample_t {
-  unsigned int pid;
-  unsigned long long timeStamp;
-  unsigned int smUtil;
-  unsigned int memUtil;
-  unsigned int encUtil;
-  unsigned int decUtil;
-};
+using nvmlProcessUtilizationSample_t = nvml::ProcessUtilizationSample;
 
 using nvmlInit_v2_t = nvmlReturn_t (*)();
 using nvmlShutdown_t = nvmlReturn_t (*)();
@@ -1258,23 +1239,16 @@ static nvmlDeviceGetComputeRunningProcesses_t chooseComputeProcFn(const NvmlApi&
 }
 
 static std::unordered_map<unsigned int, double> readNvmlProcessUtilMap(const NvmlApi& a, nvmlDevice_t dev) {
-  std::unordered_map<unsigned int, double> out;
-  if (!a.nvmlDeviceGetProcessUtilization) return out;
+  if (!a.nvmlDeviceGetProcessUtilization) return {};
 
   unsigned int count = 0;
-  nvmlReturn_t r = a.nvmlDeviceGetProcessUtilization(dev, nullptr, &count, 0);
-  if (count == 0) return out;
-  if (r != NVML_SUCCESS && count == 0) return out;
+  a.nvmlDeviceGetProcessUtilization(dev, nullptr, &count, 0);
+  if (count == 0) return {};
 
   std::vector<nvmlProcessUtilizationSample_t> samples(count);
-  r = a.nvmlDeviceGetProcessUtilization(dev, samples.data(), &count, 0);
-  if (r != NVML_SUCCESS) return out;
-
-  for (unsigned int i = 0; i < count; ++i) {
-    const auto& s = samples[i];
-    out[s.pid] = static_cast<double>(s.smUtil);
-  }
-  return out;
+  if (a.nvmlDeviceGetProcessUtilization(dev, samples.data(), &count, 0) != NVML_SUCCESS || count > samples.size())
+    return {};
+  return nvml::latestProcessUtilization({samples.data(), count});
 }
 
 std::vector<NvmlProcessInfo> readNvmlProcessInfo() {
