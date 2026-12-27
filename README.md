@@ -8,13 +8,11 @@ AI-Z provides a Linux terminal dashboard and an experimental Windows 11 desktop 
 
 | N/GPU   | Linux | Windows |
 |-------|:-----:|:-------:|
-| NVIDIA | ✓ | ✓ |
-| AMD | ✓* | ✓* |
-| Intel | ✓* | ✓* |
+| [NVIDIA](https://www.ai-z.org/docs/gpus/nvidia/) | ✓ | ✓ |
+| [AMD](https://www.ai-z.org/docs/gpus/amd/) | ✓ | ✓ |
+| [Intel](https://www.ai-z.org/docs/gpus/intel/) | ✓ | ✓ |
 
-\* some metrics are missing
-
-<img src="screenshots/ai-z.gif" alt="AI-Z cycling through GPU Fleet monitoring, benchmark results, and hardware specifications" style="max-width: 100%; height: auto;">
+<img src="screenshots/ai-z.gif" alt="AI-Z showing GPU and CPU activity in Timelines, DMON readings with column settings on the left, and completed CUDA, Vulkan and OpenCL benchmarks" style="max-width: 100%; height: auto;">
 
 ## Install
 
@@ -69,112 +67,3 @@ In a Windows 11 terminal, the preview's `ai-z` opens the GUI and returns to the 
 .\ai-z.exe dmon -c 2 -d 0.5 --csv
 .\ai-z.exe benchmark
 ```
-
-#### Intel GPU metrics
-
-On Intel Arc/Iris GPUs, metrics are queried via Intel Graphics Control Library (IGCL) and Windows D3DKMT API:
-
-**Supported metrics:**
-- Temperature (°C)
-- Power draw (W) - via D3DKMT
-- GPU utilization (%)
-- GPU/Memory clock speed (MHz)
-- Fan speed (RPM)
-- VRAM temperature (°C)
-- Throttle state (power/thermal limiting)
-
-**Known limitations:**
-- **PCIe link info**: The IGCL `ctlPciGetState()` API may return error `0x40000019` on some systems. This is a [known Intel issue](https://github.com/intel/drivers.gpu.control-library/issues/115). The app attempts to fall back to Windows SetupAPI, but some Intel drivers don't report accurate PCIe link speed/width.
-- If you see `PCIE:--` in the UI, this is expected on affected systems.
-
-**Troubleshooting:**
-1. Update to the latest Intel GPU driver.
-2. Run `ai-z dmon -s uciq -c 3` to inspect the counters available from your Intel driver.
-
-## Linux terminal dashboard
-
-Press `4` and select [H. Bars](docs/monitoring.md#compare-live-bars-and-timelines) to see an htop-style usage meter for each logical CPU, including SMT threads. Use `PgUp` and `PgDn` when the meters span multiple pages. The **CPU usage** toggle in the **H. Bars** settings controls both the per-CPU meters and the aggregate CPU bar.
-
-## Build
-
-### Linux
-
-```bash
-sudo apt-get install -y build-essential cmake ninja-build pkg-config git
-git clone https://github.com/microsoft/vcpkg.git
-./vcpkg/bootstrap-vcpkg.sh
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=./vcpkg/scripts/buildsystems/vcpkg.cmake
-cmake --build build -j
-./build/ai-z
-```
-
-Optional (developer): enable extra compiler warnings:
-
-```bash
-cmake -S . -B build -DAI_Z_ENABLE_WARNINGS=ON
-cmake --build build -j
-```
-
-### Build a `.deb`
-
-Prereqs:
-
-```bash
-sudo apt-get install -y build-essential cmake dpkg-dev
-```
-
-Build + package:
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-cpack --config build/CPackConfig.cmake -G DEB
-```
-
-Note: If you want the resulting `.deb` to install on Ubuntu 22.04, build the
-package on Ubuntu 22.04 (or in a 22.04 container/chroot). Building on newer
-distros (e.g. 24.04+) will produce a package that depends on newer `libc6` and
-`libstdc++6` versions and will not be installable on 22.04.
-
-This produces something like `ai-z_0.1.0_amd64.deb` in the build directory.
-
-### Install locally
-
-For local installs (or downloading from a release page), users can install via apt:
-
-```bash
-sudo apt install ./ai-z_0.1.0_amd64.deb
-```
-
-### Windows
-
-**Prerequisites:**
-- The x64 .NET SDK pinned in `gui/win/global.json` for the experimental GUI
-- Visual Studio 2022 with C++ development tools
-- CMake 3.16+
-- Git
-
-**Build:**
-
-1. Clone the vcpkg package manager and bootstrap it:
-
-```powershell
-git clone https://github.com/microsoft/vcpkg.git
-.\vcpkg\bootstrap-vcpkg.bat
-```
-
-3. Configure and build ai-z with Visual Studio:
-
-```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
-  -DCMAKE_TOOLCHAIN_FILE=.\vcpkg\scripts\buildsystems\vcpkg.cmake
-cmake --build build --config Release
-```
-
-**Run:**
-
-```powershell
-.\build\Release\ai-z.exe
-```
-
-This launches the experimental GUI on Windows 11 x64. Use `.\build\Release\ai-z.exe dmon --help` to list monitoring options or `.\build\Release\ai-z.exe benchmark` to run the benchmark suite in the terminal.

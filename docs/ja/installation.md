@@ -75,6 +75,8 @@ NVIDIA ドライバーには NVML と CUDA ドライバーライブラリが含�
 
 ## ソースからビルド {#build-from-source}
 
+### Linux でのビルド {#linux-build}
+
 Linux で同梱のターミナル UI を使うには、C++20 コンパイラー、Git、CMake、pkg-config、libcurl と nlohmann-json の開発パッケージをインストールします。任意で OpenCL と Vulkan のヘッダーを追加すると、対応するランタイムがある環境で各ベンチマークを実行できます。Ubuntu と Debian では次のコマンドで依存関係をインストールします。
 
 ```sh
@@ -93,9 +95,38 @@ cmake --build build --parallel 4 --config Release
 
 以降の手順でこのビルドを使うには `./build/ai-z` を実行します。OpenCL と Vulkan を省く場合はヘッダーをインストールせず、構成コマンドに `-DAI_Z_ENABLE_OPENCL=OFF -DAI_Z_ENABLE_VULKAN=OFF` を追加します。
 
-Windows では Visual Studio 2022 の「C++ によるデスクトップ開発」、Git、CMake を用意し、Developer PowerShell で次を実行します。
+コンパイラーの警告を増やすには、構成コマンドに `-DAI_Z_ENABLE_WARNINGS=ON` を追加します。
 
-Windows x64 GUI のビルドには `gui/win/global.json` で指定した .NET SDK も必要です。
+Linux で vcpkg を使う場合は、`curl`、`zip`、`unzip`、`tar` をインストールします。リポジトリのルートで次のコマンドを実行すると、vcpkg サブモジュールを使って別のディレクトリにビルドできます。
+
+```sh
+git submodule update --init vcpkg
+./vcpkg/bootstrap-vcpkg.sh
+cmake -S . -B build-vcpkg -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_TOOLCHAIN_FILE=./vcpkg/scripts/buildsystems/vcpkg.cmake
+cmake --build build-vcpkg --parallel 4
+./build-vcpkg/ai-z
+```
+
+### Debian パッケージの作成 {#build-a-debian-package}
+
+Linux で Release ビルドを終えたら、リポジトリのルートで CPack を実行します。Ubuntu 22.04 に対応させるには、22.04 のシステムまたはコンテナーでビルドとパッケージ作成を行います。新しいディストリビューションで作成したパッケージは、より新しい `libc6` や `libstdc++6` を必要とする場合があります。
+
+vcpkg を使ってビルドした場合は、`--config` に `build-vcpkg/CPackConfig.cmake` を指定します。
+
+```sh
+sudo apt install dpkg-dev
+cpack --config build/CPackConfig.cmake -G DEB -B build/deb
+```
+
+ローカルにインストールするには、例のファイル名を CPack が出力したファイル名に置き換えます。
+
+```sh
+sudo apt install ./build/deb/ai-z_0.5.0_amd64.deb
+```
+
+### Windows でのビルド {#windows-build}
+
+Visual Studio 2022 の「C++ によるデスクトップ開発」、Git、CMake、`gui/win/global.json` で指定した x64 版 .NET SDK をインストールします。Developer PowerShell で次のコマンドを実行します。
 
 ```powershell
 git clone --recurse-submodules https://github.com/ai-z/ai-z.git
@@ -105,3 +136,5 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE=./v
 cmake --build build --parallel 4 --config Release
 .\build\Release\ai-z.exe
 ```
+
+最後のコマンドで Windows 11 x64 の実験版 GUI が開きます。ターミナルでは `.\build\Release\ai-z.exe dmon --help` で監視オプションを確認し、`.\build\Release\ai-z.exe benchmark` でベンチマークを実行できます。

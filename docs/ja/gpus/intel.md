@@ -49,6 +49,12 @@ Linux でメトリックグループが見つからない場合は [Intel のメ
 
 Xe の権限設定がない場合はドライバーを確認します。旧来の `i915` ドライバーには[別の権限設定](https://github.com/intel/opencl-intercept-layer/blob/main/docs/mdapi.md)があります。Windows では Windows のドライバーが権限を管理します。3 項目とも欠測が続く場合は、Intel Level Zero ランタイムが時間ベースの EU または XVE メトリックグループを提供しているか確認し、他の GPU プロファイラーを閉じて AI-Z を再起動します。
 
+## Windows での測定値 {#windows-readings}
+
+Intel Arc と Iris GPU では、AI-Z は Intel Graphics Control Library（IGCL）を使って Level Zero で取得できない値を補います。ドライバーに応じて、GPU 使用率、GPU とメモリのクロックと温度、ファン回転数、消費電力、スロットリングの原因を確認できます。消費電力、温度、メモリクロックが取得できない場合は Windows D3DKMT も利用します。
+
+`PCIE:--` と表示される場合は、Intel グラフィックスドライバーを更新し、`ai-z dmon -s l -c 3` で `gen` と `lanes` を確認してください。一部の環境では IGCL の `ctlPciGetState()` が[エラー `0x40000019`](https://github.com/intel/drivers.gpu.control-library/issues/115) を返します。AI-Z は続いて Windows SetupAPI を試しますが、リンク速度と幅を取得できないことがあります。
+
 ## Intel メトリック一覧 {#intel-metric-reference}
 
 以下は AI-Z が Intel GPU から取得できる DMON の列です。グループの文字を [`ai-z dmon -s`](../cli.md#gpu-monitoring) に指定します。`-s all` には他社向けの列も含まれます。取得できる値は GPU、ドライバー、権限によって異なります。プロファイリングの有効化が必要なのは EU の 3 項目だけです。
@@ -175,4 +181,4 @@ Xe の権限設定がない場合はドライバーを確認します。旧来�
 | `ras_*` | 信頼性、可用性、保守性に関わるエラーの分類別、重大度別の件数。 |
 | `source` | 取得元。末尾の `+fdinfo` はエンジンの内訳が Linux のクライアントカウンターに由来することを示します。 |
 
-AI-Z は実行時に Level Zero Sysman を読み込みます。Linux では sysfs と hwmon から不足分を補い、Windows では Intel Graphics Control Library（IGCL）も利用できます。仕様は[ハードウェア](../hardware.md#gpu-specifications)、ダッシュボードのメトリック ID は[カスタムビュー](../custom-views/index.md#gpu-board-sensors)を参照してください。
+AI-Z は実行時に Level Zero Sysman を読み込みます。Linux では sysfs と hwmon から不足分を補います。仕様は[ハードウェア](../hardware.md#gpu-specifications)、ダッシュボードのメトリック ID は[カスタムビュー](../custom-views/index.md#gpu-board-sensors)を参照してください。

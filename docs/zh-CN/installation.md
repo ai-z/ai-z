@@ -75,6 +75,8 @@ NVIDIA 驱动提供 NVML 和 CUDA 驱动库。CUDA 矩阵测试还需 cuBLAS 11 
 
 ## 从源码构建 {#build-from-source}
 
+### 在 Linux 上构建 {#linux-build}
+
 在 Linux 上使用内置终端界面构建时，请安装 C++20 编译器、Git、CMake、pkg-config 以及 libcurl 和 nlohmann-json 的开发包。安装可选的 OpenCL 和 Vulkan 头文件后，若有相应运行库，即可使用对应的基准测试。在 Ubuntu 和 Debian 上用以下命令安装依赖。
 
 ```sh
@@ -93,9 +95,38 @@ cmake --build build --parallel 4 --config Release
 
 后续指南中使用 `./build/ai-z` 即可继续使用此构建。若不需要 OpenCL 和 Vulkan，可跳过安装相应头文件，并在配置命令中加上 `-DAI_Z_ENABLE_OPENCL=OFF -DAI_Z_ENABLE_VULKAN=OFF`。
 
-在 Windows 上，安装 Visual Studio 2022 并选择“使用 C++ 的桌面开发”工作负载，另需 Git 和 CMake。在开发人员 PowerShell 中运行以下命令。
+如需启用更多编译器警告，请在配置命令中加上 `-DAI_Z_ENABLE_WARNINGS=ON`。
 
-构建 Windows x64 图形界面还需要 `gui/win/global.json` 指定的 .NET SDK。
+如需在 Linux 上使用 vcpkg，请安装 `curl`、`zip`、`unzip` 和 `tar`。在仓库根目录运行以下命令，使用仓库中的 vcpkg 子模块在单独的目录中构建。
+
+```sh
+git submodule update --init vcpkg
+./vcpkg/bootstrap-vcpkg.sh
+cmake -S . -B build-vcpkg -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_TOOLCHAIN_FILE=./vcpkg/scripts/buildsystems/vcpkg.cmake
+cmake --build build-vcpkg --parallel 4
+./build-vcpkg/ai-z
+```
+
+### 构建 Debian 软件包 {#build-a-debian-package}
+
+完成 Linux Release 构建后，在仓库根目录运行 CPack。如需兼容 Ubuntu 22.04，请在 22.04 系统或容器中构建和打包。在较新的发行版上构建的软件包可能依赖较新版本的 `libc6` 和 `libstdc++6`。
+
+如果使用 vcpkg 构建，请将 `--config` 的参数改为 `build-vcpkg/CPackConfig.cmake`。
+
+```sh
+sudo apt install dpkg-dev
+cpack --config build/CPackConfig.cmake -G DEB -B build/deb
+```
+
+在本机安装时，请将示例文件名替换为 CPack 输出的文件名。
+
+```sh
+sudo apt install ./build/deb/ai-z_0.5.0_amd64.deb
+```
+
+### 在 Windows 上构建 {#windows-build}
+
+安装 Visual Studio 2022 并选择“使用 C++ 的桌面开发”工作负载。另需安装 Git、CMake 和 `gui/win/global.json` 指定的 x64 .NET SDK。在开发人员 PowerShell 中运行以下命令。
 
 ```powershell
 git clone --recurse-submodules https://github.com/ai-z/ai-z.git
@@ -105,3 +136,5 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE=./v
 cmake --build build --parallel 4 --config Release
 .\build\Release\ai-z.exe
 ```
+
+最后一条命令会在 Windows 11 x64 上打开实验性图形界面。要在终端中查看监控选项，请运行 `.\build\Release\ai-z.exe dmon --help`。要运行基准测试，请运行 `.\build\Release\ai-z.exe benchmark`。
