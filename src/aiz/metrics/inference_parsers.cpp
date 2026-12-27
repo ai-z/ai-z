@@ -4,6 +4,8 @@
 
 #include <charconv>
 #include <cmath>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
 
 namespace aiz::inference {
@@ -35,9 +37,18 @@ std::optional<double> count(const Json& j, const char* key) {
 
 std::optional<double> number(std::string_view s) {
   double value = 0;
+#if defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE < 11
+  // manylinux2014 ships libstdc++ 10 with integer-only from_chars. Prometheus
+  // always uses a decimal point, regardless of the embedding process's locale.
+  if (s.empty() || s.front() == '+') return {};
+  std::istringstream input{std::string(s)};
+  input.imbue(std::locale::classic());
+  if (!(input >> std::noskipws >> value) || !input.eof()) return {};
+#else
   const auto result = std::from_chars(s.data(), s.data() + s.size(), value);
-  if (result.ec != std::errc{} || result.ptr != s.data() + s.size() || !std::isfinite(value) || value < 0)
-    return {};
+  if (result.ec != std::errc{} || result.ptr != s.data() + s.size()) return {};
+#endif
+  if (!std::isfinite(value) || value < 0) return {};
   return value;
 }
 

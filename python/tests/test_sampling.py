@@ -190,6 +190,14 @@ def test_inference_rates_are_per_server_and_reset_on_gaps():
         sampler.sample(counters, timestamp=float("nan"))
 
 
+def test_inference_numbers_accept_decimal_exponents_and_reject_partial_values():
+    sampler = aiz.InferenceSampler()
+    prefix = "radiance:decode_tokens_per_second "
+    assert sampler.sample(prefix + "1.25e2").generation_tps == 125
+    for invalid in ("1,5", "0.2abc", "-1", "NaN", "Inf", "+3", "1e9999"):
+        assert sampler.sample(prefix + invalid) is None
+
+
 def test_llama_slots_keep_completed_and_live_rates_separate():
     sampler = aiz.InferenceSampler()
     slot = {"id": 1, "id_task": 2, "is_processing": True, "n_decoded": 10}
