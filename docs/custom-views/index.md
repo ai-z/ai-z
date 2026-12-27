@@ -45,6 +45,7 @@ In either view, use `↑` and `↓` to select a device. Press `Enter` to collaps
 Press `Space` to freeze the display. Move `←` and `→` one poll at a time to compare the same instant across charts. The newest frozen sample is at `0s`. Press `Space` to return to live data. Sampling continues while you inspect the history.
 
 - `[` zooms out and `]` zooms in through 30, 60 and 300 seconds. `0` returns to the duration set by the history length and sampling interval in **F4**. Zoom leaves the polling rate alone. Use `+` to sample faster or `-` to sample more slowly.
+- H. Bars can show a meter for each logical CPU, including SMT threads. Press `V` and toggle **CPU usage** to show or hide the individual meters and the overall CPU bar together.
 - In H. Bars, Page Up and Page Down move through logical CPUs first when the grid spans multiple pages. In terminals narrower than 42 columns, the grid uses the full width above the device boxes. Use the arrows to reach other devices.
 - `M` in H. Bars cycles between all logical CPUs, up to four of the busiest, and a compact summary. Core IDs stay in hardware order.
 - `T` cycles through the presets below. Timelines and H. Bars share the active preset, device focus and collapsed boxes. **Saved** uses each view's own settings. Press `V` then `S` to save the current view's settings and show **Saved**.

@@ -49,6 +49,12 @@ sudo sysctl -w dev.xe.observation_paranoid=1
 
 如果找不到 Xe 权限设置，请检查驱动。较早的 `i915` 驱动采用[另一项权限设置](https://github.com/intel/opencl-intercept-layer/blob/main/docs/mdapi.md)。Windows 使用自己的驱动权限。如果三项读数仍为空，请确认 Intel Level Zero 运行时提供基于时间采样的 EU 或 XVE 指标组，关闭其他 GPU 性能分析工具并重启 AI-Z。
 
+## Windows 下的读数 {#windows-readings}
+
+对于 Intel Arc 和 Iris GPU，AI-Z 可使用 Intel Graphics Control Library（IGCL）补充 Level Zero 缺失的读数。视驱动支持情况，可查看 GPU 使用率、GPU 和显存的频率与温度、风扇转速、功耗及降频原因。Windows D3DKMT 还可补充功耗、温度和显存频率读数。
+
+如果看到 `PCIE:--`，请更新 Intel 显卡驱动，然后运行 `ai-z dmon -s l -c 3` 查看 `gen` 和 `lanes`。在部分系统上，IGCL 的 `ctlPciGetState()` 会返回[错误 `0x40000019`](https://github.com/intel/drivers.gpu.control-library/issues/115)。此时 AI-Z 会尝试通过 Windows SetupAPI 查询，但仍可能无法获取链路速率和宽度。
+
 ## Intel 指标参考 {#intel-metric-reference}
 
 下表列出 AI-Z 可为 Intel GPU 采集的 DMON 列。将组字母传给 [`ai-z dmon -s`](../cli.md#gpu-monitoring)。`-s all` 还包括其他厂商的字段。每张卡能提供的指标取决于硬件、驱动和权限。只有三个 EU 百分比需要启用性能分析。
@@ -175,4 +181,4 @@ sudo sysctl -w dev.xe.observation_paranoid=1
 | `ras_*` | 按类别和严重程度划分的可靠性、可用性和可维护性错误计数。 |
 | `source` | 采集来源。后缀 `+fdinfo` 表示引擎明细来自 Linux 客户端计数器。 |
 
-AI-Z 在运行时加载 Level Zero Sysman。Linux 可通过 sysfs 和 hwmon 补充读数。Windows 可使用 Intel Graphics Control Library（IGCL）。规格信息见[硬件](../hardware.md#gpu-specifications)，仪表板指标 ID 见[自定义视图](../custom-views/index.md#gpu-board-sensors)。
+AI-Z 在运行时加载 Level Zero Sysman。Linux 可通过 sysfs 和 hwmon 补充读数。规格信息见[硬件](../hardware.md#gpu-specifications)，仪表板指标 ID 见[自定义视图](../custom-views/index.md#gpu-board-sensors)。

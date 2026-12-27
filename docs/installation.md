@@ -75,6 +75,8 @@ For Intel GPU benchmarks on 64-bit systems, the **oneAPI** column loads the Leve
 
 ## Build from source
 
+### Linux build
+
 For a Linux build with the bundled terminal UI, install a C++20 compiler, Git, CMake, pkg-config and the development packages for libcurl and nlohmann-json. The optional OpenCL and Vulkan headers enable the corresponding benchmarks when the runtime is available. On Ubuntu and Debian, install the dependencies with
 
 ```sh
@@ -93,9 +95,38 @@ cmake --build build --parallel 4 --config Release
 
 Use `./build/ai-z` in the rest of these guides to stay on this build. To omit OpenCL and Vulkan, skip their headers and add `-DAI_Z_ENABLE_OPENCL=OFF -DAI_Z_ENABLE_VULKAN=OFF` to the configure command.
 
-On Windows use Visual Studio 2022 with Desktop development with C++, Git and CMake. In a Developer PowerShell window, run
+For extra compiler warnings, add `-DAI_Z_ENABLE_WARNINGS=ON` to the configure command.
 
-The Windows x64 GUI build also uses the .NET SDK pinned in `gui/win/global.json`.
+To use vcpkg on Linux, install `curl`, `zip`, `unzip` and `tar`. From the repository root, build with the bundled vcpkg submodule in a separate directory.
+
+```sh
+git submodule update --init vcpkg
+./vcpkg/bootstrap-vcpkg.sh
+cmake -S . -B build-vcpkg -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_TOOLCHAIN_FILE=./vcpkg/scripts/buildsystems/vcpkg.cmake
+cmake --build build-vcpkg --parallel 4
+./build-vcpkg/ai-z
+```
+
+### Build a Debian package
+
+After the Linux Release build, run CPack from the repository root. For Ubuntu 22.04 compatibility, build and package on 22.04 or in a 22.04 container. Packages built on newer distributions may require newer versions of `libc6` and `libstdc++6`.
+
+For the vcpkg build, pass `build-vcpkg/CPackConfig.cmake` to `--config`.
+
+```sh
+sudo apt install dpkg-dev
+cpack --config build/CPackConfig.cmake -G DEB -B build/deb
+```
+
+To install locally, replace the example filename with the one CPack printed.
+
+```sh
+sudo apt install ./build/deb/ai-z_0.5.0_amd64.deb
+```
+
+### Windows build
+
+Install Visual Studio 2022 with **Desktop development with C++**, Git, CMake and the x64 .NET SDK pinned in `gui/win/global.json`. Open Developer PowerShell and run the following commands.
 
 ```powershell
 git clone --recurse-submodules https://github.com/ai-z/ai-z.git
@@ -105,3 +136,5 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_TOOLCHAIN_FILE=./v
 cmake --build build --parallel 4 --config Release
 .\build\Release\ai-z.exe
 ```
+
+The last command opens the experimental GUI on Windows 11 x64. Run `.\build\Release\ai-z.exe dmon --help` for monitoring options or `.\build\Release\ai-z.exe benchmark` to run the benchmarks in the terminal.

@@ -49,6 +49,12 @@ On Linux, check for the [Intel metric libraries](https://dgpu-docs.intel.com/con
 
 If the Xe setting is missing, check the driver. The older `i915` driver uses [a separate permission setting](https://github.com/intel/opencl-intercept-layer/blob/main/docs/mdapi.md). Windows uses its own driver permissions. If all three fields stay blank, check that the Intel Level Zero runtime provides a time-based EU or XVE metric group, close other GPU profilers and restart AI-Z.
 
+## Windows readings
+
+On Intel Arc and Iris GPUs, AI-Z can use Intel Graphics Control Library (IGCL) to fill gaps in Level Zero readings. Depending on the driver, you can see GPU usage, GPU and memory clocks and temperatures, fan speed, power draw and throttling reasons. Windows D3DKMT can supply missing power, temperature and memory clock readings.
+
+If you see `PCIE:--`, update the Intel graphics driver and run `ai-z dmon -s l -c 3` to check `gen` and `lanes`. On some systems, IGCL's `ctlPciGetState()` returns [error `0x40000019`](https://github.com/intel/drivers.gpu.control-library/issues/115). AI-Z then tries Windows SetupAPI, but the link speed and width can remain unavailable.
+
 ## Intel metric reference
 
 The tables list the DMON columns AI-Z can populate for Intel GPUs. Use the group letters with [`ai-z dmon -s`](../cli.md#gpu-monitoring). `-s all` also includes fields for other vendors. Each GPU exposes a subset depending on its hardware, driver and permissions. Only the three EU percentages require the profiling switch.
@@ -175,4 +181,4 @@ Use `ai-z --snapshot` for individual engines, ports and error categories. Missin
 | `ras_*` | Reliability, availability and serviceability error counts by category and severity. |
 | `source` | Collector used. A `+fdinfo` suffix means Linux client counters supplied the engine breakdown. |
 
-AI-Z loads Level Zero Sysman at runtime. Linux can fill gaps from sysfs and hwmon. Windows can use Intel Graphics Control Library (IGCL). See [Hardware](../hardware.md#gpu-specifications) for specifications and [Custom views](../custom-views/index.md#gpu-board-sensors) for dashboard metric IDs.
+AI-Z loads Level Zero Sysman at runtime. Linux can fill gaps from sysfs and hwmon. See [Hardware](../hardware.md#gpu-specifications) for specifications and [Custom views](../custom-views/index.md#gpu-board-sensors) for dashboard metric IDs.
