@@ -72,7 +72,7 @@ An explicit `ZET_ENABLE_METRICS=0` or `ZET_ENABLE_METRICS=1` overrides the saved
 
 `euact`, `eustall` and `euidle` show the percentages of time execution units spend active, stalled and idle. AI-Z reads EU or XVE counters directly. It calculates idle time as 100% minus active and stalled time when the driver supplies only those two percentages. The first poll opens the stream. The `ai-z dmon` command prints `-` for missing readings.
 
-On AMD Linux systems, try `ai-z dmon -s ubalhx -c 2 --csv`. The `pstate` column can show a policy such as `auto`. For the units and interpretation of `h` and `x`, see [AMD GPUs on Linux](amd-linux.md).
+On AMD Linux systems, try `ai-z dmon -s ubalhx -c 2 --csv`. The `pstate` column can show a policy such as `auto`. See the [AMD metric reference](gpus/amd.md#amd-metric-reference) for the units and meaning of groups `h` and `x`. If readings are missing, [check the driver and sensor access](gpus/amd.md#enable-more-readings).
 
 On Windows, builds with ADLX support can report AMD fan RPM, voltage, hotspot and memory temperatures. Board power includes memory when the driver provides total board power.
 
