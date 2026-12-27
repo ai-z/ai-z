@@ -76,7 +76,7 @@ Linux で AMD GPU を使う場合は `ai-z dmon -s ubalhx -c 2 --csv` を試し�
 
 Windows では ADLX 対応ビルドで AMD のファン回転数（RPM）、電圧、ホットスポット温度、メモリ温度を取得できます。ドライバーがボード全体の消費電力を返す場合、メモリの消費電力も含まれます。
 
-対応する NVIDIA GPU では `ai-z dmon -s brlafv -c 2 --csv` でこれらの値とファン速度、現在のスロットリング状態を取得できます。同じ GPU の連続する `energy` の差を 1000 で割ると、その間の消費エネルギー（ジュール）が得られます。カウンターがリセットされた区間は除外してください。`thermal` の時間は `swtherm` や `hwtherm` と重なる場合があるため、合算しないでください。
+対応する NVIDIA GPU では `ai-z dmon -s brlafv -c 2 --csv` でこれらの値とファン速度、現在のスロットリング状態を取得できます。同じ GPU の連続する `energy` の差を 1000 で割ると、その間の消費エネルギー（ジュール）が得られます。カウンターがリセットされた区間は除外してください。`thermal` の時間は `swtherm` や `hwtherm` と重なる場合があるため、合算しないでください。各列の単位は [NVIDIA メトリック一覧](gpus/nvidia.md#nvidia-metric-reference)を参照してください。`sm` が欠測のままなら [SM 稼働率の測定設定](gpus/nvidia.md#enable-sm-activity)を確認してください。
 
 ハイフン（`-`）は値を取得できないことを示します。一部の速度の算出には 2 回の計測が必要です。`-o D` で現地の日付、`-o T` で現地の時刻、`-o DT` で両方を表示します。CSV の列名には単位が付きます。`--format csv,nounit` で単位を省略し、`--format csv,noheader` でデータ行のみを出力できます。すべてのオプションは `ai-z dmon --help` で確認できます。
 

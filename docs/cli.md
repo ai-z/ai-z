@@ -76,7 +76,7 @@ On AMD Linux systems, try `ai-z dmon -s ubalhx -c 2 --csv`. The `pstate` column 
 
 On Windows, builds with ADLX support can report AMD fan RPM, voltage, hotspot and memory temperatures. Board power includes memory when the driver provides total board power.
 
-On supported NVIDIA GPUs, use `ai-z dmon -s brlafv -c 2 --csv` to include fan speed and current throttling status alongside these counters. Subtract successive `energy` values for the same GPU and divide by 1000 to get joules. Discard intervals across a counter reset. The `thermal` policy counter can overlap with `swtherm` and `hwtherm`, so avoid adding them together.
+On supported NVIDIA GPUs, use `ai-z dmon -s brlafv -c 2 --csv` to include fan speed and current throttling status alongside these counters. Subtract successive `energy` values for the same GPU and divide by 1000 to get joules. Discard intervals across a counter reset. The `thermal` policy counter can overlap with `swtherm` and `hwtherm`, so avoid adding them together. See the [NVIDIA metric reference](gpus/nvidia.md#nvidia-metric-reference) for units and [check SM activity](gpus/nvidia.md#enable-sm-activity) if `sm` stays blank.
 
 A dash (`-`) means the reading is unavailable. Some rates need two samples. Use `-o D` for the local date, `-o T` for local time or `-o DT` for both. CSV includes units in the column names. Use `--format csv,nounit` for plain names or `--format csv,noheader` for data rows only. See `ai-z dmon --help` for all options.
 
