@@ -75,6 +75,7 @@ option(AI_Z_ENABLE_LIBTORCH "Enable LibTorch (PyTorch C++ API) benchmark" OFF)
 option(AI_Z_ENABLE_LEVEL_ZERO "Enable Intel Level Zero backend" ON)
 option(AI_Z_ENABLE_SYCL "Enable SYCL/oneAPI backend" OFF)
 option(AI_Z_ENABLE_WARNINGS "Enable -Wall/-Wextra style warnings" OFF)
+option(AI_Z_BUILD_WIN_GUI "Build the Windows 11 x64 desktop app" OFF)
 option(AI_Z_BUILD_CLI "Build the ai-z CLI executable (requires FTXUI)" ON)
 option(AI_Z_USE_BUNDLED_FTXUI "Use bundled FTXUI from third_party/ftxui when available" ON)
 
@@ -133,6 +134,7 @@ set(AI_Z_CORE_SOURCES
   src/aiz/bench/pcie_bandwidth_cuda_pergpu.cpp
   src/aiz/bench/onnxruntime_bench.cpp
   src/aiz/bench/npu_bench.cpp
+  src/aiz/metrics/gpu_reader.cpp
   src/aiz/metrics/gpu_sampler.cpp
   src/aiz/tui/ncurses_telemetry.cpp
   src/aiz/snapshot/snapshot.cpp
@@ -347,10 +349,21 @@ if (AI_Z_PLATFORM_WINDOWS)
   endif()
 endif()
 
-# TUI sources and FTXUI (only for CLI build)
-if (AI_Z_BUILD_CLI)
+if (AI_Z_BUILD_CLI OR AI_Z_BUILD_WIN_GUI)
   find_package(nlohmann_json 3.10 CONFIG REQUIRED)
   find_package(CURL 7.61 REQUIRED)
+  add_library(aiz-inference STATIC
+    src/aiz/metrics/inference.cpp
+    src/aiz/metrics/inference_parsers.cpp
+  )
+  if (AI_Z_PLATFORM_LINUX)
+    target_sources(aiz-inference PRIVATE src/aiz/platform/linux/inference_linux.cpp)
+  endif()
+  target_link_libraries(aiz-inference PRIVATE aiz-core nlohmann_json::nlohmann_json CURL::libcurl)
+endif()
+
+# TUI sources and FTXUI (only for CLI build)
+if (AI_Z_BUILD_CLI)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/aiz/tui/system-overview.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/examples/views/dmon.json")
@@ -369,14 +382,6 @@ if (AI_Z_BUILD_CLI)
   add_library(aiz-custom-view STATIC src/aiz/tui/custom_view.cpp src/aiz/tui/custom_view_import.cpp)
   target_include_directories(aiz-custom-view PUBLIC include PRIVATE "${AI_Z_GENERATED_DIR}")
   target_link_libraries(aiz-custom-view PRIVATE nlohmann_json::nlohmann_json CURL::libcurl)
-  add_library(aiz-inference STATIC
-    src/aiz/metrics/inference.cpp
-    src/aiz/metrics/inference_parsers.cpp
-  )
-  if (AI_Z_PLATFORM_LINUX)
-    target_sources(aiz-inference PRIVATE src/aiz/platform/linux/inference_linux.cpp)
-  endif()
-  target_link_libraries(aiz-inference PRIVATE aiz-core nlohmann_json::nlohmann_json CURL::libcurl)
   target_link_libraries(ai-z PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
   target_sources(ai-z PRIVATE
     src/aiz/agent.cpp
@@ -613,6 +618,13 @@ endif()
 
 if (BUILD_TESTING)
   add_subdirectory(tests)
+endif()
+
+if(AI_Z_BUILD_WIN_GUI)
+  if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR CMAKE_VS_PLATFORM_NAME MATCHES "^ARM")
+    message(FATAL_ERROR "AI_Z_BUILD_WIN_GUI requires a Windows x64 build")
+  endif()
+  add_subdirectory(gui/win)
 endif()
 
 # Install (CLI only)

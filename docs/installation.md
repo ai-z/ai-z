@@ -54,10 +54,12 @@ To update, download the new archive and repeat the steps above.
 
 ## Windows
 
-On Windows 10 or 11 x64, choose the [installer](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe) or [portable ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip). Extract the ZIP before running the portable version. In PowerShell, from the folder containing the executable, run
+On Windows 10 or 11 x64, choose the [installer](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe) or [portable ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip). Extract the ZIP before running the portable version.
+
+On Windows 11 x64, open **AI-Z** from the Start menu. In a portable build with the desktop app, launch `gui\Aiz.Gui.exe` after extracting the whole ZIP. The Performance page shows live device readings. On the Benchmarks page, run the suite or open a saved AI-Z HTML report. For command-line features, run the following from the extracted folder.
 
 ```powershell
-.\ai-z.exe
+.\ai-z.exe --help
 ```
 
 Use `.\ai-z.exe` in place of `ai-z` in the guides if the executable is outside your PATH.

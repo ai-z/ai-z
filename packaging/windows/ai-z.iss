@@ -54,24 +54,20 @@ Name: "desktopicon"; Description: "Create a &desktop icon"; GroupDescription: "A
 Source: "{#SourceDir}\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-; Use Windows Terminal (wt.exe) to launch ai-z for better terminal support
-; Falls back to direct execution if wt.exe is not found
-; IconFilename uses the embedded icon from the exe
-Name: "{autoprograms}\\{#AppDisplayName}"; Filename: "{localappdata}\\Microsoft\\WindowsApps\\wt.exe"; Parameters: "-d ""{app}"" -- ""{app}\\{#AppExeName}"""; IconFilename: "{app}\\{#AppExeName}"; Check: WindowsTerminalExists
-Name: "{autoprograms}\\{#AppDisplayName}"; Filename: "{app}\\{#AppExeName}"; IconFilename: "{app}\\{#AppExeName}"; Check: not WindowsTerminalExists
-Name: "{autodesktop}\\{#AppDisplayName}"; Filename: "{localappdata}\\Microsoft\\WindowsApps\\wt.exe"; Parameters: "-d ""{app}"" -- ""{app}\\{#AppExeName}"""; IconFilename: "{app}\\{#AppExeName}"; Tasks: desktopicon; Check: WindowsTerminalExists
-Name: "{autodesktop}\\{#AppDisplayName}"; Filename: "{app}\\{#AppExeName}"; IconFilename: "{app}\\{#AppExeName}"; Tasks: desktopicon; Check: not WindowsTerminalExists
+Name: "{autoprograms}\{#AppDisplayName}"; Filename: "{app}\gui\Aiz.Gui.exe"; Check: IsWindows11
+Name: "{autodesktop}\{#AppDisplayName}"; Filename: "{app}\gui\Aiz.Gui.exe"; Tasks: desktopicon; Check: IsWindows11
+Name: "{autoprograms}\{#AppDisplayName}"; Filename: "{app}\{#AppExeName}"; Check: not IsWindows11
+Name: "{autodesktop}\{#AppDisplayName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon; Check: not IsWindows11
 
 [Run]
-; Post-install run: prefer Windows Terminal if available
-Filename: "{localappdata}\\Microsoft\\WindowsApps\\wt.exe"; Parameters: "-d ""{app}"" -- ""{app}\\{#AppExeName}"""; Description: "Run {#AppDisplayName}"; Flags: nowait postinstall skipifsilent; Check: WindowsTerminalExists
-Filename: "{app}\\{#AppExeName}"; Description: "Run {#AppDisplayName}"; Flags: nowait postinstall skipifsilent; Check: not WindowsTerminalExists
+Filename: "{app}\gui\Aiz.Gui.exe"; Description: "Run {#AppDisplayName}"; Flags: nowait postinstall skipifsilent; Check: IsWindows11
+Filename: "{app}\{#AppExeName}"; Description: "Run {#AppDisplayName}"; Flags: nowait postinstall skipifsilent; Check: not IsWindows11
 
 [Code]
-function WindowsTerminalExists: Boolean;
+function IsWindows11: Boolean;
 var
-  WTPath: String;
+  Version: TWindowsVersion;
 begin
-  WTPath := ExpandConstant('{localappdata}\Microsoft\WindowsApps\wt.exe');
-  Result := FileExists(WTPath);
+  GetWindowsVersionEx(Version);
+  Result := Version.Build >= 22000;
 end;

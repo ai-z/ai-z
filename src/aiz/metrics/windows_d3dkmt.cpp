@@ -160,6 +160,21 @@ std::optional<D3dkmtVideoMemoryInfo> queryD3dkmtLocalVideoMemoryForLuid(const LU
   return out;
 }
 
+std::optional<std::array<unsigned, 3>> queryWindowsAdapterAddress(const LUID& luid) {
+  const auto& api = d3dkmtApi();
+  if (!api.ready || !api.queryAdapterInfo) return std::nullopt;
+  D3DKMT_OPENADAPTERFROMLUID open{luid};
+  if (api.openAdapterFromLuid(&open) != kStatusSuccess) return std::nullopt;
+  std::array<unsigned, 3> address{};
+  constexpr unsigned adapterAddress = 6;  // KMTQAITYPE_ADAPTERADDRESS
+  D3DKMT_QUERYADAPTERINFO query{open.hAdapter, adapterAddress, address.data(), sizeof(address)};
+  const auto status = api.queryAdapterInfo(&query);
+  D3DKMT_CLOSEADAPTER close{open.hAdapter};
+  api.closeAdapter(&close);
+  if (status != kStatusSuccess) return std::nullopt;
+  return address;
+}
+
 std::optional<D3dkmtAdapterPerfData> queryD3dkmtAdapterPerfData(const LUID& luid) {
   const auto& api = d3dkmtApi();
   if (!api.ready || !api.queryAdapterInfo) return std::nullopt;

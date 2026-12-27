@@ -54,10 +54,12 @@ install -Dm755 ai-z-linux-amd64/ai-z "$HOME/.local/bin/ai-z"
 
 ## Windows {#windows}
 
-在 Windows 10 或 11 x64 上，选择[安装程序](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe)或[便携版 ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip)。便携版请先解压。在可执行文件所在目录打开 PowerShell 并运行以下命令。
+在 Windows 10 或 11 x64 上，选择[安装程序](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe)或[便携版 ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip)。便携版请先解压。
+
+在 Windows 11 x64 上，从「开始」菜单打开 **AI-Z**。如果使用含桌面应用的便携版，请先完整解压 ZIP，再运行 `gui\Aiz.Gui.exe`。在「性能」页面可以查看实时设备读数。在「基准测试」页面可以运行测试，也可以打开 AI-Z 保存的 HTML 报告。若要使用命令行功能，请在解压目录中运行以下命令。
 
 ```powershell
-.\ai-z.exe
+.\ai-z.exe --help
 ```
 
 若可执行文件不在 PATH 中，请将指南中的 `ai-z` 换成 `.\ai-z.exe`。

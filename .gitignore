@@ -53,6 +53,10 @@ CTestTestfile.cmake
 *.ilk
 *.dSYM/
 
+# WinUI intermediate and build outputs
+/gui/**/bin/
+/gui/**/obj/
+
 # IDEs/editors
 .vscode/
 .idea/

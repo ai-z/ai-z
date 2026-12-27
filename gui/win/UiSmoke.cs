@@ -1,0 +1,201 @@
+using System.Diagnostics;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
+
+namespace Aiz.Gui;
+
+// Interactive validation run by Aiz.Gui.exe --ui-smoke on a desktop session.
+public sealed partial class MainWindow
+{
+    internal async void RunUiSmoke()
+    {
+        try
+        {
+            if (Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_HIGH_CONTRAST") == "1" &&
+                !new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
+                throw new InvalidOperationException("Windows contrast theme is inactive");
+            var timeout = Stopwatch.StartNew();
+            while (latest == null && timeout.Elapsed.TotalSeconds < 30) await Task.Delay(100);
+            if (latest == null || latest.Error != null) throw new InvalidOperationException("Missing live telemetry");
+            await CheckLiveEndpoint();
+            Nav.SelectedItem = NavProcesses;
+            timer.Stop();
+            while (readingProcesses) await Task.Delay(50);
+            await ProcessesPage.ExerciseTable();
+            Nav.SelectedItem = NavOverview;
+            if (overviewButtons.Count != latest.Devices.Length) throw new InvalidOperationException("Missing overview device");
+            Nav.SelectedItem = NavHardware;
+            while (readingHardware && timeout.Elapsed.TotalSeconds < 45) await Task.Delay(100);
+            if (readingHardware || HardwareInfo.Text.Length < 30) throw new InvalidOperationException("Hardware unavailable");
+            Nav.SelectedItem = NavPerformance;
+            if (latest.Devices.Length != 0)
+            {
+                var point = new PointSample(latest.TimeMs, 0, 2.5, null, 500);
+                Series.SelectedIndex = 1;
+                if (Reading(point) != 2.5 || ChartUnit != "GiB") throw new InvalidOperationException("VRAM series mismatch");
+                Series.SelectedIndex = 2;
+                if (Reading(point).HasValue || ChartUnit != "W") throw new InvalidOperationException("Missing power became a measurement");
+                Series.SelectedIndex = 0;
+                if (Reading(point) != 0 || chartMaximum != 100) throw new InvalidOperationException("Zero utilization mismatch");
+                inspectedTime = latest.TimeMs;
+                UpdateInspection();
+                if (Inspected.Text.Length == 0) throw new InvalidOperationException("Missing chart inspection");
+                ClearInspection();
+            }
+            string? report = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_REPORT");
+            Nav.SelectedItem = NavBenchmarks;
+            if (!string.IsNullOrEmpty(report)) await DisplayReport(report, ++reportVersion);
+            else
+            {
+                ++reportVersion;
+                Results.Show(BenchmarkReport.ParseHtml("""
+                    <table>
+                    <tr class="section"><th>GPU0 - Test adapter A</th></tr>
+                    <tr><td>Vulkan FP32</td><td>150.00 GFLOPS</td></tr>
+                    <tr><td>OpenCL FP32</td><td>n/a (driver unavailable)</td></tr>
+                    <tr class="section"><th>GPU1 - Test adapter B</th></tr>
+                    <tr><td>Vulkan FP32</td><td>300.00 GFLOPS</td></tr>
+                    </table>
+                    """));
+            }
+            await Results.ExerciseReport();
+            string? screenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_SCREENSHOT");
+            if (!string.IsNullOrWhiteSpace(screenshot)) await CaptureResults(screenshot);
+            Layout.RequestedTheme = ElementTheme.Light;
+            await Task.Delay(100);
+            Layout.RequestedTheme = ElementTheme.Dark;
+            await Task.Delay(100);
+            RefreshDetails();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine(e);
+            Environment.ExitCode = 5;
+        }
+        finally { Close(); }
+    }
+    private async Task CheckLiveEndpoint()
+    {
+        string? address = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_ENDPOINT");
+        if (string.IsNullOrWhiteSpace(address)) return;
+        Nav.SelectedItem = NavInference;
+        Endpoint.Text = address;
+        Connect(this, new RoutedEventArgs());
+        var since = Stopwatch.StartNew();
+        while (since.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            if (Servers.Text.Contains("tok/s") && Servers.Text.Contains("llama.cpp") &&
+                System.Text.RegularExpressions.Regex.IsMatch(Servers.Text, @"[1-9][0-9.,]* tok/s")) return;
+            await Task.Delay(200);
+        }
+        throw new InvalidOperationException($"No live model rate: {Servers.Text}");
+    }
+
+    private async Task CaptureResults(string path)
+    {
+        await Task.Delay(300);
+        var image = new RenderTargetBitmap();
+        await image.RenderAsync((UIElement)Content);
+        var pixels = await image.GetPixelsAsync();
+        using var reader = DataReader.FromBuffer(pixels);
+        var data = new byte[pixels.Length];
+        reader.ReadBytes(data);
+        using var file = File.Create(path);
+        using var target = file.AsRandomAccessStream();
+        var png = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, target);
+        png.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            (uint)image.PixelWidth, (uint)image.PixelHeight, 96, 96, data);
+        await png.FlushAsync();
+    }
+
+}
+
+public sealed partial class ProcessView
+{
+    internal async Task ExerciseTable()
+    {
+        static T? Child<T>(DependencyObject? element) where T : DependencyObject
+        {
+            if (element == null) return null;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+            {
+                var child = VisualTreeHelper.GetChild(element, i);
+                if (child is T match) return match;
+                if (Child<T>(child) is T nested) return nested;
+            }
+            return null;
+        }
+        var synthetic = Enumerable.Range(0, 1000).Select(i => new ProcessData(
+            (uint)i + 1, (ulong)i + 1, $"Worker {i:D4}", "", i % 100, 1024, null, null, null, null)).ToArray();
+        Update(synthetic);
+        var firstRow = (ListViewItem?)List.ContainerFromIndex(0);
+        if (firstRow == null) { await Task.Delay(120); firstRow = (ListViewItem?)List.ContainerFromIndex(0); }
+        var template = firstRow?.ContentTemplateRoot as FrameworkElement;
+        var firstCell = template?.FindName("ProcessNameCell") as TextBlock ?? throw new InvalidOperationException("Missing process cells");
+        Widths.Resize(0, 40);
+        await Task.Delay(100);
+        var cells = (StackPanel)template!;
+        var origin = new Windows.Foundation.Point(0, 0);
+        double nextColumn = cells.Children[1].TransformToVisual(cells).TransformPoint(origin).X;
+        if (Math.Abs(nextColumn - Widths.Name) > 1 || Math.Abs(Headers.Children[0].ActualSize.X - Widths.Name) > 1)
+            throw new InvalidOperationException($"Column resize failed: cell width {firstCell.Width}, next column {nextColumn}, expected {Widths.Name}");
+        Widths.Resize(0, -40);
+        SetSort(1);
+        var target = visible[500];
+        List.SelectedItem = target;
+        List.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
+        await Task.Delay(250);
+        var scroll = Child<ScrollViewer>(List) ?? throw new InvalidOperationException("Missing table viewport");
+        double start = scroll.VerticalOffset;
+        if (start <= 0) throw new InvalidOperationException("Table is not virtualizing or scrolling");
+        Search.Focus(FocusState.Keyboard);
+        for (int tick = 0; tick < 5; tick++)
+        {
+            for (int i = 0; i < synthetic.Length; i++)
+                synthetic[i] = synthetic[i] with { Cpu = (i + tick) % 100 };
+            Update(synthetic);
+            if (List.SelectedItem != target || Math.Abs(scroll.VerticalOffset - start) > 2 ||
+                Search.FocusState == FocusState.Unfocused) throw new InvalidOperationException("Lost view state on refresh");
+            await Task.Delay(200);
+        }
+        SetSort(2);
+        await Task.Delay(100);
+        if (List.SelectedItem != target) throw new InvalidOperationException("Lost selection on sort");
+        Search.Text = "Worker 0420";
+        await Task.Delay(100);
+        if (visible.Count != 1 || visible[0].Pid != 421) throw new InvalidOperationException("Filter failed");
+        Search.Text = "";
+        await Task.Delay(100);
+        List.SelectedItem = rows[(421u, 421ul)];
+        synthetic[420] = synthetic[420] with { Created = ulong.MaxValue };
+        Update(synthetic);
+        if (List.SelectedItem != null) throw new InvalidOperationException("Selection followed a reused PID");
+    }
+}
+
+public sealed partial class BenchmarkResults
+{
+    internal async Task ExerciseReport()
+    {
+        if (report == null || DeviceCount == 0) throw new InvalidOperationException("Missing benchmark devices");
+        for (int i = 0; i < report.Devices.Count; ++i)
+        {
+            Device.SelectedIndex = i;
+            var d = report.Devices[i];
+            if (Measured.Items.Cast<MeasurementGroup>().Sum(g => g.Tests.Count) != d.Tests.Count(t => t.Available) ||
+                OtherTests.Items.Count != d.Tests.Count(t => !t.Available))
+                throw new InvalidOperationException($"Result count for {d.Name}");
+        }
+        Device.SelectedIndex = Math.Min(1, DeviceCount - 1);
+        Details.IsChecked = true;
+        if (Measured.Items.Cast<MeasurementGroup>().SelectMany(g => g.Tests).Any(t => !t.ShowDetails))
+            throw new InvalidOperationException("Measurement details did not expand");
+        Details.IsChecked = false;
+        if (Metric.Items.Count > 0 && Bars.Items.Count < 2) throw new InvalidOperationException("Missing device comparison");
+        await Task.Delay(150);
+    }
+}

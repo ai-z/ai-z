@@ -1,0 +1,56 @@
+<UserControl x:Class="Aiz.Gui.ProcessView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="using:Aiz.Gui">
+  <UserControl.Resources>
+    <Style x:Key="ColumnGrip" TargetType="Thumb">
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb">
+        <Grid Background="Transparent">
+          <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+            <VisualState x:Name="Normal"/><VisualState x:Name="PointerOver"><VisualState.Setters>
+              <Setter Target="Rule.Width" Value="2"/><Setter Target="Rule.Background" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+            </VisualState.Setters></VisualState>
+            <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Rule.Width" Value="3"/>
+              <Setter Target="Rule.Background" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/></VisualState.Setters></VisualState>
+          </VisualStateGroup></VisualStateManager.VisualStateGroups>
+          <Border x:Name="Rule" Width="1" Margin="0,6" Background="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+        </Grid>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="NumericCell" TargetType="TextBlock">
+      <Setter Property="TextAlignment" Value="Right"/><Setter Property="Padding" Value="0,0,10,0"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+  </UserControl.Resources>
+  <Grid RowSpacing="12">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid ColumnSpacing="12">
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBox x:Uid="LabelSearch" x:Name="Search" PlaceholderText="Filter by name or PID" AutomationProperties.Name="Filter processes" TextChanged="Filter"/>
+      <Button x:Uid="LocateFile" x:Name="OpenLocation" Grid.Column="1" Content="Open file location" IsEnabled="False" Click="LocateFile"/>
+      <Button x:Uid="LabelEndTask" Grid.Column="2" x:Name="EndTask" Content="End task" IsEnabled="False" Click="ConfirmEnd"/>
+    </Grid>
+    <ScrollViewer Grid.Row="1" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+      <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+        <StackPanel x:Name="Headers" Orientation="Horizontal" Margin="12,0"/>
+        <ListView x:Name="List" Grid.Row="1" SelectionChanged="SelectRow" AutomationProperties.Name="Processes">
+          <ListView.ItemContainerStyle><Style TargetType="ListViewItem">
+            <Setter Property="Padding" Value="12,0"/><Setter Property="MinHeight" Value="34"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+          </Style></ListView.ItemContainerStyle>
+          <ListView.ItemTemplate><DataTemplate x:DataType="local:ProcessRow">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Path, Mode=OneWay}">
+              <TextBlock x:Name="ProcessNameCell" Width="{x:Bind LayoutWidths.Name, Mode=OneWay}" Text="{x:Bind Name, Mode=OneWay}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Width="{x:Bind LayoutWidths.Pid, Mode=OneWay}" Style="{StaticResource NumericCell}" Text="{x:Bind Pid}"/><TextBlock Width="{x:Bind LayoutWidths.Cpu, Mode=OneWay}" Style="{StaticResource NumericCell}" Text="{x:Bind Cpu, Mode=OneWay}"/>
+              <TextBlock Width="{x:Bind LayoutWidths.Memory, Mode=OneWay}" Style="{StaticResource NumericCell}" Text="{x:Bind Memory, Mode=OneWay}"/><TextBlock Width="{x:Bind LayoutWidths.Gpu, Mode=OneWay}" Style="{StaticResource NumericCell}" Text="{x:Bind Gpu, Mode=OneWay}"/>
+              <TextBlock Width="{x:Bind LayoutWidths.GpuMemory, Mode=OneWay}" Style="{StaticResource NumericCell}" Text="{x:Bind GpuMemory, Mode=OneWay}"/>
+              <TextBlock Width="{x:Bind LayoutWidths.Read, Mode=OneWay}" Style="{StaticResource NumericCell}" Text="{x:Bind Read, Mode=OneWay}"/><TextBlock Width="{x:Bind LayoutWidths.Write, Mode=OneWay}" Style="{StaticResource NumericCell}" Text="{x:Bind Write, Mode=OneWay}"/>
+            </StackPanel>
+          </DataTemplate></ListView.ItemTemplate>
+        </ListView>
+      </Grid>
+    </ScrollViewer>
+    <TextBlock Grid.Row="2" x:Name="Count" Style="{ThemeResource CaptionTextBlockStyle}"/>
+  </Grid>
+</UserControl>

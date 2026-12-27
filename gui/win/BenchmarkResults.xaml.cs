@@ -1,0 +1,66 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Aiz.Gui;
+
+public sealed record ComparisonBar(string Device, string Value, double Percent);
+
+public sealed partial class BenchmarkResults : UserControl
+{
+    private BenchmarkReport? report;
+    internal int DeviceCount => report?.Devices.Count ?? 0;
+    public BenchmarkResults() => InitializeComponent();
+
+    internal void Show(BenchmarkReport result)
+    {
+        report = result;
+        Empty.Visibility = Visibility.Collapsed;
+        ResultsCard.Visibility = Visibility.Visible;
+        Device.ItemsSource = result.Devices;
+        Device.SelectedIndex = 0;
+        var comparable = result.Devices
+            .SelectMany(d => d.Tests.Where(t => t.Available && t.Rate.HasValue)
+                .Select(t => (Device: d.Name, t.ComparisonKey)))
+            .GroupBy(x => x.ComparisonKey)
+            .Where(g => g.Count() > 1 && g.Select(x => x.Device).Distinct().Count() == g.Count())
+            .Select(g => g.Key).ToArray();
+        CompareCard.Visibility = comparable.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Metric.ItemsSource = comparable;
+        int fp32 = Array.FindIndex(comparable, s => s.Contains(" FP32 ·", StringComparison.Ordinal));
+        Metric.SelectedIndex = comparable.Length == 0 ? -1 : Math.Max(0, fp32);
+    }
+
+    private void SelectComparison(object sender, SelectionChangedEventArgs args)
+    {
+        if (report == null || Metric.SelectedItem is not string key) return;
+        var rows = report.Devices.SelectMany(d => d.Tests
+            .Where(t => t.ComparisonKey == key && t.Rate.HasValue)
+            .Select(t => (d.Name, Value: t.DisplayValue, Rate: t.Rate!.Value))).ToArray();
+        double max = rows.Max(r => r.Rate);
+        Bars.ItemsSource = rows.Select(r => new ComparisonBar(r.Name, r.Value, max == 0 ? 0 : 100 * r.Rate / max)).ToArray();
+    }
+
+    private void SelectDevice(object sender, SelectionChangedEventArgs args) => ShowDevice();
+    private void ChangeDetails(object sender, RoutedEventArgs args) => ShowDevice();
+
+    private void ShowDevice()
+    {
+        if (Details == null || Device.SelectedItem is not BenchmarkDevice device) return;
+        var measured = device.Tests.Where(t => t.Available).ToArray();
+        var unavailable = device.Tests.Where(t => !t.Available).ToArray();
+        Measured.ItemsSource = measured.GroupBy(test => test.Family)
+            .OrderBy(g => g.Key == "ComputeTests" ? 0 : g.Key == "MemoryTransfers" ? 1 : 2)
+            .Select(group => {
+                var backends = group.Select(test => test.Backend).Distinct().ToArray();
+                string name = Strings.Get(group.Key);
+                if (backends.Length == 1 && backends[0].Length > 0) name += $"  ·  {backends[0]}";
+                return new MeasurementGroup(name, group.Select(test => test with {
+                    ShowDetails = Details.IsChecked == true, ShowBackend = backends.Length > 1 }).ToArray());
+            }).ToArray();
+        Summary.Text = string.Format(Strings.Get("MeasurementCount"), measured.Length, device.Tests.Count);
+        OtherTests.ItemsSource = unavailable;
+        Unavailable.Header = string.Format(Strings.Get("OtherResults"), unavailable.Length);
+        Unavailable.IsExpanded = measured.Length == 0;
+        Unavailable.Visibility = unavailable.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+}

@@ -6,6 +6,7 @@
 #include <aiz/tui/telemetry.h>
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -16,6 +17,8 @@ namespace aiz::ncurses {
 // Per-process GPU usage from Windows PDH counters (GPU Engine).
 struct WindowsGpuProcessInfo {
   std::uint32_t pid = 0;
+  std::optional<double> busiestEngine;
+  std::optional<double> memoryGiB;
   double gpuUtilPct = 0.0;
   double vramUsedGiB = 0.0;
 };
@@ -23,6 +26,12 @@ struct WindowsGpuProcessInfo {
 // Read per-process GPU utilization and VRAM usage from Windows PDH counters.
 // Works for all GPU vendors (Intel, AMD, NVIDIA).
 std::vector<WindowsGpuProcessInfo> readWindowsGpuProcessList();
+
+struct WindowsAdapterCounters {
+  std::optional<double> busiestPct, computePct, copyPct;
+  std::optional<double> dedicatedGiB, sharedGiB;
+};
+std::map<std::uint64_t, WindowsAdapterCounters> readWindowsAdapterCounters();
 #endif
 
 struct GpuTelemetry : GpuTelemetrySnapshot {

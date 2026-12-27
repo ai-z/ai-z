@@ -8,6 +8,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -20,6 +21,9 @@ struct D3dkmtVideoMemoryInfo {
   std::uint64_t availableForReservationBytes = 0;
   std::uint64_t currentReservationBytes = 0;
 };
+
+// Bus, device and function. Windows omits the PCI domain.
+std::optional<std::array<unsigned, 3>> queryWindowsAdapterAddress(const LUID& luid);
 
 // Adapter performance data from D3DKMT (works for any GPU vendor).
 struct D3dkmtAdapterPerfData {

@@ -2,7 +2,7 @@
 #include "dmon_columns.h"
 #include "hw/nvidia_specs.h"
 #include "metrics/intel_gpu.h"
-#include "tui/ncurses_sampler.h"
+#include "metrics/gpu_reader.h"
 
 #include <aiz/config/config.h>
 

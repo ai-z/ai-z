@@ -1,7 +1,7 @@
 #include "test_framework.h"
 #include "../src/aiz/dmon.h"
 #if defined(AI_Z_PLATFORM_LINUX)
-#include "../src/aiz/tui/ncurses_sampler.h"
+#include "../src/aiz/metrics/gpu_reader.h"
 #include <filesystem>
 #include <fstream>
 #endif

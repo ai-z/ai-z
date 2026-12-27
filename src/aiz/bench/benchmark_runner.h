@@ -1,12 +1,17 @@
 #pragma once
 
 #include <aiz/bench/bench.h>
+#include <aiz/bench/report.h>
 
 #include <cmath>
 #include <exception>
 #include <new>
 
 namespace aiz::bench {
+
+using ProgressCallback = void (*)(std::size_t current, std::size_t total,
+                                  const std::string& device, const std::string& test);
+std::optional<BenchReport> runReportIn(const std::string& directory, ProgressCallback progress = nullptr);
 
 // A failure belongs to one measurement. Preserve earlier results and keep
 // the rest of the queue runnable, including in the headless report.

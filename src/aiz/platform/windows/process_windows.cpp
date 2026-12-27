@@ -1,4 +1,6 @@
 #include <aiz/platform/process.h>
+#include "process_inventory.h"
+#include <memory>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -64,6 +66,66 @@ static bool sidEqual(const std::vector<char>& a, const std::vector<char>& b) {
 }
 
 }  // namespace
+
+namespace {
+struct CloseWinHandle {
+  void operator()(void* handle) const noexcept { CloseHandle(handle); }
+};
+using OwnedHandle = std::unique_ptr<void, CloseWinHandle>;
+
+std::string utf8(const wchar_t* value, int size) {
+  const int bytes = WideCharToMultiByte(CP_UTF8, 0, value, size, nullptr, 0, nullptr, nullptr);
+  std::string result(bytes, '\0');
+  if (bytes) WideCharToMultiByte(CP_UTF8, 0, value, size, result.data(), bytes, nullptr, nullptr);
+  return result;
+}
+}
+
+std::vector<WindowsProcess> enumerateWindowsProcesses() {
+  const auto handle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (handle == INVALID_HANDLE_VALUE) return {};
+  OwnedHandle snapshot(handle);
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(entry);
+  if (!Process32FirstW(snapshot.get(), &entry)) return {};
+  std::vector<WindowsProcess> rows;
+  std::vector<wchar_t> path(32768);
+  do {
+    auto& row = rows.emplace_back();
+    row.pid = entry.th32ProcessID;
+    row.name = utf8(entry.szExeFile, static_cast<int>(wcslen(entry.szExeFile)));
+    OwnedHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, row.pid));
+    if (!process) continue;  // Toolhelp can still identify inaccessible processes.
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (GetProcessTimes(process.get(), &created, &exited, &kernel, &user)) {
+      row.created = fileTimeToU64(created);
+      row.cpuTicks = fileTimeToU64(kernel) + fileTimeToU64(user);
+    }
+    DWORD size = static_cast<DWORD>(path.size());
+    if (QueryFullProcessImageNameW(process.get(), 0, path.data(), &size))
+      row.path = utf8(path.data(), static_cast<int>(size));
+    uint64_t bytes{};
+    if (getProcessMemoryBytes(process.get(), bytes)) row.workingSet = bytes;
+    IO_COUNTERS io{};
+    if (GetProcessIoCounters(process.get(), &io)) {
+      row.readBytes = io.ReadTransferCount;
+      row.writeBytes = io.WriteTransferCount;
+    }
+  } while (Process32NextW(snapshot.get(), &entry));
+  return rows;
+}
+
+uint32_t endWindowsProcess(uint32_t pid, uint64_t expectedCreation) {
+  if (!expectedCreation || !pid || pid == GetCurrentProcessId()) return ERROR_ACCESS_DENIED;
+  OwnedHandle process(OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+  if (!process) return GetLastError();
+  FILETIME created{}, exited{}, kernel{}, user{};
+  if (!GetProcessTimes(process.get(), &created, &exited, &kernel, &user)) return GetLastError();
+  if (fileTimeToU64(created) != expectedCreation) return ERROR_NOT_FOUND;
+  BOOL critical = TRUE;
+  if (!IsProcessCritical(process.get(), &critical) || critical) return ERROR_ACCESS_DENIED;
+  return TerminateProcess(process.get(), 1) ? ERROR_SUCCESS : GetLastError();
+}
 
 std::vector<ProcessInfo> enumerateUserProcesses() {
   std::vector<ProcessInfo> out;

@@ -387,7 +387,7 @@ struct MemAccum {
   double sharedLimit = 0.0;
 };
 
-std::optional<PdhMemTotals> readWindowsGpuMemoryFromPdh(unsigned int index, const std::optional<LUID>& luidOpt,
+std::optional<PdhMemTotals> readWindowsAdapterCountersFromPdh(unsigned int index, const std::optional<LUID>& luidOpt,
                                                       bool requireMatch) {
   if (windowsEnvFlagSet("AI_Z_DISABLE_PDH")) return std::nullopt;
   static PdhQueryState dedicatedUsage;
@@ -533,6 +533,8 @@ bool parsePidFromInstance(std::wstring_view inst, std::uint32_t& pid) {
 
 // Internal helper: per-process GPU utilization from GPU Engine counters.
 struct ProcGpuAccum {
+  std::optional<double> busiestEngine;
+  bool hasMemory = false;
   double utilPct = 0.0;
   double vramBytes = 0.0;
 };
@@ -562,7 +564,9 @@ std::unordered_map<std::uint32_t, ProcGpuAccum> readWindowsGpuProcessMapInternal
       if (!parsePidFromInstance(inst, pid) || pid == 0) continue;
       double v = engArr->isLarge ? static_cast<double>(engArr->items[i].FmtValue.largeValue) : engArr->items[i].FmtValue.doubleValue;
       if (!std::isfinite(v)) continue;
+      if (engArr->items[i].FmtValue.CStatus > PDH_CSTATUS_NEW_DATA || v < 0) continue;
       out[pid].utilPct += v;
+      out[pid].busiestEngine = std::clamp(std::max(out[pid].busiestEngine.value_or(0), v), 0.0, 100.0);
     }
   }
 
@@ -578,6 +582,8 @@ std::unordered_map<std::uint32_t, ProcGpuAccum> readWindowsGpuProcessMapInternal
       const std::wstring_view inst(name);
       std::uint32_t pid = 0;
       if (!parsePidFromInstance(inst, pid) || pid == 0) continue;
+      if (pdu->items[i].FmtValue.CStatus > PDH_CSTATUS_NEW_DATA) continue;
+      out[pid].hasMemory = true;
       const double bytes = static_cast<double>(pdu->items[i].FmtValue.largeValue);
       if (bytes > 0.0) out[pid].vramBytes += bytes;
     }
@@ -589,6 +595,8 @@ std::unordered_map<std::uint32_t, ProcGpuAccum> readWindowsGpuProcessMapInternal
       const std::wstring_view inst(name);
       std::uint32_t pid = 0;
       if (!parsePidFromInstance(inst, pid) || pid == 0) continue;
+      if (psu->items[i].FmtValue.CStatus > PDH_CSTATUS_NEW_DATA) continue;
+      out[pid].hasMemory = true;
       const double bytes = static_cast<double>(psu->items[i].FmtValue.largeValue);
       if (bytes > 0.0) out[pid].vramBytes += bytes;
     }
@@ -602,6 +610,55 @@ std::unordered_map<std::uint32_t, ProcGpuAccum> readWindowsGpuProcessMapInternal
 #endif
 
 #if defined(_WIN32)
+std::map<std::uint64_t, WindowsAdapterCounters> readWindowsAdapterCounters() {
+  std::map<std::uint64_t, WindowsAdapterCounters> result;
+  if (windowsEnvFlagSet("AI_Z_DISABLE_PDH")) return result;
+  static PdhQueryState dedicated, shared;
+  auto collect = [&](PdhQueryState& query, const wchar_t* counter, auto field) {
+    const auto values = readPdhArray(query, counter);
+    if (!values) return;
+    for (DWORD i = 0; i < values->count; ++i) {
+      const auto& item = values->items[i];
+      LUID luid{};
+      if (!item.szName || item.FmtValue.CStatus > PDH_CSTATUS_NEW_DATA ||
+          !parseLuidFromInstance(item.szName, luid) || item.FmtValue.largeValue < 0) continue;
+      const uint64_t key = (static_cast<uint64_t>(luid.HighPart) << 32) | luid.LowPart;
+      auto& value = result[key].*field;
+      value = value.value_or(0) + static_cast<double>(item.FmtValue.largeValue) / (1ULL << 30);
+    }
+  };
+  collect(dedicated, LR"(\GPU Adapter Memory(*)\Dedicated Usage)", &WindowsAdapterCounters::dedicatedGiB);
+  collect(shared, LR"(\GPU Adapter Memory(*)\Shared Usage)", &WindowsAdapterCounters::sharedGiB);
+  // GPU Engine instances include the PID and the physical engine identity.
+  // Sum processes sharing one engine, then take the busiest engine per adapter.
+  static PdhQueryState engines;
+  if (const auto readings = readPdhArrayDouble(engines, LR"(\GPU Engine(*)\Utilization Percentage)")) {
+    std::map<std::pair<uint64_t, std::wstring>, double> byEngine;
+    for (DWORD i = 0; i < readings->count; ++i) {
+      const auto& item = readings->items[i];
+      LUID luid{};
+      if (!item.szName || item.FmtValue.CStatus > PDH_CSTATUS_NEW_DATA ||
+          !parseLuidFromInstance(item.szName, luid)) continue;
+      const std::wstring_view instance(item.szName);
+      const auto suffix = instance.find(L"_phys_");
+      const double pct = readings->isLarge ? static_cast<double>(item.FmtValue.largeValue) : item.FmtValue.doubleValue;
+      if (suffix == instance.npos || !std::isfinite(pct) || pct < 0) continue;
+      const uint64_t key = (static_cast<uint64_t>(luid.HighPart) << 32) | luid.LowPart;
+      byEngine[{key, std::wstring(instance.substr(suffix))}] += pct;
+    }
+    for (const auto& [engine, value] : byEngine) {
+      auto& adapter = result[engine.first];
+      const double pct = std::min(100.0, value);
+      adapter.busiestPct = std::max(adapter.busiestPct.value_or(0), pct);
+      if (containsEngType(engine.second, L"engtype_Compute"))
+        adapter.computePct = std::max(adapter.computePct.value_or(0), pct);
+      if (containsEngType(engine.second, L"engtype_Copy"))
+        adapter.copyPct = std::max(adapter.copyPct.value_or(0), pct);
+    }
+  }
+  return result;
+}
+
 std::vector<WindowsGpuProcessInfo> readWindowsGpuProcessList() {
   std::vector<WindowsGpuProcessInfo> out;
   const auto procMap = readWindowsGpuProcessMapInternal();
@@ -613,6 +670,8 @@ std::vector<WindowsGpuProcessInfo> readWindowsGpuProcessList() {
     info.pid = kv.first;
     info.gpuUtilPct = std::clamp(kv.second.utilPct, 0.0, 100.0);
     info.vramUsedGiB = kv.second.vramBytes / (1024.0 * 1024.0 * 1024.0);
+    info.busiestEngine = kv.second.busiestEngine;
+    if (kv.second.hasMemory) info.memoryGiB = info.vramUsedGiB;
     out.push_back(info);
   }
   return out;
@@ -1014,7 +1073,7 @@ std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::opt
   }
 
   if (!t.vramUsedGiB || !t.vramTotalGiB || *t.vramTotalGiB <= 0.0) {
-    if (const auto pdhMem = readWindowsGpuMemoryFromPdh(index, memInfo ? std::optional<LUID>(memInfo->luid) : std::nullopt,
+    if (const auto pdhMem = readWindowsAdapterCountersFromPdh(index, memInfo ? std::optional<LUID>(memInfo->luid) : std::nullopt,
                                                        adapterId.has_value())) {
       if (!t.vramTotalGiB || *t.vramTotalGiB <= 0.0 || pdhMem->totalGiB > *t.vramTotalGiB) {
         t.vramTotalGiB = pdhMem->totalGiB;
