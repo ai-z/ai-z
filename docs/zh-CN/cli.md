@@ -76,7 +76,7 @@ ai-z dmon -o DT -s umt --csv > gpu.csv
 
 在 Windows 上，支持 ADLX 的构建可读取 AMD 风扇转速（RPM）、电压、热点温度和显存温度。驱动提供整卡功耗时，该值包含显存功耗。
 
-在支持的 NVIDIA GPU 上，用 `ai-z dmon -s brlafv -c 2 --csv` 可同时采集这些计数器、风扇转速和当前降频状态。将同一块 GPU 前后两次的 `energy` 读数相减，再除以 1000 即可得到能耗（焦耳）。跳过计数器发生重置的采样区间。`thermal` 策略计数器记录的时间可能与 `swtherm` 和 `hwtherm` 重叠，请勿相加。
+在支持的 NVIDIA GPU 上，用 `ai-z dmon -s brlafv -c 2 --csv` 可同时采集这些计数器、风扇转速和当前降频状态。将同一块 GPU 前后两次的 `energy` 读数相减，再除以 1000 即可得到能耗（焦耳）。跳过计数器发生重置的采样区间。`thermal` 策略计数器记录的时间可能与 `swtherm` 和 `hwtherm` 重叠，请勿相加。各列的单位见 [NVIDIA 指标参考](gpus/nvidia.md#nvidia-metric-reference)。如果 `sm` 始终没有读数，请[检查 SM 活动监测设置](gpus/nvidia.md#enable-sm-activity)。
 
 短横线（`-`）表示读数不可用。部分速率需要两次采样才能计算。用 `-o D` 显示本地日期，`-o T` 显示本地时间，`-o DT` 同时显示两者。CSV 默认在列名中包含单位。用 `--format csv,nounit` 省略单位，或用 `--format csv,noheader` 只输出数据行。运行 `ai-z dmon --help` 查看全部选项。
 
