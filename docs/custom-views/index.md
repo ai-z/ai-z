@@ -232,6 +232,7 @@ Press `3` to open **DMON** or run `./build/ai-z --view examples/views/dmon.json`
 | `gpu.gtt.used` | `value`, `timeline` | System memory used through the GPU's Graphics Translation Table, in GiB |
 | `gpu.gtt.total` | `value` | GTT capacity in GiB |
 | `gpu.video.activity` | `value`, `timeline`, `bar` | Combined multimedia engine activity in percent |
+| `gpu.clients.usage` | `value`, `timeline`, `bar` | Busiest engine class across readable Intel DRM clients (%) |
 | `gpu.compute.usage`, `gpu.render.usage`, `gpu.copy.usage`, `gpu.media.enhancement`, `gpu.3d.usage` | `value`, `timeline`, `bar` | Busiest reported engine or group in each class (%) |
 | `gpu.eu.active`, `gpu.eu.stall`, `gpu.eu.idle` | `value`, `timeline`, `bar` | EU activity, stall and idle time (%) with profiling enabled |
 | `gpu.memory.bandwidth` | `value`, `timeline`, `bar` | Read and write bandwidth as a percentage of peak |

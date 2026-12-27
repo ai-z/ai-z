@@ -115,6 +115,7 @@ DeviceSnapshot gpuSnapshot(const GpuTelemetry& gpu) {
   if (gpu.throttled) dev.throttled = *gpu.throttled ? "yes" : "no";
   if (gpu.videoActivityPct) dev.video_activity = formatPercent(*gpu.videoActivityPct);
   if (gpu.computeUtilPct) dev.compute_util = formatPercent(*gpu.computeUtilPct);
+  if (gpu.clientBusyPct) dev.client_busy = formatPercent(*gpu.clientBusyPct);
   if (gpu.renderUtilPct) dev.render_util = formatPercent(*gpu.renderUtilPct);
   if (gpu.copyUtilPct) dev.copy_util = formatPercent(*gpu.copyUtilPct);
   if (gpu.mediaEnhancementUtilPct) dev.media_enhancement_util = formatPercent(*gpu.mediaEnhancementUtilPct);
@@ -364,6 +365,7 @@ std::string snapshotToJson(const SystemSnapshot& snapshot) {
     devObj.addOptionalString("throttled", dev.throttled);
     devObj.addOptionalString("video_activity", dev.video_activity);
     devObj.addOptionalString("compute_util", dev.compute_util);
+    devObj.addOptionalString("client_busy", dev.client_busy);
     devObj.addOptionalString("render_util", dev.render_util);
     devObj.addOptionalString("copy_util", dev.copy_util);
     devObj.addOptionalString("media_enhancement_util", dev.media_enhancement_util);

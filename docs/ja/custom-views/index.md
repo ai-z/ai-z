@@ -232,6 +232,7 @@ Linux では 5 秒ごとにユーザーのプロセスを調べ、待ち受け�
 | `gpu.gtt.used` | `value`, `timeline` | GPU のグラフィックス変換テーブル経由のシステムメモリ使用量（GiB） |
 | `gpu.gtt.total` | `value` | GTT 容量（GiB） |
 | `gpu.video.activity` | `value`, `timeline`, `bar` | マルチメディアエンジン全体の稼働率（%） |
+| `gpu.clients.usage` | `value`, `timeline`, `bar` | 読み取り可能な Intel DRM クライアントのうち、最も稼働率が高いエンジンクラスの使用率（%） |
 | `gpu.compute.usage`, `gpu.render.usage`, `gpu.copy.usage`, `gpu.media.enhancement`, `gpu.3d.usage` | `value`, `timeline`, `bar` | 各クラスで最も稼働しているエンジンまたはグループの稼働率（%） |
 | `gpu.eu.active`, `gpu.eu.stall`, `gpu.eu.idle` | `value`, `timeline`, `bar` | プロファイリング時の EU 稼働、ストール、アイドルの時間割合（%） |
 | `gpu.memory.bandwidth` | `value`, `timeline`, `bar` | 読み書き帯域幅の合計がピーク値に占める割合（%） |

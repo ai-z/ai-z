@@ -38,7 +38,7 @@ A dash means the device did not report a reading.
   -c, --count N        Stop after N samples per selected GPU
   -s, --select GROUPS  Metric groups (default: puc, or use all)
                          p  Board power and GPU, memory and hotspot temperatures
-                         u  GPU, memory controller, encoder, decoder, video and SM activity
+                         u  GPU, memory controller, encoder, decoder, video, SM and DRM client activity
                          c  Memory and GPU clocks
                          m  VRAM used, total and percent occupied
                          t  PCIe RX, TX, total and estimate flag
@@ -153,6 +153,7 @@ void metricFields(std::string_view selected, const GpuTelemetrySnapshot& gpu, co
         field(3, "dec", "%", decimal(gpu.decoderUtilPct));
         field(3, "vid", "%", decimal(gpu.videoActivityPct));
         field(3, "sm", "%", decimal(gpu.smActivePct));
+        field(7, "clients", "%", decimal(gpu.clientBusyPct, 1));
         break;
       case 'c':
         field(5, "mclk", "MHz", integer(gpu.memClockMHz));

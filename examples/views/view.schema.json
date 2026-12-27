@@ -14,7 +14,7 @@
     "label": { "type": "string", "minLength": 1, "maxLength": 80 },
     "percentMetric": {
       "enum": [
-        "gpu.compute.usage", "gpu.render.usage", "gpu.copy.usage", "gpu.media.enhancement",
+        "gpu.clients.usage", "gpu.compute.usage", "gpu.render.usage", "gpu.copy.usage", "gpu.media.enhancement",
         "gpu.3d.usage", "gpu.eu.active", "gpu.eu.stall", "gpu.eu.idle",
         "gpu.memory.bandwidth",
         "llm.kv.usage", "cpu.usage", "cpu.hottestCore", "cpu.core.usage", "ram.usage", "gpu.usage", "gpu.vram.usage",
@@ -26,7 +26,7 @@
         "cpu.usage", "cpu.hottestCore", "ram.usage", "gpu.usage", "gpu.power",
         "gpu.memory.activity", "gpu.encoder.usage", "gpu.decoder.usage",
         "gpu.temperature.hotspot", "gpu.temperature.memory", "gpu.voltage", "gpu.fan.rpm", "gpu.fan.usage", "gpu.gtt.used", "gpu.video.activity",
-        "gpu.compute.usage", "gpu.render.usage", "gpu.copy.usage", "gpu.media.enhancement",
+        "gpu.clients.usage", "gpu.compute.usage", "gpu.render.usage", "gpu.copy.usage", "gpu.media.enhancement",
         "gpu.3d.usage", "gpu.eu.active", "gpu.eu.stall", "gpu.eu.idle",
         "gpu.memory.read", "gpu.memory.write", "gpu.memory.bandwidth", "gpu.xelink.rx",
         "gpu.xelink.tx", "gpu.power.package", "gpu.temperature.board", "gpu.temperature.regulator",

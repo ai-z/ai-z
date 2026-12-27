@@ -72,6 +72,7 @@ The unified inventory puts NVML devices first and adds remaining Linux DRM devic
 | `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | PCIe replays since reset and BAR1 usage and capacity in bytes |
 | `fan_rpm`, `fan_pct`, `throttled` | Fan speed, duty percentage and throttle flag |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | Combined or separate multimedia activity |
+| `client_busy_pct` | Busiest engine class across readable Intel DRM clients (%) |
 | `compute_util_pct`, `render_util_pct`, `copy_util_pct`, `media_enhancement_util_pct`, `three_d_util_pct` | Busiest reported engine or group in each class (%) |
 | `eu_active_pct`, `eu_stall_pct`, `eu_idle_pct` | EU activity, stall and idle time (%) with profiling enabled |
 | `memory_bandwidth_pct` | Read and write bandwidth as a percentage of peak |

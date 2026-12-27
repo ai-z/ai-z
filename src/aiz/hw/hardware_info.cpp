@@ -1,5 +1,6 @@
 #include <aiz/hw/hardware_info.h>
 #include "amd_specs.h"
+#include "intel_specs_linux.h"
 #include "nvidia_specs.h"
 
 #include <array>
@@ -155,6 +156,15 @@ GpuDetails readDrmGpuDetails(const GpuInventory& inventory, unsigned index) {
       }
     }
 #endif
+    if (details.name.empty()) {
+      const auto slot = bench::pciSlotName(dev->pciSlotName);
+      if (!slot.empty()) {
+        if (const auto line = runCommand("lspci -s " + slot + " 2>/dev/null")) {
+          const auto sep = line->find(": ");
+          if (sep != line->npos) details.name = line->substr(sep + 2);
+        }
+      }
+    }
   }
   if (dev->vendor == GpuVendor::Amd && details.name.empty() && !dev->pciSlotName.empty()) {
     const auto amd = readAmdSmi(dev->pciSlotName);
@@ -188,7 +198,12 @@ static void appendDrmGpuDetails(HardwareInfo& info, const GpuInventory& inventor
       lines.push_back(" Memory: " + size.str());
       if (i == 0) info.vramSummary = size.str();
     }
-    if (dev.vendor == GpuVendor::Intel) appendIntelSpecs(lines, dev.pciSlotName);
+    if (dev.vendor == GpuVendor::Intel) {
+      std::vector<std::string> specs;
+      appendIntelSpecs(specs, dev.pciSlotName);
+      hw::appendIntelLinuxSpecs(specs, dev);
+      lines.insert(lines.end(), specs.begin(), specs.end());
+    }
     if (dev.vendor == GpuVendor::Amd) {
       auto specs = hw::readAmdSmiSpecs(dev.pciSlotName);
       hw::fillAmdLinuxSpecs(specs, dev);

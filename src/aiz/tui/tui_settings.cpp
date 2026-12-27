@@ -131,6 +131,7 @@ void metricRows(Rows& rows, const TuiState& state, bool bars) {
   const auto focus = state.selectedGpu();
   const auto available = [&](std::string_view column) {
     if (column.empty() || state.dmon.available(column, focus)) return true;
+    if (column == "util") return state.dmon.available("clients", focus);
     // Either switch also controls the shared chart on combined-only devices.
     if (column == "enc" || column == "dec") {
       for (std::size_t i = 0; i < state.dmon.reported.size(); ++i) {

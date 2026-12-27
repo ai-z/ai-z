@@ -101,6 +101,7 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
     case ViewMetric::GpuGttTotal: return gpu ? number(gpu->gttTotalGiB, "GiB") : Reading{};
     case ViewMetric::GpuVideo: return gpu ? number(gpu->videoActivityPct, "%") : Reading{};
     case ViewMetric::GpuCompute: return gpu ? number(gpu->computeUtilPct, "%") : Reading{};
+    case ViewMetric::GpuClientBusy: return gpu ? number(gpu->clientBusyPct, "%") : Reading{};
     case ViewMetric::GpuRender: return gpu ? number(gpu->renderUtilPct, "%") : Reading{};
     case ViewMetric::GpuCopy: return gpu ? number(gpu->copyUtilPct, "%") : Reading{};
     case ViewMetric::GpuMediaEnhancement: return gpu ? number(gpu->mediaEnhancementUtilPct, "%") : Reading{};
@@ -177,6 +178,7 @@ const DashboardSeries* timelineFor(const TuiState& state, ViewMetric metric, Bin
     case ViewMetric::GpuFanPct: return gpu ? &gpu->fanPct : nullptr;
     case ViewMetric::GpuGttUsed: return gpu ? &gpu->gttUsedGiB : nullptr;
     case ViewMetric::GpuCompute: return gpu ? &gpu->computeUtilPct : nullptr;
+    case ViewMetric::GpuClientBusy: return gpu ? &gpu->clientBusy : nullptr;
     case ViewMetric::GpuRender: return gpu ? &gpu->renderUtilPct : nullptr;
     case ViewMetric::GpuCopy: return gpu ? &gpu->copyUtilPct : nullptr;
     case ViewMetric::GpuMediaEnhancement: return gpu ? &gpu->mediaEnhancementUtilPct : nullptr;
@@ -308,8 +310,16 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
                  Binding binding, int x, int y, int w) {
   auto label = wideText(node.label);
   const bool gpuChart = canvas.overview && node.metric == ViewMetric::GpuUsage;
-  if (gpuChart)
+  auto metric = node.metric;
+  if (gpuChart) {
     label = std::wstring(state.selectedGpu() == binding.gpu ? L"> GPU " : L"GPU ") + std::to_wstring(binding.gpu);
+    const auto& histories = state.customHistory.gpus;
+    if (binding.gpu < state.latest.gpus.size() && showClientActivity(state.latest.gpus[binding.gpu],
+            binding.gpu < histories.size() ? &histories[binding.gpu] : nullptr)) {
+      metric = ViewMetric::GpuClientBusy;
+      label += L" clients";
+    }
+  }
   if (node.type == ViewWidget::Text) {
     canvas.text(x, y, w, label, Style::Section);
     return;
@@ -347,7 +357,7 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
     return;
   }
 
-  auto reading = readMetric(state, node.metric, binding);
+  auto reading = readMetric(state, metric, binding);
   if (canvas.overview && node.metric == ViewMetric::RamSummary && state.latest.ram) {
     const auto& ram = *state.latest.ram;
     reading.text = ramAmount(ram.usedGiB, ram.totalGiB, w - static_cast<int>(textWidth(label)) - 2);
@@ -383,7 +393,7 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
     return;
   }
 
-  const auto* series = timelineFor(state, node.metric, binding);
+  const auto* series = timelineFor(state, metric, binding);
   const Timeline* history = series;
   std::optional<Timeline> converted;
   if (history && convert) {
@@ -433,7 +443,7 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   }
   if (history) canvas.graph(x, y + 1, w, node.height, *history, maxValue, cfg,
                             node.graphStyle.value_or(TimelineGraphStyle::Braille), accent, percent,
-                            node.metric, binding.gpu);
+                            metric, binding.gpu);
 }
 
 bool hasGenerationChart(const InferenceTelemetry& server) {

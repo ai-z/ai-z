@@ -201,7 +201,8 @@ void localGpus(const Column& a, const Column& b, const Layout& l, const TuiState
     if (gpu.tempC) appendIfFits(detail, number(displayTemperature(*gpu.tempC, cfg)) + (cfg.fahrenheit ? L"°F" : L"°C"), l.span);
     if (gpu.gpuClockMHz) appendIfFits(detail, std::to_wstring(*gpu.gpuClockMHz) + L" MHz", l.span);
     full.pair(y, title, l.split ? detail : L"", Style::Thermal, true);
-    a.meter(y + 1, L"GPU", gpu.utilPct, Style::Gpu);
+    const bool clients = !gpu.utilPct && gpu.clientBusyPct.has_value();
+    a.meter(y + 1, clients ? L"GPU clients" : L"GPU", clients ? gpu.clientBusyPct : gpu.utilPct, Style::Gpu);
     std::wstring memory;
     if (gpu.vramUsedGiB && gpu.vramTotalGiB)
       memory = number(*gpu.vramUsedGiB, 1) + L" / " + number(*gpu.vramTotalGiB, 1) + L" GiB";

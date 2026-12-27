@@ -9,6 +9,8 @@ ai-z dmon -i 0 -s uciq -c 3 -d 0.5 --csv
 
 第一条命令列出 GPU 编号。将 `0` 换成 Intel GPU 的编号。第二条命令对利用率、频率、Intel 计数器和硬件错误采样三次。计算速率需要两次采样。短横线表示缺少读数，零是有效值。
 
+在 Linux 上，如果无法获取 Intel GPU 的整卡利用率，概览和时间线图表会显示 **Clients**。该百分比表示 AI-Z 可读取的 GPU 客户端中最繁忙引擎类别的利用率。其他会话或短时客户端的活动可能未被计入。运行 `ai-z dmon -s uiv -c 3` 可同时查看客户端活动、引擎活动和限频状态。
+
 ## 启用 EU 性能分析 {#enable-eu-profiling}
 
 要查看执行单元（EU）处于活动、停顿和空闲状态的时间比例，请在 **F4 → 采样 → Intel EU 性能分析** 中按 **空格键** 启用该选项，按 **S** 保存并重启 AI-Z。此操作会在 [config.ini](../cli.md#configuration-files) 中设置 `intelEuProfiling=true`。该功能默认关闭。显式设置的 `ZET_ENABLE_METRICS=1` 或 `ZET_ENABLE_METRICS=0` 会覆盖本次进程的保存设置。
@@ -68,6 +70,7 @@ sudo sysctl -w dev.xe.observation_paranoid=1
 | 组 | DMON | 单位 | 含义 |
 | --- | --- | --- | --- |
 | `u` | `util` | % | GPU 总忙碌时间占比。缺少整卡数据时，可采用最繁忙引擎的值。 |
+| `u` | `clients` | % | 可读取的 Intel DRM 客户端中，最繁忙引擎类别的利用率 |
 | `i` | `compute` | % | 计算引擎利用率。 |
 | `i` | `render` | % | 渲染引擎利用率。 |
 | `i` | `copy` | % | 数据传输时复制引擎的利用率。 |
@@ -176,6 +179,7 @@ sudo sysctl -w dev.xe.observation_paranoid=1
 
 | 快照字段 | 含义 |
 | --- | --- |
+| `client_busy` | 可读取的 Intel DRM 客户端中，最繁忙引擎类别的利用率（%） |
 | `engine_*` | 单个引擎或引擎组的利用率百分比。通过分块和引擎编号识别计数器。 |
 | `xe_link_port_*_rx`、`xe_link_port_*_tx` | 各 Xe Link 端口的接收和发送速率，单位为 MB/s。 |
 | `ras_*` | 按类别和严重程度划分的可靠性、可用性和可维护性错误计数。 |

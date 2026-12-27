@@ -61,6 +61,8 @@ void deviceFields(HardwareSection& device, std::vector<std::pair<std::string_vie
   static constexpr Property properties[] = {
       {"Architecture", MsgId::HwArch}, {"CUDA Cores", MsgId::HwCudaCores},
       {"Compute units", MsgId::HwComputeUnits}, {"Memory type", MsgId::HwMemoryType}, {"Memory bus", MsgId::HwBus},
+      {"Execution units", MsgId::HwExecutionUnits}, {"Engines", MsgId::HwEngines},
+      {"Memory regions", MsgId::HwMemoryRegions},
       {"Memory vendor", MsgId::HwMemoryVendor, true},
       {"Max Memory Bandwidth", MsgId::HwBandwidth},
       {"Max Memory Bandwidth (est.)", MsgId::HwBandwidth}, {"PCIe", MsgId::HwLink},
@@ -70,6 +72,7 @@ void deviceFields(HardwareSection& device, std::vector<std::pair<std::string_vie
       {"SM", MsgId::HwCompute, true}, {"SM count", MsgId::HwSms, true},
       {"Tensor cores", MsgId::HwTensorCores, true}, {"RT cores", MsgId::HwRtCores, true},
       {"Max Graphics Clock", MsgId::HwGpuClock, true}, {"Max Memory Clock", MsgId::HwMemClock, true},
+      {"Min Graphics Clock", MsgId::HwMinGpuClock, true},
       {"Max Memory Transfer Rate", MsgId::HwTransfer, true}, {"Max Memory Data Rate", MsgId::HwDataRate, true},
       {"Max Memory Data Rate (est.)", MsgId::HwDataRate, true}, {"Power range", MsgId::HwPowerRange, true},
       {"PCI address", MsgId::HwPci, true}, {"Device ID", MsgId::HwDeviceId, true}};

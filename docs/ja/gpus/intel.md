@@ -9,6 +9,8 @@ ai-z dmon -i 0 -s uciq -c 3 -d 0.5 --csv
 
 最初のコマンドで GPU 番号を確認し、`0` を Intel GPU の番号に置き換えます。次のコマンドで稼働率、クロック、Intel のカウンター、ハードウェアエラーを 3 回測定します。転送速度の算出には 2 回の測定が必要です。ハイフンは欠測を表し、ゼロは有効な測定値です。
 
+Linux で Intel GPU 全体の使用率を取得できない場合、概要とタイムラインのグラフには **Clients** と表示されます。この値は、AI-Z が読み取れる GPU クライアントのうち、最も稼働率が高いエンジンクラスの使用率です。他のセッションや短時間で終了するクライアントの処理が集計から漏れる場合があります。`ai-z dmon -s uiv -c 3` を実行すると、クライアントと各エンジンの使用率、クロック制限の状態を一緒に確認できます。
+
 ## EU プロファイリングの有効化 {#enable-eu-profiling}
 
 実行ユニット（EU）の稼働、ストール、アイドル時間の割合を調べるには、**F4 → Sampling → Intel EU profiling** を開いて **Space** で有効にし、**S** で保存して AI-Z を再起動します。[config.ini](../cli.md#configuration-files) に `intelEuProfiling=true` が設定されます。既定では無効です。`ZET_ENABLE_METRICS=1` または `ZET_ENABLE_METRICS=0` を明示すると、そのプロセスでは環境変数が保存済みの設定より優先されます。
@@ -68,6 +70,7 @@ Intel Arc と Iris GPU では、AI-Z は Intel Graphics Control Library（IGCL�
 | グループ | DMON | 単位 | 意味 |
 | --- | --- | --- | --- |
 | `u` | `util` | % | GPU 全体の稼働率。全体の値がない場合は最も忙しいエンジンの値を使うことがあります。 |
+| `u` | `clients` | % | 読み取り可能な Intel DRM クライアントのうち、最も稼働率が高いエンジンクラスの使用率 |
 | `i` | `compute` | % | 演算エンジンの稼働率。 |
 | `i` | `render` | % | レンダリングエンジンの稼働率。 |
 | `i` | `copy` | % | データ転送に使うコピーエンジンの稼働率。 |
@@ -176,6 +179,7 @@ Intel Arc と Iris GPU では、AI-Z は Intel Graphics Control Library（IGCL�
 
 | スナップショットの項目 | 意味 |
 | --- | --- |
+| `client_busy` | 読み取り可能な Intel DRM クライアントのうち、最も稼働率が高いエンジンクラスの使用率（%） |
 | `engine_*` | 個々のエンジンまたはエンジングループの稼働率（%）。タイルとエンジンの番号で識別します。 |
 | `xe_link_port_*_rx`、`xe_link_port_*_tx` | Xe Link ポートごとの受信速度と送信速度（MB/s）。 |
 | `ras_*` | 信頼性、可用性、保守性に関わるエラーの分類別、重大度別の件数。 |

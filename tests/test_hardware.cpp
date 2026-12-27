@@ -5,6 +5,12 @@
 
 #include <aiz/hw/hardware_info.h>
 
+#if defined(AI_Z_PLATFORM_LINUX)
+#include "../src/aiz/hw/intel_specs_linux.h"
+#include <filesystem>
+#include <fstream>
+#endif
+
 namespace {
 
 using namespace aiz;
@@ -107,6 +113,47 @@ TEST_CASE("Hardware leads with GPU memory and peak estimates and keeps the compl
   REQUIRE(ui.state.hardwareLines == report);
   ui.key(Command::Back);
   REQUIRE(ui.state.screen == Screen::Overview);
+}
+
+#if defined(AI_Z_PLATFORM_LINUX)
+TEST_CASE("Intel hardware fills missing i915 specs from the selected card without a render node") {
+  namespace fs = std::filesystem;
+  const auto path = fs::temp_directory_path() /
+      ("aiz-intel-hw-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  REQUIRE(fs::create_directory(path));
+  const auto write = [&](const char* file, const char* value) {
+    fs::create_directories((path / file).parent_path());
+    std::ofstream(path / file) << value;
+  };
+  write("device", "0x46d1");
+  write("drm/card2/engine/vcs0/class", "2");
+  write("drm/card2/engine/vcs1/class", "2");
+  write("drm/card2/engine/rcs0/class", "0");
+  write("drm/card2/gt/gt0/rps_RP0_freq_mhz", "750");
+  write("drm/card2/gt_RPn_freq_mhz", "200");
+  write("drm/card0/engine/bcs0/class", "1");
+  LinuxGpuDevice device;
+  device.sysfsDevicePath = path.string();
+  device.drmCard = "card2";
+  device.driver = "i915";
+  std::vector<std::string> specs{" Max Graphics Clock: 900 MHz"};
+  hw::appendIntelLinuxSpecs(specs, device);
+  fs::remove_all(path);
+  REQUIRE((specs == std::vector<std::string>{
+      " Max Graphics Clock: 900 MHz", " Device ID: 0x46d1", " Engines: 1 render, 2 video",
+      " Min Graphics Clock: 200 MHz"}));
+}
+#endif
+
+TEST_CASE("Intel GPU summary shows execution units, engines and shared memory") {
+  HardwareScreen ui;
+  ui.info.perGpuLines = {"GPU0: Intel UHD Graphics", " Execution units: 24", " Memory regions: Shared system RAM",
+                         " Engines: 1 render, 1 copy, 1 video", " Device ID: 0x46d1"};
+  ui.refresh();
+  ui.key(Command::HardwareDetails);
+  REQUIRE(ui.lineWith(L"Execution units").find(L"24") != std::wstring::npos);
+  REQUIRE(ui.lineWith(L"Memory regions").find(L"Shared system RAM") != std::wstring::npos);
+  REQUIRE(ui.lineWith(L"Engines").find(L"1 render") != std::wstring::npos);
 }
 
 TEST_CASE("Hardware shows AMD compute, cache and memory specs in Summary and board details in Details") {

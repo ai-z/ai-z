@@ -42,7 +42,7 @@ Combine metric groups with `-s`. The default is `puc`. Use `-s all` for every gr
 | Group | Readings |
 | --- | --- |
 | `p` | Board power and GPU, memory and hotspot temperatures |
-| `u` | GPU, memory controller (`mem`), encoder, decoder, video and SM activity |
+| `u` | GPU, memory controller (`mem`), encoder, decoder, video, SM and readable Intel DRM client activity |
 | `c` | Memory and GPU clocks |
 | `m` | Used and total VRAM in MiB and occupied capacity (`vram`) in percent |
 | `t` | PCIe RX and TX in MiB/s and total in GB/s. A value of 1 in `est` marks estimated rates. |
@@ -60,7 +60,7 @@ Combine metric groups with `-s`. The default is `puc`. Use `-s all` for every gr
 
 For Intel GPUs, try `ai-z dmon -s uciq -c 3 --csv`. AI-Z loads Level Zero Sysman at runtime. Linux also uses `xe` or `i915` sysfs and hwmon. Windows uses IGCL to match the adapter. Available counters depend on the driver, hardware and permissions. The first poll primes rate counters. A single snapshot or Python call takes a short extra sample when needed.
 
-The `engsrc` column shows `device` for Sysman engine counters. When these counters are unavailable on Linux, `clients` covers only DRM clients that AI-Z can read through `/proc`. Work from other users or short-lived processes may be missing. Snapshots and Python mark this fallback with `+fdinfo` in `source`. The GPU utilization column stays independent.
+The `engsrc` column shows `device` for Sysman engine counters. When these counters are unavailable on Linux, `clients` covers only DRM clients that AI-Z can read through `/proc`. Work from other users or short-lived processes may be missing. Snapshots and Python mark this fallback with `+fdinfo` in `source`. The GPU utilization column stays independent. Group `u` reports the busiest class across these clients in `clients`.
 
 Group `i` also shows free VRAM in MiB (`free`) and the maximum configurable card power limit in watts (`maxlim`). Group `q` reports cache and non-compute totals (`cache_tot`, `noncomp_tot`) when both error counts are available.
 

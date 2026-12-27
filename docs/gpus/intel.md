@@ -9,6 +9,8 @@ ai-z dmon -i 0 -s uciq -c 3 -d 0.5 --csv
 
 The first command lists GPU indices. Replace `0` with the Intel GPU index. The second command samples activity, clocks, Intel counters and hardware errors three times. Rates need two polls. A dash means the reading is missing. Zero is a measured value.
 
+On Linux, the Overview and Timelines charts show **Clients** when Intel device-wide utilization is unavailable. This percentage covers the busiest engine class across GPU clients AI-Z can read. Activity in other sessions or short-lived clients can be missed. Use `ai-z dmon -s uiv -c 3` to see client activity, engine activity and throttle status together.
+
 ## Enable EU profiling
 
 To see how much time execution units (EUs) spend running, stalled or idle, open **F4 → Sampling → Intel EU profiling**. Press **Space** to turn it on, press **S** to save, then restart AI-Z. This sets `intelEuProfiling=true` in [config.ini](../cli.md#configuration-files). Profiling defaults to off. An explicit `ZET_ENABLE_METRICS=1` or `ZET_ENABLE_METRICS=0` overrides the saved setting for that process.
@@ -68,6 +70,7 @@ Engine activity can overlap. Do not add the percentages. AI-Z uses the highest r
 | Group | DMON | Unit | Meaning |
 | --- | --- | --- | --- |
 | `u` | `util` | % | Overall busy time. AI-Z can use the busiest engine when a device total is missing. |
+| `u` | `clients` | % | Busiest engine class across readable Intel DRM clients |
 | `i` | `compute` | % | Compute engine activity. |
 | `i` | `render` | % | Render engine activity. |
 | `i` | `copy` | % | Copy engine activity during data transfers. |
@@ -176,6 +179,7 @@ Use `ai-z --snapshot` for individual engines, ports and error categories. Missin
 
 | Snapshot field | Meaning |
 | --- | --- |
+| `client_busy` | Busiest engine class across readable Intel DRM clients (%) |
 | `engine_*` | Individual engine or engine group activity in percent. Tile and engine indices identify the counter. |
 | `xe_link_port_*_rx`, `xe_link_port_*_tx` | Receive and transmit rates per Xe Link port in MB/s. |
 | `ras_*` | Reliability, availability and serviceability error counts by category and severity. |

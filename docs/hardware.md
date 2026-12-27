@@ -24,6 +24,8 @@ On Linux, AMD cards can show the GPU architecture (such as `gfx1201`), compute u
 
 Intel GPU details can include the Sysman model and driver, tile and execution unit counts, memory bus width and channels, maximum GPU, media and memory clocks, and current and maximum PCIe links. AI-Z matches these readings by PCI address.
 
+On Linux with the `i915` driver, Hardware also reads the adapter’s execution unit, slice and subslice counts, engine classes, graphics clock limits and memory regions directly from DRM and sysfs. An integrated GPU can report **Shared system RAM**. The amount available to applications varies.
+
 | Reading | How to interpret it |
 | --- | --- |
 | Current PCIe link | Negotiated generation and lane count. Check again during a transfer if the link slows down at idle. |
