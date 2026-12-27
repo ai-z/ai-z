@@ -72,6 +72,7 @@ constexpr MetricInfo kMetrics[] = {
   {"gpu.gtt.total", ViewMetric::GpuGttTotal},
   {"gpu.video.activity", ViewMetric::GpuVideo, true, true},
   {"gpu.compute.usage", ViewMetric::GpuCompute, true, true},
+  {"gpu.clients.usage", ViewMetric::GpuClientBusy, true, true},
   {"gpu.render.usage", ViewMetric::GpuRender, true, true},
   {"gpu.copy.usage", ViewMetric::GpuCopy, true, true},
   {"gpu.media.enhancement", ViewMetric::GpuMediaEnhancement, true, true},

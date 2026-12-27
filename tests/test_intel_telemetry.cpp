@@ -361,10 +361,20 @@ TEST_CASE("Intel xe and i915 sysfs retain independent partial and idle readings 
   d.drmCard = "card3";
   write("drm/card3/gt/gt0/rps_act_freq_mhz", "1750");
   write("gt_busy_percent", "0");
+  write("drm/card3/gt/gt0/throttle_reason_status", "0");
   const auto i915 = aiz::readLinuxGpuTelemetry({d}, 0);
   REQUIRE(i915);
   REQUIRE(i915->gpuClockMHz == 1750);
   REQUIRE(i915->utilPct == 0);
+  REQUIRE(i915->throttled == false);
+  REQUIRE(i915->throttleReason == "none");
+  write("drm/card3/gt/gt1/throttle_reason_status", "1");
+  write("drm/card3/gt/gt1/throttle_reason_pl2", "1");
+  write("drm/card3/gt/gt1/throttle_reason_prochot", "1");
+  const auto limited = aiz::readLinuxGpuTelemetry({d}, 0);
+  REQUIRE(limited);
+  REQUIRE(limited->throttled == true);
+  REQUIRE(limited->throttleReason == "PL2+prochot");
   fs::remove_all(path);
 }
 
@@ -401,6 +411,7 @@ TEST_CASE("Intel DRM fallback matches PCI, deduplicates clients and normalizes e
   const auto next = read(1);
   REQUIRE(next.videoActivityPct == 37.5);
   REQUIRE(next.copyUtilPct == 0);
+  REQUIRE(next.clientBusyPct == 37.5);
   REQUIRE(!next.utilPct);
   REQUIRE(!next.computeUtilPct);
   REQUIRE(!next.encoderUtilPct);
@@ -414,8 +425,14 @@ TEST_CASE("Intel DRM fallback matches PCI, deduplicates clients and normalizes e
         << "drm-engine-render: " << ns << " ns\n";
   };
   render(0);
-  REQUIRE(!read(3).renderUtilPct);
+  REQUIRE(!read(3).clientBusyPct);
   render(250000000);
-  REQUIRE(read(4).renderUtilPct == 25);
+  const auto active = read(4);
+  REQUIRE(active.renderUtilPct == 25);
+  REQUIRE(active.clientBusyPct == 25);
+  REQUIRE(!active.utilPct);
+  REQUIRE(read(5).clientBusyPct == 0);
+  fs::remove_all(proc / "11");
+  REQUIRE(!read(6).clientBusyPct);
   fs::remove_all(proc);
 }

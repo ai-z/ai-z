@@ -57,6 +57,7 @@ struct GpuSensors : GpuDeviceCounters {
   std::optional<double> videoActivityPct;  // Combined multimedia engine activity
   std::optional<double> computeUtilPct;
   std::optional<double> renderUtilPct;
+  std::optional<double> clientBusyPct;  // Busiest engine class across readable DRM clients.
   std::optional<double> copyUtilPct;
   std::optional<double> mediaEnhancementUtilPct;
   std::optional<double> threeDUtilPct;

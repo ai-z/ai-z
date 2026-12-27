@@ -232,6 +232,7 @@ Linux 上，AI-Z 每五秒检查一次当前用户的进程，将监听套接字
 | `gpu.gtt.used` | `value`, `timeline` | 通过 GPU 图形地址转换表使用的系统内存（GiB） |
 | `gpu.gtt.total` | `value` | GTT 容量（GiB） |
 | `gpu.video.activity` | `value`, `timeline`, `bar` | 多媒体引擎总活动率（%） |
+| `gpu.clients.usage` | `value`, `timeline`, `bar` | 可读取的 Intel DRM 客户端中，最繁忙引擎类别的利用率（%） |
 | `gpu.compute.usage`, `gpu.render.usage`, `gpu.copy.usage`, `gpu.media.enhancement`, `gpu.3d.usage` | `value`, `timeline`, `bar` | 各类中最繁忙的引擎或引擎组活动率（%） |
 | `gpu.eu.active`, `gpu.eu.stall`, `gpu.eu.idle` | `value`, `timeline`, `bar` | 启用性能分析时的 EU 活动、停顿和空闲时间占比（%） |
 | `gpu.memory.bandwidth` | `value`, `timeline`, `bar` | 读写带宽总和占峰值的百分比 |

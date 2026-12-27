@@ -42,7 +42,7 @@ ai-z dmon -o DT -s umt --csv > gpu.csv
 | 组 | 读数 |
 | --- | --- |
 | `p` | 板卡功耗以及 GPU、显存和热点温度 |
-| `u` | GPU、显存控制器（`mem`）、编码器、解码器、视频引擎和 SM 的利用率 |
+| `u` | GPU、显存控制器（`mem`）、编码器、解码器、视频、SM 和可读取的 Intel DRM 客户端活动 |
 | `c` | 显存和 GPU 时钟频率 |
 | `m` | 已用显存和显存总量（MiB）以及显存占用率（`vram`，百分比） |
 | `t` | PCIe 接收和发送速率（MiB/s）及总速率（GB/s）。`est` 为 1 时表示速率为估算值。 |
@@ -60,7 +60,7 @@ ai-z dmon -o DT -s umt --csv > gpu.csv
 
 使用 Intel GPU 时，可运行 `ai-z dmon -s uciq -c 3 --csv`。AI-Z 在运行时加载 Level Zero Sysman。Linux 还会读取 `xe` 或 `i915` 的 sysfs 和 hwmon。Windows 通过 IGCL 匹配显卡。可用计数器取决于驱动、硬件和权限。首次采样为速率计算建立基准。单次快照或 Python 调用会在需要时进行一次短暂的额外采样。
 
-使用 Sysman 引擎计数器时，`engsrc` 列显示 `device`。如果 Linux 上无法使用这些计数器，`clients` 表示仅统计 AI-Z 能通过 `/proc` 读取的 DRM 客户端。其他用户或短时进程的负载可能未计入。快照和 Python 会在 `source` 末尾加上 `+fdinfo`。GPU 整体利用率仍单独测量。
+使用 Sysman 引擎计数器时，`engsrc` 列显示 `device`。如果 Linux 上无法使用这些计数器，`clients` 表示仅统计 AI-Z 能通过 `/proc` 读取的 DRM 客户端。其他用户或短时进程的负载可能未计入。快照和 Python 会在 `source` 末尾加上 `+fdinfo`。GPU 整体利用率仍单独测量。`u` 组的 `clients` 列显示这些客户端中最繁忙引擎类别的利用率。
 
 组 `i` 还显示可用显存（`free`，MiB）和可配置的整卡功率上限最大值（`maxlim`，W）。在可纠正和不可纠正错误的计数均可用时，组 `q` 会分别显示缓存和非计算单元的错误总数（`cache_tot`、`noncomp_tot`）。
 

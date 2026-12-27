@@ -123,6 +123,7 @@ struct DashboardSeries final : Timeline {
 
 struct CustomGpuHistory {
   DashboardSeries usage;
+  DashboardSeries clientBusy;
   DashboardSeries smActivity;
   DashboardSeries power;
   DashboardSeries temperature;

@@ -263,7 +263,7 @@ def test_gpu_sensor_fields():
                 "vr_gfx_temp_c", "vr_soc_temp_c", "vr_mem_temp_c", "visible_vram_used_gib",
                 "visible_vram_total_gib", "sample_cycles", "prochot_cycles", "ppt_cycles",
                 "socket_thermal_cycles", "vr_thermal_cycles", "hbm_thermal_cycles",
-                "compute_util_pct", "render_util_pct", "copy_util_pct",
+                "client_busy_pct", "compute_util_pct", "render_util_pct", "copy_util_pct",
                 "media_enhancement_util_pct", "three_d_util_pct", "eu_active_pct",
                 "eu_stall_pct", "eu_idle_pct", "memory_read_mbps",
                 "memory_write_mbps", "memory_bandwidth_pct", "xe_link_rx_mbps",

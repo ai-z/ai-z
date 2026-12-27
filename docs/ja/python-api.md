@@ -72,6 +72,7 @@
 | `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | リセット以降の PCIe 再送回数と BAR1 の使用量、総容量（バイト） |
 | `fan_rpm`, `fan_pct`, `throttled` | ファン回転数、デューティ比、スロットリングフラグ |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | 統合または個別のマルチメディア稼働率 |
+| `client_busy_pct` | 読み取り可能な Intel DRM クライアントのうち、最も稼働率が高いエンジンクラスの使用率（%） |
 | `compute_util_pct`, `render_util_pct`, `copy_util_pct`, `media_enhancement_util_pct`, `three_d_util_pct` | 各クラスで最も稼働しているエンジンまたはグループの稼働率（%） |
 | `eu_active_pct`, `eu_stall_pct`, `eu_idle_pct` | プロファイリング時の EU 稼働、ストール、アイドルの時間割合（%） |
 | `memory_bandwidth_pct` | 読み書き帯域幅の合計がピーク値に占める割合（%） |

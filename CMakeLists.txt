@@ -158,6 +158,7 @@ if (AI_Z_PLATFORM_LINUX)
     src/aiz/platform/linux/metrics/network_linux.cpp
     src/aiz/metrics/amd_rocm_smi.cpp
     src/aiz/hw/amd_specs_linux.cpp
+    src/aiz/hw/intel_specs_linux.cpp
     src/aiz/metrics/amd_pcie.cpp
     src/aiz/metrics/amd_smi.cpp
     src/aiz/metrics/amd_process.cpp

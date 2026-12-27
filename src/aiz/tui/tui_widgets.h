@@ -21,6 +21,7 @@ inline bool intelMediaSource(const GpuTelemetrySnapshot& gpu) {
   return gpu.source == "level-zero" || gpu.source == "igcl" || gpu.source.ends_with("+fdinfo");
 }
 
+bool showClientActivity(const GpuTelemetrySnapshot& gpu, const CustomGpuHistory* history);
 void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::time_point now = SampleClock::now());
 double dashboardRateScale(double peak);
 std::wstring sparkline(const Timeline& history, int space, double scale);

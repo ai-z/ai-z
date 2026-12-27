@@ -72,6 +72,7 @@
 | `pcie_replay_count`, `bar1_used_bytes`, `bar1_total_bytes` | 复位以来的 PCIe 重传次数以及 BAR1 占用量和总容量（字节） |
 | `fan_rpm`, `fan_pct`, `throttled` | 风扇转速、占空比和降频标志 |
 | `video_activity_pct`, `encoder_util_pct`, `decoder_util_pct` | 合并或独立的多媒体活动率 |
+| `client_busy_pct` | 可读取的 Intel DRM 客户端中，最繁忙引擎类别的利用率（%） |
 | `compute_util_pct`, `render_util_pct`, `copy_util_pct`, `media_enhancement_util_pct`, `three_d_util_pct` | 各类中最繁忙的引擎或引擎组活动率（%） |
 | `eu_active_pct`, `eu_stall_pct`, `eu_idle_pct` | 启用性能分析时的 EU 活动、停顿和空闲时间占比（%） |
 | `memory_bandwidth_pct` | 读写带宽总和占峰值的百分比 |

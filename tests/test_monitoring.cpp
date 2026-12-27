@@ -70,6 +70,33 @@ struct Monitor {
 
 }  // namespace
 
+TEST_CASE("Intel client activity has its own chart and preserves per-GPU device readings") {
+  Monitor ui;
+  ui.devices(2);
+  auto& gpu = ui.state.latest.gpus[0];
+  gpu.utilPct.reset();
+  gpu.clientBusyPct = 32;
+  ui.state.latest.gpus[1].clientBusyPct = 5;
+  ui.sample(1);
+  ui.key(Command::ViewOverview);
+  auto overview = ui.screen();
+  REQUIRE(sameRow(overview, L"GPU 0 clients", L"32.0%"));
+  REQUIRE(sameRow(overview, L"GPU 1:", L"80.0%"));
+
+  ui.key(Command::ViewTimelines);
+  REQUIRE(sameRow(ui.screen(), L"Clients", L"32%"));
+  gpu.clientBusyPct.reset();
+  ui.sample(2);
+  REQUIRE(sameRow(ui.screen(), L"Clients", L"N/A"));
+  gpu.clientBusyPct = 50;
+  gpu.utilPct = 0;
+  ui.sample(3);
+  ui.key(Command::ViewOverview);
+  overview = ui.screen();
+  REQUIRE(sameRow(overview, L"GPU 0:", L"0.0%"));
+  REQUIRE(overview.find(L"GPU 0 clients") == std::wstring::npos);
+}
+
 TEST_CASE("LLM fits a live Radiance server, its cache, latency and local GPU into 80x24") {
   Monitor ui;
   ui.size = {80, 24};

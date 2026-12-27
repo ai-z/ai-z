@@ -276,12 +276,29 @@ static void fillIntelSysfs(const LinuxGpuDevice& device, LinuxGpuTelemetry& t, I
       if (!t.gpuClockMHz) clock(card / "gt_act_freq_mhz", t.gpuClockMHz);
     }
   }
+  std::optional<bool> throttled;
+  unsigned reasons = 0;
+  constexpr const char* flags[] = {"pl1", "pl2", "pl4", "thermal", "prochot", "ratl", "vr_tdc", "vr_thermalert"};
+  const auto readThrottle = [&](const fs::path& dir, const std::string& status, const std::string& prefix) {
+    if (auto n = readU64(dir / status); n && *n <= 1) {
+      throttled = throttled.value_or(false) || *n;
+      if (*n) {
+        for (unsigned i = 0; i < std::size(flags); ++i) {
+          if (readU64(dir / (prefix + flags[i])) == 1) reasons |= 1U << i;
+        }
+      }
+    }
+  };
+  if (device.driver == "i915" && !device.drmCard.empty() && !t.throttled) {
+    std::error_code ec;
+    for (const auto& gt : fs::directory_iterator(path / "drm" / device.drmCard / "gt", ec)) {
+      if (gt.path().filename().string().starts_with("gt"))
+        readThrottle(gt.path(), "throttle_reason_status", "throttle_reason_");
+    }
+  }
   if (device.driver == "xe" && (!t.utilPct || !t.gpuClockMHz || !t.videoClockMHz || !t.throttled)) {
     std::optional<double> busiest;
     std::optional<unsigned> gpuClock, mediaClock;
-    std::optional<bool> throttled;
-    unsigned reasons = 0;
-    constexpr const char* flags[] = {"pl1", "pl2", "pl4", "thermal", "prochot", "ratl", "vr_tdc", "vr_thermalert"};
     std::error_code ec;
     for (const auto& tile : fs::directory_iterator(path, ec)) {
       if (!tile.path().filename().string().starts_with("tile")) continue;
@@ -295,16 +312,7 @@ static void fillIntelSysfs(const LinuxGpuDevice& device, LinuxGpuTelemetry& t, I
             !fs::exists(engines / "rcs", ec) && !fs::exists(engines / "ccs", ec));
         if (media ? !t.videoClockMHz : !t.gpuClockMHz)
           clock(freq / "act_freq", media ? mediaClock : gpuClock);
-        if (!t.throttled && !media) {
-          if (auto n = readU64(freq / "throttle/status"); n && *n <= 1) {
-            throttled = throttled.value_or(false) || *n;
-            if (*n) {
-              for (unsigned i = 0; i < std::size(flags); ++i) {
-                if (readU64(freq / "throttle" / (std::string("reason_") + flags[i])) == 1) reasons |= 1U << i;
-              }
-            }
-          }
-        }
+        if (!t.throttled && !media) readThrottle(freq / "throttle", "status", "reason_");
         if (t.utilPct) continue;
         const auto file = gt.path() / "gtidle/idle_residency_ms";
         const auto idle = readU64(file);
@@ -318,14 +326,14 @@ static void fillIntelSysfs(const LinuxGpuDevice& device, LinuxGpuTelemetry& t, I
     if (!t.utilPct) t.utilPct = busiest;
     if (!t.gpuClockMHz) t.gpuClockMHz = gpuClock;
     if (!t.videoClockMHz) t.videoClockMHz = mediaClock;
-    if (throttled) {
-      t.throttled = throttled;
-      if (!*throttled) t.throttleReason = "none";
-      for (unsigned i = 0; i < std::size(flags); ++i) {
-        if (!(reasons & (1U << i))) continue;
-        if (!t.throttleReason.empty()) t.throttleReason += '+';
-        t.throttleReason += i < 3 ? "PL" + std::string(flags[i] + 2) : flags[i];
-      }
+  }
+  if (throttled) {
+    t.throttled = throttled;
+    if (!*throttled) t.throttleReason = "none";
+    for (unsigned i = 0; i < std::size(flags); ++i) {
+      if (!(reasons & (1U << i))) continue;
+      if (!t.throttleReason.empty()) t.throttleReason += '+';
+      t.throttleReason += i < 3 ? "PL" + std::string(flags[i] + 2) : flags[i];
     }
   }
   const auto memory = [&](const char* name, std::optional<double>& dst) {

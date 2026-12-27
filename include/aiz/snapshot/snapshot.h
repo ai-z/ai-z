@@ -40,6 +40,7 @@ struct DeviceSnapshot {
   std::optional<std::string> video_activity;
   std::optional<std::string> compute_util;
   std::optional<std::string> render_util;
+  std::optional<std::string> client_busy;
   std::optional<std::string> copy_util;
   std::optional<std::string> media_enhancement_util;
   std::optional<std::string> three_d_util;

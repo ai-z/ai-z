@@ -97,6 +97,7 @@ void IntelGpuSampler::Drm::read(const std::string& pci, GpuSensors& t, Clock::ti
     else if (name == "vecs" || name == "video-enhance") t.mediaEnhancementUtilPct = pct;
     else continue;
     t.engineUtilPct["client_" + name] = pct;
+    if (!t.clientBusyPct || pct > *t.clientBusyPct) t.clientBusyPct = pct;
   }
 }
 

@@ -143,6 +143,7 @@ PYBIND11_MODULE(_aiz_core, m) {
         .def_property_readonly("encoder_util_pct", [](const aiz::GpuSensors& t) { return t.encoderUtilPct; })
         .def_property_readonly("decoder_util_pct", [](const aiz::GpuSensors& t) { return t.decoderUtilPct; })
         .def_readonly("compute_util_pct", &aiz::GpuSensors::computeUtilPct)
+        .def_readonly("client_busy_pct", &aiz::GpuSensors::clientBusyPct)
         .def_readonly("render_util_pct", &aiz::GpuSensors::renderUtilPct)
         .def_readonly("copy_util_pct", &aiz::GpuSensors::copyUtilPct)
         .def_readonly("media_enhancement_util_pct", &aiz::GpuSensors::mediaEnhancementUtilPct)

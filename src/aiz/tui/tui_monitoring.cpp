@@ -22,6 +22,14 @@ static void ensureTimelineCapacity(Timeline& tl, std::size_t desiredCapacity) {
   tl = std::move(resized);
 }
 
+bool showClientActivity(const GpuTelemetrySnapshot& gpu, const CustomGpuHistory* history) {
+  if (gpu.utilPct) return false;
+  if (gpu.clientBusyPct) return true;
+  // Keep a gap on the same chart when a client exits between polls.
+  return history && history->clientBusy.size() && std::isfinite(history->clientBusy.max()) &&
+         (!history->usage.size() || !std::isfinite(history->usage.max()));
+}
+
 void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::time_point now) {
   auto& history = state.customHistory;
   const auto& latest = state.latest;
@@ -90,6 +98,7 @@ void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::tim
     const auto& gpu = latest.gpus[i];
     dmon::recordReportedColumns(gpu, table.reported[i]);
     push(series.usage, gpu.utilPct);
+    push(series.clientBusy, gpu.clientBusyPct);
     push(series.smActivity, gpu.smActivePct);
     push(series.power, gpu.watts);
     push(series.temperature, gpu.tempC);
@@ -433,6 +442,10 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
   };
 
   const auto gpuUsage = [&](const GpuTelemetrySnapshot& gpu, const CustomGpuHistory* h) {
+    if (showClientActivity(gpu, h)) {
+      add(ViewMetric::GpuClientBusy, "Clients", gpu.clientBusyPct, "%", h ? &h->clientBusy : nullptr);
+      return;
+    }
     add(ViewMetric::GpuUsage, "Usage", gpu.utilPct, "%", h ? &h->usage : nullptr);
     if (bars || !cfg.showPcieOverlay || !h) return;
     const auto load = pcieLoadPct(gpu);
@@ -1446,7 +1459,7 @@ void drawGpuActivity(Frame& out, const DevicePage& page, const TimelineDevice& d
         stats = drawHistory(out, row, height, *panel.series, 100, window, cfg, cfg.timelineGraphStyle,
                             plotStyle, paused, page.chartX, &panel);
       const auto current = paused && !window.polls.empty() ? stats.atCursor : panel.value;
-      const auto usage = primary >= 10 ? L"Usage" : L"GPU";
+      const auto usage = panel.metric == ViewMetric::GpuClientBusy ? L"Clients" : primary >= 10 ? L"Usage" : L"GPU";
       const auto color = plotStyle == Style::Default ? Style::Value : plotStyle;
       field(row, true, i == 0 ? usage : L"SM", reading(current, "%"), color);
       chartMarker(out, page.chartX, row, color);

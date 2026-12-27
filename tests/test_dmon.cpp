@@ -62,7 +62,7 @@ TEST_CASE("dmon prints the header first and samples only requested devices once 
   Options opts;
   REQUIRE(parseArgs(opts, {"--id=2,0", "-s", "um", "--count=2", "-d", "0.01", "--csv"}).empty());
   std::ostringstream out, error;
-  const std::string header = "gpu,util[%],mem[%],enc[%],dec[%],vid[%],sm[%],used[MiB],total[MiB],vram[%]\n";
+  const std::string header = "gpu,util[%],mem[%],enc[%],dec[%],vid[%],sm[%],clients[%],used[MiB],total[MiB],vram[%]\n";
   std::vector<unsigned> calls;
   auto read = [&](unsigned id) -> std::optional<GpuTelemetry> {
     if (calls.empty()) REQUIRE(out.str() == header);
@@ -70,6 +70,7 @@ TEST_CASE("dmon prints the header first and samples only requested devices once 
     if (id == 2) return std::nullopt;
     GpuTelemetry gpu;
     gpu.utilPct = 0;
+    gpu.clientBusyPct = 38.5;
     gpu.memUtilPct = 88;
     gpu.memActivityPct = 12;
     gpu.vramUsedGiB = 1.5;
@@ -79,7 +80,7 @@ TEST_CASE("dmon prints the header first and samples only requested devices once 
   REQUIRE(monitor(opts, mixedGpus(), read, out, error) == 0);
   REQUIRE(error.str().empty());
   REQUIRE((calls == std::vector<unsigned>{2, 0, 2, 0}));
-  const std::string sample = "2,-,-,-,-,-,-,-,-,-\n0,0,12,-,-,-,-,1536,8192,18.8\n";
+  const std::string sample = "2,-,-,-,-,-,-,-,-,-,-\n0,0,12,-,-,-,-,38.5,1536,8192,18.8\n";
   REQUIRE(out.str() == header + sample + sample);
 }
 
@@ -190,8 +191,8 @@ TEST_CASE("dmon maps AMD and Intel sysfs devices after NVML and rereads live cou
     return gpu;
   };
   REQUIRE(monitor(opts, inventory, read, out, error) == 0);
-  REQUIRE(out.str() == "2,41,-,-,-,-,-\n1,0,13,-,-,-,-\n"
-                       "2,41,-,-,-,-,-\n1,55,13,-,-,-,-\n");
+  REQUIRE(out.str() == "2,41,-,-,-,-,-,-\n1,0,13,-,-,-,-,-\n"
+                       "2,41,-,-,-,-,-,-\n1,55,13,-,-,-,-,-\n");
 }
 #endif
 

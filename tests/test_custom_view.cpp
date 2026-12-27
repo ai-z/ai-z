@@ -328,12 +328,12 @@ TEST_CASE("DMON scrolls through every metric while pinning time and GPU index") 
   const aiz::Viewport size{80, 24};
   aiz::renderFrame(frame, size, state, cfg, false);
   REQUIRE(shows(frame, L"GPU 0 = Test Adapter"));
-  REQUIRE(rowText(frame, 2).find(L"/117 →") != std::wstring::npos);
+  REQUIRE(rowText(frame, 2).find(L"/118 →") != std::wstring::npos);
   const auto stamp = rowText(frame, 5).substr(0, 16);
   REQUIRE(stamp.substr(12) == L"   0");
   std::wstring fields;
   bool cap = false, videoClock = false, pstate = false;
-  for (int n = 0; n < 117; ++n) {
+  for (int n = 0; n < 118; ++n) {
     REQUIRE(rowText(frame, 3).starts_with(L"        time gpu "));
     REQUIRE(rowText(frame, 4).starts_with(L"HH:MM:SS.mmm Idx "));
     REQUIRE(rowText(frame, 5).starts_with(stamp));
@@ -356,7 +356,7 @@ TEST_CASE("DMON scrolls through every metric while pinning time and GPU index") 
   REQUIRE(shows(frame, L"12345"));
   REQUIRE(rowText(frame, 2).starts_with(L"← "));
   REQUIRE(rowText(frame, 2).find(L"→") == std::wstring::npos);
-  REQUIRE(fields == L"pwr gtemp mtemp hot util mem enc dec vid sm mclk pclk used total vram rxpci txpci pcie est "
+  REQUIRE(fields == L"pwr gtemp mtemp hot util mem enc dec vid sm clients mclk pclk used total vram rxpci txpci pcie est "
                     L"ecc_cor ecc_unc ecc_def throt fan rpm pstate limit avgpwr instpwr energy pwrcap thermal "
                     L"swtherm hwtherm hwbrake gen lanes replays bar1 bar1total jpeg ofa vclk samples prochot ppt "
                     L"socketthm vrthm hbmthm volt socvolt memvolt vrgfx vrsoc vrmem socclk fclk dclk visused vistotal gtt gtttotal "
@@ -365,11 +365,11 @@ TEST_CASE("DMON scrolls through every metric while pinning time and GPU index") 
                     L"comp_cor comp_unc noncomp_cor noncomp_unc noncomp_tot cache_cor cache_unc cache_tot disp_cor disp_unc scale_cor scale_unc "
                     L"l3fab_cor l3fab_unc pcie_cor pcie_unc fabric_cor fabric_unc offline ecc_on health soc_cor soc_unc ");
   const aiz::Viewport small{36, 10};
-  for (int n = 0; n < 117; ++n) aiz::applyCommand(state, cfg, aiz::Command::Right, small);
+  for (int n = 0; n < 118; ++n) aiz::applyCommand(state, cfg, aiz::Command::Right, small);
   aiz::renderFrame(frame, small, state, cfg, false);
   REQUIRE(shows(frame, L"soc_unc"));
   REQUIRE(shows(frame, L"12345"));
-  for (int n = 0; n < 117; ++n) aiz::applyCommand(state, cfg, aiz::Command::Left, small);
+  for (int n = 0; n < 118; ++n) aiz::applyCommand(state, cfg, aiz::Command::Left, small);
   aiz::renderFrame(frame, small, state, cfg, false);
   REQUIRE(shows(frame, L"pwr"));
   REQUIRE(rowText(frame, 2).find(L"←") == std::wstring::npos);
@@ -1593,7 +1593,7 @@ TEST_CASE("DMON settings survive a restart without affecting other dashboards") 
   REQUIRE(shows(frame, L"rxpci"));
   press(aiz::Command::ConfigureView);
   aiz::renderFrame(frame, {80, 24}, state, cfg, false);
-  REQUIRE(shows(frame, L"1/117"));
+  REQUIRE(shows(frame, L"1/118"));
   REQUIRE(showsReading(frame, L"> pwr (W)", L"[x]"));
   press(aiz::Command::Down);
   press(aiz::Command::Toggle);
@@ -1602,10 +1602,10 @@ TEST_CASE("DMON settings survive a restart without affecting other dashboards") 
   REQUIRE(showsReading(frame, L"mtemp (F)", L"[x]"));
   press(aiz::Command::NextSection);
   REQUIRE(state.configSel == 4);
-  for (int i = 0; i < 60; ++i) press(aiz::Command::Down);
+  for (int i = 0; i < 61; ++i) press(aiz::Command::Down);
   press(aiz::Command::Toggle);
   aiz::renderFrame(frame, {80, 24}, state, cfg, false);
-  REQUIRE(shows(frame, L"65/117"));
+  REQUIRE(shows(frame, L"66/118"));
   REQUIRE(showsReading(frame, L"> pcie_mode", L"[ ]"));
   press(aiz::Command::Save);
   cfg = aiz::Config::load();
