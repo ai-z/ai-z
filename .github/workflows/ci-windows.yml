@@ -28,7 +28,7 @@ jobs:
 
       - name: Configure ai-z
         run: |
-          cmake -S . -B build-ci -G "Visual Studio 17 2022" -A x64 `
+          cmake -S . -B build-ci -A x64 `
             -DAI_Z_BUILD_WIN_GUI=ON `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake" `
