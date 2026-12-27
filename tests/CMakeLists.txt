@@ -95,6 +95,7 @@ if (AI_Z_BUILD_CLI)
     ../src/aiz/tui/ncurses_bench.cpp
     test_custom_view.cpp
     test_inference.cpp
+    ../src/aiz/tui/tui_frame.cpp
     ../src/aiz/tui/tui_core.cpp
     ../src/aiz/tui/tui_help.cpp
     ../src/aiz/tui/tui_llm.cpp
@@ -138,6 +139,11 @@ if (_ai_z_use_catch2)
 else()
   target_sources(ai-z-tests PRIVATE test_main.cpp)
   add_test(NAME ai-z-tests COMMAND ai-z-tests)
+endif()
+
+if (TARGET ai-z)
+  add_test(NAME ai-z-cli-routing COMMAND "${CMAKE_COMMAND}"
+    "-DCLI=$<TARGET_FILE:ai-z>" -P "${CMAKE_CURRENT_LIST_DIR}/cli_routing.cmake")
 endif()
 
 if (AI_Z_ENABLE_WARNINGS)

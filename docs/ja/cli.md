@@ -1,5 +1,9 @@
 # CLI リファレンス
 
+Windows 11 x64 では `ai-z` で**実験段階の GUI** が開きます。Windows のターミナルでは `ai-z dmon` が GPU の測定値を出力し、`ai-z benchmark` がベンチマークを実行します。ターミナルダッシュボードとそのキー操作は Linux 向けです。
+
+以下のダッシュボード、スナップショット、設定コマンドは Linux 向けです。
+
 引数なしで `ai-z` を実行するとターミナル UI が開きます。**F1** でショートカットと **Params** を並べて表示します。幅が 80 桁未満なら **Tab** で一覧を切り替えます。**↑**、**↓**、**Page Up**、**Page Down** でスクロールします。
 
 `ai-z --help` でインストール済みのビルドの引数を、`ai-z --version` でバージョンを確認します。
@@ -105,20 +109,12 @@ for device in sample["devices"]:
 ## レポート {#reports}
 
 - `ai-z --hardware` はハードウェアレポートを出力して終了します。
-- `ai-z --benchmark` は利用可能なすべての[ベンチマーク](benchmarks.md#run-the-suite)を実行し、結果の表を出力して終了します。
+- `ai-z benchmark` は利用可能なすべての[ベンチマーク](benchmarks.md#run-the-suite)を実行し、結果の表を出力して終了します。
 - `ai-z --bench-report` は[ベンチマーク一式](benchmarks.md)を実行し、HTML の保存先を表示します。既存の結果だけを出力するには Benchmarks で **2** を押します。
 
 ## Windows の診断 {#windows-diagnostics}
 
-欠けている指標に対応するコマンドを実行します。ポータブル版では `.\ai-z.exe` を使います。
-
-| オプション | 診断対象 |
-| --- | --- |
-| `--diag-pcie` | PCIe リンクの詳細 |
-| `--diag-adlx` | AMD ADLX |
-| `--diag-igcl`, `--diag-igcl-full` | Intel Graphics Control Library |
-| `--diag-d3dkmt` | D3DKMT VRAM |
-| `--diag-pdh-gpu` | Windows GPU メモリカウンター |
+`ai-z dmon -s uciq -c 3` で GPU の測定値を確認できます。Windows 11 の実験段階の GUI では「Hardware」にデバイスとドライバーの情報が表示されます。
 
 ## 構成ファイル {#configuration-files}
 

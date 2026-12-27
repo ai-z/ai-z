@@ -2,7 +2,7 @@
 
 Make a native desktop app the primary way to use AI-Z interactively on Windows. Use Task Manager as the quality benchmark for responsiveness, trustworthy readings, keyboard navigation and display scaling. Give AI-Z its own layout centered on the questions it answers best: which device is doing the work, how much headroom it has, and how that affects inference or benchmark performance.
 
-The desktop app now includes Overview, Performance, Processes, Inference, Hardware and Benchmarks. The portable distribution contains `gui\Aiz.Gui.exe` and the command-line `ai-z.exe`. See the [contributor guide](AGENTS.md) for build and smoke-test commands.
+The experimental desktop app includes Overview, Performance, Processes, Inference, Hardware and Benchmarks. The portable distribution contains `gui\Aiz.Gui.exe` and the command-line `ai-z.exe`. See the [contributor guide](AGENTS.md) for build and smoke-test commands.
 
 ## Windows preview update
 
@@ -30,13 +30,13 @@ The desktop app now includes Overview, Performance, Processes, Inference, Hardwa
 | Charts | Draw timestamped samples with Win2D. Redraw when the data, size or pointer position changes. Provide a text equivalent for each chart. |
 | Telemetry | Reuse the C++20 collectors through a small versioned C ABI in `ai-z-gui-core.dll`. Keep vendor libraries runtime-loaded. |
 | Distribution | Publish an unpackaged, self-contained x64 folder. The Windows installer and Start menu launch `Aiz.Gui.exe`. |
-| CLI and Linux | Keep `ai-z.exe` as the Windows command-line entry point for scripts, including `--snapshot`, `dmon` and `--benchmark`. Direct new Windows interactive UI work to the GUI. Continue supporting the Linux terminal dashboard. |
+| CLI and Linux | Bare `ai-z` launches the experimental GUI on Windows 11. Windows terminal commands are `ai-z dmon` and `ai-z benchmark`, with the same behavior as on Linux. Direct new Windows interactive UI work to the GUI. Continue supporting the Linux terminal dashboard. |
 
 Platform references: [Windows App SDK releases](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads/) and [.NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy).
 
 ## Milestone 1 — Deliver a live GPU Performance page
 
-- [x] Add the WinUI project under `gui/win/` and an opt-in `AI_Z_BUILD_WIN_GUI` CMake option. Make `ai-z-gui` depend on the native bridge and invoke the managed publish step once. Stage the bridge and its runtime dependencies in the publish folder. Validate a GUI-only build with `AI_Z_BUILD_CLI=OFF`. [Existing target definitions](CMakeLists.txt)
+- [x] Add the WinUI project under `gui/win/` and an `AI_Z_BUILD_WIN_GUI` CMake option enabled by default for Windows x64 CLI builds. Make `ai-z-gui` depend on the native bridge and invoke the managed publish step once. Stage the bridge and its runtime dependencies in the publish folder. Validate a GUI-only build with `AI_Z_BUILD_CLI=OFF`. [Existing target definitions](CMakeLists.txt)
 - [x] Extract the stateful GPU reader shared by the dashboard and `dmon` into a UI-independent native target. Preserve per-adapter counter baselines and exercise the existing callers after extraction. Add a worker that samples at a default 500 ms cadence. [GPU reader](src/aiz/metrics/gpu_reader.h) · [Dashboard sampling loop](src/aiz/tui/ftxui_ui.cpp)
 - [x] Give the bridge engine creation, latest-snapshot retrieval and shutdown operations. Specify buffer ownership, ABI version, units, timestamps, adapter identity and field availability. Publish completed snapshots with increasing generation numbers. Keep at most one pending UI update so the window can catch up after a resize or stall.
 - [x] Open the window before probing hardware. Build a device selector, CPU and RAM summaries, and a 60-second GPU utilization chart. Identify Windows adapters by LUID within the session. Show unavailable values as an em dash and leave gaps for missing samples. Slow collection and suspend chart redraws while minimized.

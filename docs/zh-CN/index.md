@@ -1,12 +1,12 @@
 # AI-Z 文档
 
-在 Linux 和 Windows 终端中监控 CPU、GPU 和内存使用情况，跟踪大语言模型（LLM）推理，并测试硬件性能。
+在 Windows 11 x64 上，`ai-z` 打开**实验性图形界面**。在 Windows 终端中，`ai-z dmon` 持续输出 GPU 指标，`ai-z benchmark` 运行基准测试。终端仪表盘及其快捷键适用于 Linux。
 
 ## 快速入门 {#quick-start}
 
-运行 `ai-z --version` 查看已安装的版本。文档默认显示最新正式版的内容。使用页面顶部的版本菜单可切换到指定版本，也可选择 `master` 查看开发中的最新改动。
+在 Linux 上运行 `ai-z --version` 查看已安装的版本。文档默认显示最新正式版的内容。使用页面顶部的版本菜单可切换到指定版本，也可选择 `master` 查看开发中的最新改动。
 
-[安装 AI-Z](installation.md) 后，在终端运行 `ai-z` 查看本机状态。没有运行中的模型时，可以用内置演示体验仪表盘。
+[安装 AI-Z](installation.md) 后，在终端运行 `ai-z` 查看本机状态。在 Linux 上，没有运行中的模型时，可以用内置演示体验仪表盘。
 
 ```sh
 ai-z --debug

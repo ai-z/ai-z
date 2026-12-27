@@ -84,7 +84,7 @@ jobs:
         shell: pwsh
         run: |
           $zip = (Get-ChildItem artifact -Filter '*.zip').FullName
-          ./packaging/windows/test-portable.ps1 -Archive $zip -Destination (Join-Path $env:RUNNER_TEMP 'ai-z-portable')
+          ./packaging/windows/test-portable.ps1 -Archive $zip -Destination (Join-Path $env:RUNNER_TEMP 'ai-z-portable') -TestLauncher
       - name: Validate install, upgrade and uninstall
         shell: pwsh
         run: |

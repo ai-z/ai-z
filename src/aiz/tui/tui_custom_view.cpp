@@ -9,33 +9,6 @@
 #include <limits>
 
 namespace aiz {
-std::wstring wideText(std::string_view text) {
-  std::wstring out;
-  for (std::size_t i = 0; i < text.size();) {
-    const auto first = static_cast<unsigned char>(text[i++]);
-    unsigned int ch = first;
-    int extra = 0;
-    if (first >= 0xC2 && first <= 0xF4) {
-      extra = first < 0xE0 ? 1 : (first < 0xF0 ? 2 : 3);
-      ch &= (1u << (6 - extra)) - 1;
-    } else if (first >= 0x80) {
-      ch = 0xFFFD;
-    }
-    for (int j = 0; j < extra; ++j) {
-      if (i == text.size() || (static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) {
-        ch = 0xFFFD;
-        break;
-      }
-      ch = (ch << 6) | (static_cast<unsigned char>(text[i++]) & 0x3F);
-    }
-    if (ch < 32 || (ch >= 127 && ch <= 159)) ch = ' ';
-    if (ch > 0x10FFFF || ch == kWideContinuation || (ch >= 0xD800 && ch <= 0xDFFF) ||
-        ch > static_cast<unsigned int>(std::numeric_limits<wchar_t>::max())) ch = 0xFFFD;
-    out.push_back(static_cast<wchar_t>(ch));
-  }
-  return out;
-}
-
 namespace {
 
 namespace msg = i18n;

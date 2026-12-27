@@ -1,8 +1,8 @@
 # 安装
 
-要使用终端仪表盘和基准测试，请安装独立版 AI-Z。要在 Linux 脚本中采集数值，请参阅 [Python 指南](python.md)。两者可安装在同一台机器上。
+安装独立版 AI-Z 即可监控硬件并运行基准测试。要在 Linux 脚本中采集数值，请参阅 [Python 指南](python.md)。两者可安装在同一台机器上。
 
-> **从 0.4.0 升级？** 安装 AI-Z 0.5.0 或更高版本即可使用新的仪表盘快捷键、改版的进程页、显存基准测试和编程助手工具。用 `ai-z --version` 查看当前版本。
+> **从 0.4.0 升级？** 安装 AI-Z 0.5.0 或更高版本即可使用新的仪表盘快捷键、改版的进程页、显存基准测试和编程助手工具。在 Linux 上，用 `ai-z --version` 查看当前版本。
 
 ## Ubuntu 和 Debian {#ubuntu-and-debian}
 
@@ -56,19 +56,20 @@ install -Dm755 ai-z-linux-amd64/ai-z "$HOME/.local/bin/ai-z"
 
 在 Windows 10 或 11 x64 上，选择[安装程序](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe)或[便携版 ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip)。便携版请先解压。
 
-在 Windows 11 x64 上，从「开始」菜单打开 **AI-Z**。如果使用含桌面应用的便携版，请先完整解压 ZIP，再运行 `gui\Aiz.Gui.exe`。在「性能」页面可以查看实时设备读数。在「基准测试」页面可以运行测试，也可以打开 AI-Z 保存的 HTML 报告。若要使用命令行功能，请在解压目录中运行以下命令。
+在 Windows 11 x64 的预览版中，运行 `ai-z` 会打开**实验性桌面图形界面**。界面和功能仍在开发中，也可从「开始」菜单启动。Windows 10 和 11 支持两个终端命令：`ai-z dmon` 和 `ai-z benchmark`，选项和输出与 Linux 相同。在 ZIP 解压目录中运行
 
 ```powershell
-.\ai-z.exe --help
+.\ai-z.exe dmon -c 2 -d 0.5 --csv
+.\ai-z.exe benchmark
 ```
 
 若可执行文件不在 PATH 中，请将指南中的 `ai-z` 换成 `.\ai-z.exe`。
 
 ## 首次启动 {#first-launch}
 
-运行 `ai-z --version` 和 `ai-z --hardware` 验证安装。启动 `ai-z`，等待几次采样。可用指标取决于驱动。运行 `ai-z --debug` 可查看模拟进程、时间线和推理活动。
+在 Linux 上，运行 `ai-z --version` 和 `ai-z --hardware` 验证安装。启动 `ai-z`，等待几次采样。可用指标取决于驱动。运行 `ai-z --debug` 可查看模拟进程、时间线和推理活动。
 
-NVIDIA 驱动提供 NVML 和 CUDA 驱动库。CUDA 矩阵测试还需 cuBLAS 11 或更高版本。其他 CUDA 测试无需 CUDA Toolkit。可选的 AMD SMI 和 ROCm (HIP) 支持详见 [Linux 上的 AMD 显卡](amd-linux.md)。在 Windows 上可用 `ai-z --diag-igcl-full` 诊断 Intel 显卡指标缺失问题。
+NVIDIA 驱动提供 NVML 和 CUDA 驱动库。CUDA 矩阵测试还需 cuBLAS 11 或更高版本。其他 CUDA 测试无需 CUDA Toolkit。可选的 AMD SMI 和 ROCm (HIP) 支持详见 [Linux 上的 AMD 显卡](amd-linux.md)。
 
 在 64 位系统上测试 Intel GPU 时，**oneAPI** 列会加载 Level Zero 加载器（Linux 上为 `libze_loader.so.1`，Windows 上为 `ze_loader.dll`），还需兼容的 Intel GPU 驱动。缺少这些组件也能启动程序。Ubuntu 软件包已包含测试内核，无需 oneAPI 工具包。从源码构建时，可用 `-DAI_Z_ENABLE_LEVEL_ZERO=OFF` 禁用 Level Zero 测试和 Sysman 支持。
 
@@ -93,6 +94,8 @@ cmake --build build --parallel 4 --config Release
 后续指南中使用 `./build/ai-z` 即可继续使用此构建。若不需要 OpenCL 和 Vulkan，可跳过安装相应头文件，并在配置命令中加上 `-DAI_Z_ENABLE_OPENCL=OFF -DAI_Z_ENABLE_VULKAN=OFF`。
 
 在 Windows 上，安装 Visual Studio 2022 并选择“使用 C++ 的桌面开发”工作负载，另需 Git 和 CMake。在开发人员 PowerShell 中运行以下命令。
+
+构建 Windows x64 图形界面还需要 `gui/win/global.json` 指定的 .NET SDK。
 
 ```powershell
 git clone --recurse-submodules https://github.com/ai-z/ai-z.git

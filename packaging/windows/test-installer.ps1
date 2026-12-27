@@ -24,6 +24,8 @@ foreach ($version in '0.0.1', '0.0.2') {
     if ((Get-ItemProperty $uninstallKey).DisplayVersion -ne $version) { throw 'Incorrect installed version' }
     $gui = Start-Process $exe -ArgumentList '--smoke' -Wait -PassThru -WindowStyle Hidden
     if ($gui.ExitCode) { throw "Installed GUI failed ($($gui.ExitCode))" }
+    $entries = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+    if (@($entries | Where-Object { $_ -eq $install }).Count -ne 1) { throw 'Installed ai-z is missing from PATH or duplicated' }
     & "$install/ai-z.exe" dmon --help
     if ($LASTEXITCODE) { throw 'Installed CLI failed' }
     if ($version -eq '0.0.1') {
@@ -38,3 +40,5 @@ $removed = Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT /NORES
 if ($removed.ExitCode -or (Test-Path $shortcut) -or (Test-Path "$install/gui/Aiz.Gui.exe")) {
     throw 'Uninstall failed to remove the app and its Start menu entry'
 }
+
+if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $install) { throw 'Uninstall left ai-z on PATH' }

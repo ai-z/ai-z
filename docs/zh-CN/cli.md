@@ -1,5 +1,9 @@
 # 命令行参考
 
+在 Windows 11 x64 上，`ai-z` 打开**实验性图形界面**。在 Windows 终端中，`ai-z dmon` 持续输出 GPU 指标，`ai-z benchmark` 运行基准测试。终端仪表盘及其快捷键适用于 Linux。
+
+以下仪表盘、快照及配置命令适用于 Linux。
+
 不带参数运行 `ai-z` 可打开终端界面。按 **F1** 并排查看快捷键和 **Params**。终端宽度不足 80 列时，按 **Tab** 切换列表。用 **↑**、**↓**、**Page Up** 或 **Page Down** 滚动。
 
 在命令行用 `ai-z --help` 查看已安装版本的参数，用 `ai-z --version` 查看版本号。
@@ -105,20 +109,12 @@ for device in sample["devices"]:
 ## 报告 {#reports}
 
 - `ai-z --hardware` 打印硬件报告并退出。
-- `ai-z --benchmark` 运行所有可用的[基准测试](benchmarks.md#run-the-suite)，打印结果表并退出。
+- `ai-z benchmark` 运行所有可用的[基准测试](benchmarks.md#run-the-suite)，打印结果表并退出。
 - `ai-z --bench-report` 运行[基准测试套件](benchmarks.md)并打印 HTML 保存路径。仅导出已有结果时，在 Benchmarks 页按 **2**。
 
 ## Windows 诊断 {#windows-diagnostics}
 
-根据缺少的指标选择命令。便携版使用 `.\ai-z.exe`。
-
-| 选项 | 诊断内容 |
-| --- | --- |
-| `--diag-pcie` | PCIe 链路详情 |
-| `--diag-adlx` | AMD ADLX |
-| `--diag-igcl`, `--diag-igcl-full` | Intel Graphics Control Library |
-| `--diag-d3dkmt` | D3DKMT VRAM |
-| `--diag-pdh-gpu` | Windows GPU 内存计数器 |
+运行 `ai-z dmon -s uciq -c 3` 查看 GPU 指标。在 Windows 11 实验性图形界面的「硬件」页可以查看设备和驱动信息。
 
 ## 配置文件 {#configuration-files}
 

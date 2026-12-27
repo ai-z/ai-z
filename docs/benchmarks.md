@@ -1,5 +1,7 @@
 # Run benchmarks
 
+On Windows 11, open **Benchmarks** in the experimental GUI to run the suite or load a saved AI-Z HTML report. On Windows and Linux, `ai-z benchmark` writes the results table to stdout and progress to stderr. The keyboard instructions below apply to the Linux dashboard.
+
 Press **F3** or **B** on a dashboard to compare measurements by device and backend. Each row represents a workload. Each GPU column uses a compute API such as Intel oneAPI (Level Zero), CUDA, [ROCm (HIP)](amd-linux.md#rocm-benchmarks), Vulkan or OpenCL.
 
 The column headings and HTML results show the Level Zero API version, the ROCm release that supplied HIP and the Vulkan and OpenCL API versions advertised by each GPU. The **Hardware** page lists the system Vulkan loader and OpenCL platform versions, which can differ from the GPU values. On narrow screens, select a test to see its version in the status line. If AI-Z cannot verify a version, it shows just the backend name.
@@ -40,7 +42,7 @@ Choose a **GEMM** row to measure dense matrix multiplication. Intel uses subgrou
 
 ## Run the suite
 
-`ai-z --benchmark` shows progress as it detects hardware and runs each available test. It prints the same results table as the Benchmarks page and returns to the shell. Use `ai-z --benchmark > results.txt` to save just the table. Progress stays visible on standard error.
+`ai-z benchmark` shows progress as it detects hardware and runs each available test. It prints the same results table as the Benchmarks page and returns to the shell. Use `ai-z benchmark > results.txt` to save just the table. Progress stays visible on standard error.
 
 On the Benchmarks page, press **1** to run all available tests, including those under collapsed devices. **Esc** stops the queue after the current test finishes. Benchmarks place load on the machine and can compete with training or inference. Pause other workloads when measuring a baseline.
 

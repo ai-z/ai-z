@@ -9,8 +9,8 @@
     <licenseUrl>https://github.com/ai-z/ai-z/blob/v@VERSION@/LICENSE</licenseUrl>
     <projectUrl>https://www.ai-z.org/</projectUrl>
     <iconUrl>https://www.ai-z.org/assets/logo.png</iconUrl>
-    <description>AI-Z monitors CPU, GPU, memory and LLM performance in a terminal and runs hardware benchmarks. This package extracts the portable Windows x64 release into the Chocolatey package directory and makes ai-z available on PATH.</description>
-    <summary>Terminal-based hardware monitoring and AI benchmarking.</summary>
+    <description>On Windows 11, ai-z opens an experimental desktop GUI. Use ai-z dmon to stream GPU metrics and ai-z benchmark to run the benchmark suite in a terminal on Windows 10 or 11. This package extracts the portable Windows x64 release into the Chocolatey package directory and makes ai-z available on PATH.</description>
+    <summary>Hardware monitoring and benchmarks with an experimental Windows 11 GUI.</summary>
     <releaseNotes>https://github.com/ai-z/ai-z/releases/tag/v@VERSION@</releaseNotes>
     <copyright>Copyright (c) 2020 Mathieu Poliquin</copyright>
     <tags>ai-z cpu gpu npu monitoring benchmark portable</tags>

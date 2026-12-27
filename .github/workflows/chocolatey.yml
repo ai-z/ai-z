@@ -84,9 +84,9 @@ jobs:
           if ($LASTEXITCODE -notin 0, 3010) { throw 'Visual C++ runtime installation failed' }
           choco install ai-z --source "$PWD/build/chocolatey" --version $env:VERSION --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw 'Installation failed' }
-          $info = ai-z --version
-          if ($LASTEXITCODE -ne 0 -or $info -notcontains "AI-Z $env:VERSION") {
-            throw "Unexpected ai-z --version output: $info"
+          $helpText = ai-z dmon --help
+          if ($LASTEXITCODE -ne 0 -or ($helpText -join "`n") -notmatch 'ai-z dmon') {
+            throw 'The installed command shim did not run dmon'
           }
           choco uninstall ai-z --yes --no-progress
           if ($LASTEXITCODE -ne 0 -or (Get-Command ai-z -ErrorAction SilentlyContinue)) {

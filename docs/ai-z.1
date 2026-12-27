@@ -7,9 +7,20 @@ ai-z \- performance timelines (CPU/GPU/Disk/PCIe) and benchmarks
 .br
 .B ai-z dmon
 .RI [ options ]
+.br
+.B ai-z benchmark
+.RI [ \-\-lang " TAG" ]
 .SH DESCRIPTION
+On Windows 11 x64, running
 .B ai-z
-is a terminal UI (TUI) application that displays performance timelines and runs quick benchmarks.
+without arguments opens the experimental desktop GUI. The Windows terminal commands are
+.B ai-z dmon
+and
+.BR "ai-z benchmark" .
+.PP
+On Linux,
+.B ai-z
+opens the terminal dashboard for monitoring and benchmarks.
 Use function keys (or the listed letter shortcuts) to switch views.
 .SH OPTIONS
 .TP
@@ -37,7 +48,7 @@ Write a JSON snapshot. Missing readings are omitted. For GPU entries,
 memory_activity is controller load and vram_util is occupied memory.
 The legacy mem_util field also reports occupied memory.
 .TP
-.BR \-\-benchmark
+.BR benchmark " (Linux alias: " \-\-benchmark )
 Run all available benchmarks, print the results table and exit.
 Progress goes to standard error so the table can be redirected separately.
 .TP

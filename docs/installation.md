@@ -1,8 +1,8 @@
 # Installation
 
-Install the standalone AI-Z app for the terminal dashboard and benchmarks. For numeric telemetry in a Linux script, follow the [Python guide](python.md). You can install both on the same machine.
+Install AI-Z for hardware monitoring and benchmarks. For numeric telemetry in a Linux script, follow the [Python guide](python.md). You can install both on the same machine.
 
-> **Upgrading from 0.4.0?** Install AI-Z 0.5.0 or later for the new dashboard shortcuts, redesigned Processes page, VRAM benchmarks and coding assistant tools. Check your installed version with `ai-z --version`.
+> **Upgrading from 0.4.0?** Install AI-Z 0.5.0 or later for the new dashboard shortcuts, redesigned Processes page, VRAM benchmarks and coding assistant tools. On Linux, check your installed version with `ai-z --version`.
 
 ## Ubuntu and Debian
 
@@ -56,19 +56,20 @@ To update, download the new archive and repeat the steps above.
 
 On Windows 10 or 11 x64, choose the [installer](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe) or [portable ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip). Extract the ZIP before running the portable version.
 
-On Windows 11 x64, open **AI-Z** from the Start menu. In a portable build with the desktop app, launch `gui\Aiz.Gui.exe` after extracting the whole ZIP. The Performance page shows live device readings. On the Benchmarks page, run the suite or open a saved AI-Z HTML report. For command-line features, run the following from the extracted folder.
+In preview builds for Windows 11 x64, running `ai-z` opens the **experimental desktop GUI**. Its interface and features are still under development. You can also launch it from the Start menu. Windows 10 and 11 support two terminal commands, `ai-z dmon` and `ai-z benchmark`. They use the same options and output as on Linux. From an extracted ZIP, run
 
 ```powershell
-.\ai-z.exe --help
+.\ai-z.exe dmon -c 2 -d 0.5 --csv
+.\ai-z.exe benchmark
 ```
 
 Use `.\ai-z.exe` in place of `ai-z` in the guides if the executable is outside your PATH.
 
 ## First launch
 
-Run `ai-z --version` and `ai-z --hardware` to check the installation. Then start `ai-z` and leave it open for a few samples. The available readings depend on your drivers. Try `ai-z --debug` to see simulated processes, timelines and inference.
+On Linux, run `ai-z --version` and `ai-z --hardware` to check the installation. Then start `ai-z` and leave it open for a few samples. The available readings depend on your drivers. Try `ai-z --debug` to see simulated processes, timelines and inference.
 
-For NVIDIA, the installed driver supplies NVML and the CUDA driver library. The CUDA matrix rows also need cuBLAS 11 or later. The other CUDA tests run without the CUDA Toolkit. See [AMD on Linux](amd-linux.md) for optional AMD SMI and ROCm (HIP) support. On Windows, `ai-z --diag-igcl-full` helps diagnose missing Intel graphics readings.
+For NVIDIA, the installed driver supplies NVML and the CUDA driver library. The CUDA matrix rows also need cuBLAS 11 or later. The other CUDA tests run without the CUDA Toolkit. See [AMD on Linux](amd-linux.md) for optional AMD SMI and ROCm (HIP) support.
 
 For Intel GPU benchmarks on 64-bit systems, the **oneAPI** column loads the Level Zero loader (`libze_loader.so.1` on Linux or `ze_loader.dll` on Windows) and requires a compatible Intel GPU driver. The program starts without them. The Ubuntu packages include the benchmark kernels and require no oneAPI toolkit. A source build can disable Level Zero benchmarks and Sysman support with `-DAI_Z_ENABLE_LEVEL_ZERO=OFF`.
 
@@ -93,6 +94,8 @@ cmake --build build --parallel 4 --config Release
 Use `./build/ai-z` in the rest of these guides to stay on this build. To omit OpenCL and Vulkan, skip their headers and add `-DAI_Z_ENABLE_OPENCL=OFF -DAI_Z_ENABLE_VULKAN=OFF` to the configure command.
 
 On Windows use Visual Studio 2022 with Desktop development with C++, Git and CMake. In a Developer PowerShell window, run
+
+The Windows x64 GUI build also uses the .NET SDK pinned in `gui/win/global.json`.
 
 ```powershell
 git clone --recurse-submodules https://github.com/ai-z/ai-z.git
