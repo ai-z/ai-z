@@ -19,6 +19,7 @@
 #include <intrin.h>
 
 #include <cmath>
+#include <map>
 #include <iomanip>
 #include <optional>
 #include <sstream>
@@ -57,8 +58,15 @@ static std::string readRegString(const wchar_t* keyPath, const wchar_t* valueNam
 }
 
 static std::string probeOsPrettyNameWindows() {
-  const auto name = readRegString(L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"ProductName");
+  auto name = readRegString(L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"ProductName");
   const auto display = readRegString(L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"DisplayVersion");
+  // CurrentVersion can retain the Windows 10 marketing name after an upgrade.
+  if (name.starts_with("Windows 10")) {
+    const auto build = readRegString(L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"CurrentBuildNumber");
+    unsigned number{};
+    if (std::from_chars(build.data(), build.data() + build.size(), number).ec == std::errc{} && number >= 22000)
+      name.replace(0, 10, "Windows 11");
+  }
   if (!name.empty() && !display.empty()) return name + " " + display;
   if (!name.empty()) return name;
   return "Windows";
@@ -209,6 +217,30 @@ static std::vector<DxgiGpuInfo> probeDxgiGpus() {
 
   factory->Release();
   return gpus;
+}
+
+std::vector<std::optional<uint64_t>> windowsNvmlLuids(unsigned count) {
+  std::vector<std::optional<uint64_t>> result(count);
+  if (!count) return result;
+  using Slot = std::array<unsigned, 3>;
+  std::map<Slot, std::vector<unsigned>> nvml;
+  std::map<Slot, std::vector<uint64_t>> windows;
+  for (unsigned i = 0; i < count; ++i) {
+    const auto pci = bench::parsePciAddress(readNvmlPciBusIdForGpu(i).value_or(""));
+    if (pci) nvml[{(*pci)[1], (*pci)[2], (*pci)[3]}].push_back(i);
+  }
+  for (const auto& adapter : probeDxgiGpus()) {
+    if (!adapter.adapterLuid || adapter.vendorId != 0x10de) continue;
+    LUID luid{adapter.adapterLuid->lowPart, adapter.adapterLuid->highPart};
+    if (const auto slot = queryWindowsAdapterAddress(luid))
+      windows[*slot].push_back(bench::readLuid(&luid));
+  }
+  for (const auto& [slot, indices] : nvml) {
+    const auto matched = windows.find(slot);
+    if (indices.size() == 1 && matched != windows.end() && matched->second.size() == 1)
+      result[indices.front()] = matched->second.front();
+  }
+  return result;
 }
 
 GpuInventory detectGpus() {

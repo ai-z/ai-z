@@ -2,7 +2,7 @@
 #include "dmon_columns.h"
 #include "hw/nvidia_specs.h"
 #include "metrics/intel_gpu.h"
-#include "tui/ncurses_sampler.h"
+#include "metrics/gpu_reader.h"
 
 #include <aiz/config/config.h>
 
@@ -311,7 +311,7 @@ enum class Line { Headings, Units, Sample };
 // Each column defines its heading, unit and value together so metric selection
 // cannot put the data and headings in different orders.
 std::string row(const Options& opts, Line line, const std::tm& stamp = {}, unsigned index = 0,
-                const ncurses::GpuTelemetry& gpu = {}) {
+                const metrics::GpuTelemetry& gpu = {}) {
   std::ostringstream out;
   const bool header = line != Line::Sample;
   if (!opts.csv) out << (header ? "# " : "  ");
@@ -468,7 +468,7 @@ int monitor(const Options& opts, const GpuInventory& inventory, const ReadGpu& r
 
   using namespace std::chrono;
   auto next = steady_clock::now();
-  const ncurses::GpuTelemetry missing;
+  const metrics::GpuTelemetry missing;
   std::size_t rows = 0;
   for (unsigned round = 0; !interrupted; ++round) {
     if (opts.header && (round == 0 || (opts.repeatHeader && !opts.csv && rows >= 20))) {
@@ -522,7 +522,7 @@ int run(int argc, char** argv) {
   const auto selected = [&](char group) { return opts.groups.find(group) != std::string::npos; };
   if (selected('i')) configureIntelEuProfiling(Config::load().intelEuProfiling);
   const auto inventory = detectBenchmarkGpus();
-  ncurses::GpuReader reader(inventory.nvmlCount, inventory.drm,
+  metrics::GpuReader reader(inventory.nvmlCount, inventory.drm,
                             {.smActivity = selected('u'),
                              .pcieTraffic = selected('t') || selected('x'),
                              .intelBandwidth = selected('i'), .intelRas = selected('e') || selected('q'),

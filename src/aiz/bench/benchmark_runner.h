@@ -1,12 +1,18 @@
 #pragma once
 
 #include <aiz/bench/bench.h>
+#include <aiz/bench/report.h>
 
 #include <cmath>
 #include <exception>
 #include <new>
+#include <utility>
 
 namespace aiz::bench {
+
+using ProgressCallback = void (*)(std::size_t current, std::size_t total,
+                                  const std::string& device, const std::string& test);
+std::optional<BenchReport> runReportIn(const std::string& directory, ProgressCallback progress = nullptr);
 
 // A failure belongs to one measurement. Preserve earlier results and keep
 // the rest of the queue runnable, including in the headless report.
@@ -26,13 +32,11 @@ inline BenchResult run(IBenchmark& test) {
   }
 }
 
-inline std::string reportResult(IBenchmark& test) {
-  if (!test.isAvailable()) {
-    const auto why = test.unavailableReason();
-    return why.empty() ? "n/a" : "n/a (" + why + ")";
-  }
-  const auto result = run(test);
-  return result.ok ? result.summary : "FAIL: " + result.summary;
+inline BenchMeasurement measure(const BenchSpec& spec) {
+  const bool available = spec.benchmark && spec.benchmark->isAvailable();
+  auto outcome = available ? run(*spec.benchmark)
+                           : BenchResult{false, spec.benchmark ? spec.benchmark->unavailableReason() : ""};
+  return {spec.metric, spec.backend, spec.version, available, std::move(outcome)};
 }
 
 // Create a distinct HTML file even if another export uses the same prefix.

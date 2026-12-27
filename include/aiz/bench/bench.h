@@ -14,6 +14,7 @@ struct BenchResult {
   std::optional<double> rate = std::nullopt;
   std::optional<double> txGBps = std::nullopt;
   bool emulated = false;
+  std::string workload{};  // Conditions that must match for a device comparison.
 };
 
 class IBenchmark {

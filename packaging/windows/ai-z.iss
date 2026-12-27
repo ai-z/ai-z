@@ -35,6 +35,7 @@ AppUpdatesURL={#AppURL}
 DefaultDirName={autopf}\{#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+ChangesEnvironment=yes
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
 #if IconFile != ""
@@ -54,24 +55,91 @@ Name: "desktopicon"; Description: "Create a &desktop icon"; GroupDescription: "A
 Source: "{#SourceDir}\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-; Use Windows Terminal (wt.exe) to launch ai-z for better terminal support
-; Falls back to direct execution if wt.exe is not found
-; IconFilename uses the embedded icon from the exe
-Name: "{autoprograms}\\{#AppDisplayName}"; Filename: "{localappdata}\\Microsoft\\WindowsApps\\wt.exe"; Parameters: "-d ""{app}"" -- ""{app}\\{#AppExeName}"""; IconFilename: "{app}\\{#AppExeName}"; Check: WindowsTerminalExists
-Name: "{autoprograms}\\{#AppDisplayName}"; Filename: "{app}\\{#AppExeName}"; IconFilename: "{app}\\{#AppExeName}"; Check: not WindowsTerminalExists
-Name: "{autodesktop}\\{#AppDisplayName}"; Filename: "{localappdata}\\Microsoft\\WindowsApps\\wt.exe"; Parameters: "-d ""{app}"" -- ""{app}\\{#AppExeName}"""; IconFilename: "{app}\\{#AppExeName}"; Tasks: desktopicon; Check: WindowsTerminalExists
-Name: "{autodesktop}\\{#AppDisplayName}"; Filename: "{app}\\{#AppExeName}"; IconFilename: "{app}\\{#AppExeName}"; Tasks: desktopicon; Check: not WindowsTerminalExists
+Name: "{autoprograms}\{#AppDisplayName}"; Filename: "{app}\gui\Aiz.Gui.exe"; Check: IsWindows11
+Name: "{autodesktop}\{#AppDisplayName}"; Filename: "{app}\gui\Aiz.Gui.exe"; Tasks: desktopicon; Check: IsWindows11
+Name: "{autoprograms}\{#AppDisplayName}"; Filename: "{app}\{#AppExeName}"; Parameters: "dmon"; Check: not IsWindows11
+Name: "{autodesktop}\{#AppDisplayName}"; Filename: "{app}\{#AppExeName}"; Parameters: "dmon"; Tasks: desktopicon; Check: not IsWindows11
 
 [Run]
-; Post-install run: prefer Windows Terminal if available
-Filename: "{localappdata}\\Microsoft\\WindowsApps\\wt.exe"; Parameters: "-d ""{app}"" -- ""{app}\\{#AppExeName}"""; Description: "Run {#AppDisplayName}"; Flags: nowait postinstall skipifsilent; Check: WindowsTerminalExists
-Filename: "{app}\\{#AppExeName}"; Description: "Run {#AppDisplayName}"; Flags: nowait postinstall skipifsilent; Check: not WindowsTerminalExists
+Filename: "{app}\gui\Aiz.Gui.exe"; Description: "Run {#AppDisplayName}"; Flags: nowait postinstall skipifsilent; Check: IsWindows11
+Filename: "{app}\{#AppExeName}"; Parameters: "dmon"; Description: "Run the {#AppDisplayName} GPU monitor"; Flags: nowait postinstall skipifsilent; Check: not IsWindows11
 
 [Code]
-function WindowsTerminalExists: Boolean;
+// Manage only the user PATH entry that this installer added.
+const
+  EnvKey = 'Environment';
+  InstallState = 'Software\AI-Z\Installer';
+
+function IsWindows11: Boolean;
 var
-  WTPath: String;
+  Version: TWindowsVersion;
 begin
-  WTPath := ExpandConstant('{localappdata}\Microsoft\WindowsApps\wt.exe');
-  Result := FileExists(WTPath);
+  GetWindowsVersionEx(Version);
+  Result := Version.Build >= 22000;
+end;
+
+function SameDirectory(const A, B: String): Boolean;
+begin
+  Result := CompareText(RemoveBackslashUnlessRoot(RemoveQuotes(Trim(A))),
+                        RemoveBackslashUnlessRoot(RemoveQuotes(Trim(B)))) = 0;
+end;
+
+function UpdateUserPath(const Directory: String; AddEntry: Boolean): Boolean;
+var
+  Path, Part, Updated: String;
+  Start, Stop: Integer;
+  Found, First: Boolean;
+begin
+  RegQueryStringValue(HKCU, EnvKey, 'Path', Path);
+  Start := 1;
+  Found := False;
+  First := True;
+  Updated := '';
+  repeat
+    Stop := Start;
+    while (Stop <= Length(Path)) and (Path[Stop] <> ';') do
+      Stop := Stop + 1;
+    Part := Copy(Path, Start, Stop - Start);
+    if SameDirectory(Part, Directory) then
+      Found := True
+    else begin
+      if not First then Updated := Updated + ';';
+      First := False;
+      Updated := Updated + Part;
+    end;
+    Start := Stop + 1;
+  until Stop > Length(Path);
+  Result := False;
+  if AddEntry and (not Found) then begin
+    if (Path <> '') and (Copy(Path, Length(Path), 1) <> ';') then Path := Path + ';';
+    Result := RegWriteExpandStringValue(HKCU, EnvKey, 'Path', Path + Directory);
+  end else if (not AddEntry) and Found then
+    Result := RegWriteExpandStringValue(HKCU, EnvKey, 'Path', Updated);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Directory, Previous: String;
+begin
+  if CurStep <> ssPostInstall then Exit;
+  Directory := ExpandConstant('{app}');
+  if RegQueryStringValue(HKCU, InstallState, 'PathEntry', Previous) and
+     (not SameDirectory(Previous, Directory)) then begin
+    UpdateUserPath(Previous, False);
+    RegDeleteValue(HKCU, InstallState, 'PathEntry');
+  end;
+  if UpdateUserPath(Directory, True) then
+    RegWriteStringValue(HKCU, InstallState, 'PathEntry', Directory);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Directory: String;
+begin
+  if (CurUninstallStep = usPostUninstall) and
+     RegQueryStringValue(HKCU, InstallState, 'PathEntry', Directory) then begin
+    UpdateUserPath(Directory, False);
+    RegDeleteValue(HKCU, InstallState, 'PathEntry');
+    RegDeleteKeyIfEmpty(HKCU, InstallState);
+  end;
 end;

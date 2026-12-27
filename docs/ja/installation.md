@@ -1,8 +1,8 @@
 # インストール
 
-ターミナルのダッシュボードとベンチマークには単体版の AI-Z をインストールします。Linux スクリプトで測定値を取得する場合は [Python ガイド](python.md)をご覧ください。両方を同じマシンにインストールできます。
+ハードウェアの監視とベンチマークには単体版の AI-Z をインストールします。Linux スクリプトで測定値を取得する場合は [Python ガイド](python.md)をご覧ください。両方を同じマシンにインストールできます。
 
-> **0.4.0 から更新する場合** AI-Z 0.5.0 以降で新しいショートカット、刷新したプロセス画面、VRAM ベンチマーク、コーディング支援機能が使えます。現在のバージョンは `ai-z --version` で確認できます。
+> **0.4.0 から更新する場合** AI-Z 0.5.0 以降で新しいショートカット、刷新したプロセス画面、VRAM ベンチマーク、コーディング支援機能が使えます。Linux では現在のバージョンを `ai-z --version` で確認できます。
 
 ## Ubuntu と Debian {#ubuntu-and-debian}
 
@@ -54,19 +54,22 @@ install -Dm755 ai-z-linux-amd64/ai-z "$HOME/.local/bin/ai-z"
 
 ## Windows {#windows}
 
-Windows 10 または 11 x64 では[インストーラー](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe)か[ポータブル版 ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip) を選びます。ZIP は先に展開してください。実行ファイルのあるフォルダーで PowerShell を開き、次を実行します。
+Windows 10 または 11 x64 では[インストーラー](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe)か[ポータブル版 ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip) を選びます。ZIP は先に展開してください。
+
+Windows 11 x64 向けのプレビュー版では `ai-z` を実行すると**実験段階のデスクトップ GUI** が開きます。画面と機能は開発中です。スタートメニューからも起動できます。Windows 10 と 11 で使えるターミナルコマンドは `ai-z dmon` と `ai-z benchmark` の 2 つで、オプションと出力は Linux と共通です。ZIP の展開先で次を実行します。
 
 ```powershell
-.\ai-z.exe
+.\ai-z.exe dmon -c 2 -d 0.5 --csv
+.\ai-z.exe benchmark
 ```
 
 実行ファイルに PATH が通っていない場合は、ガイドの `ai-z` を `.\ai-z.exe` に読み替えてください。
 
 ## 初回起動 {#first-launch}
 
-`ai-z --version` と `ai-z --hardware` でインストールを確認します。`ai-z` を起動し、数回のサンプリングを待ちます。取得できる指標はドライバーによって異なります。`ai-z --debug` でプロセス、時系列グラフ、推論のデモを試せます。
+Linux では `ai-z --version` と `ai-z --hardware` でインストールを確認します。`ai-z` を起動し、数回のサンプリングを待ちます。取得できる指標はドライバーによって異なります。`ai-z --debug` でプロセス、時系列グラフ、推論のデモを試せます。
 
-NVIDIA ドライバーには NVML と CUDA ドライバーライブラリが含まれます。CUDA の行列テストには cuBLAS 11 以降も必要です。その他の CUDA テストは CUDA Toolkit なしで動作します。オプションの AMD SMI と ROCm (HIP) については [Linux での AMD GPU の利用](amd-linux.md)をご覧ください。Windows で Intel GPU の値が欠ける場合は `ai-z --diag-igcl-full` で診断できます。
+NVIDIA ドライバーには NVML と CUDA ドライバーライブラリが含まれます。CUDA の行列テストには cuBLAS 11 以降も必要です。その他の CUDA テストは CUDA Toolkit なしで動作します。オプションの AMD SMI と ROCm (HIP) については [Linux での AMD GPU の利用](amd-linux.md)をご覧ください。
 
 64 ビット環境の Intel GPU テストでは、**oneAPI** 列が Level Zero ローダー（Linux は `libze_loader.so.1`、Windows は `ze_loader.dll`）を読み込みます。対応する Intel GPU ドライバーも必要です。どちらもなくてもアプリは起動します。Ubuntu パッケージにはテスト用カーネルが含まれ、oneAPI ツールキットは不要です。ソースビルドでは `-DAI_Z_ENABLE_LEVEL_ZERO=OFF` で Level Zero テストと Sysman を無効にできます。
 
@@ -91,6 +94,8 @@ cmake --build build --parallel 4 --config Release
 以降の手順でこのビルドを使うには `./build/ai-z` を実行します。OpenCL と Vulkan を省く場合はヘッダーをインストールせず、構成コマンドに `-DAI_Z_ENABLE_OPENCL=OFF -DAI_Z_ENABLE_VULKAN=OFF` を追加します。
 
 Windows では Visual Studio 2022 の「C++ によるデスクトップ開発」、Git、CMake を用意し、Developer PowerShell で次を実行します。
+
+Windows x64 GUI のビルドには `gui/win/global.json` で指定した .NET SDK も必要です。
 
 ```powershell
 git clone --recurse-submodules https://github.com/ai-z/ai-z.git

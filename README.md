@@ -4,7 +4,7 @@
 [![CI (Linux)](https://github.com/ai-z/ai-z/actions/workflows/ci-linux.yml/badge.svg?branch=master)](https://github.com/ai-z/ai-z/actions/workflows/ci-linux.yml)
 [![CI (Windows)](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml/badge.svg?branch=master)](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml)
 
-Terminal app for real-time monitoring of CPU/NPU/GPU performance timelines and AI related benchmarks. Supports AMD/Intel/NVIDIA. Provides many metrics all in one app to provide a holistic view including PCIE bandwidth, GPU Memory Controller usage, hottest core utilization, disk, network. Benchmarks CUDA, Vulkan, OpenCL and ONNX
+AI-Z provides a Linux terminal dashboard and an experimental Windows 11 desktop app for real-time monitoring of CPU/NPU/GPU performance timelines and AI related benchmarks. Supports AMD/Intel/NVIDIA. Provides many metrics all in one app to provide a holistic view including PCIE bandwidth, GPU Memory Controller usage, hottest core utilization, disk, network. Benchmarks CUDA, Vulkan, OpenCL and ONNX
 
 | N/GPU   | Linux | Windows |
 |-------|:-----:|:-------:|
@@ -51,7 +51,7 @@ Requires glibc 2.34 or newer and the GCC 12 runtime libraries or newer. See [Lin
 
 ### Windows 10/11
 
-Download either the portable ZIP or the installer from the latest GitHub Release:
+For released builds, download the portable ZIP or installer from GitHub. To try the experimental GUI before its first release, download the ZIP artifact from a successful [Windows CI run](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml).
 
 [Latest GitHub Release](https://github.com/ai-z/ai-z/releases/latest)
 
@@ -60,8 +60,15 @@ Direct downloads (always point at the latest release):
 - [Portable ZIP (x64)](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip)
 - [Installer (x64)](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe)
 
-- Portable: unzip and run `ai-z.exe`
+- Portable on Windows 11 x64: extract the entire ZIP and run `ai-z.exe` to open the **experimental GUI**. Its interface and features are still under development.
 - Installer: run `ai-z-windows-x64-setup.exe`
+
+In a Windows 11 terminal, the preview's `ai-z` opens the GUI and returns to the prompt. Windows 10 and 11 support two terminal commands, with the same options and output as Linux. From the extracted folder in PowerShell, run:
+
+```powershell
+.\ai-z.exe dmon -c 2 -d 0.5 --csv
+.\ai-z.exe benchmark
+```
 
 #### Intel GPU metrics
 
@@ -82,9 +89,9 @@ On Intel Arc/Iris GPUs, metrics are queried via Intel Graphics Control Library (
 
 **Troubleshooting:**
 1. Update to the latest Intel GPU driver.
-2. Run `ai-z.exe --diag-igcl-full` to verify IGCL is working and see available metrics.
+2. Run `ai-z dmon -s uciq -c 3` to inspect the counters available from your Intel driver.
 
-## Per-CPU meters
+## Linux terminal dashboard
 
 Press `4` and select [H. Bars](docs/monitoring.md#compare-live-bars-and-timelines) to see an htop-style usage meter for each logical CPU, including SMT threads. Use `PgUp` and `PgDn` when the meters span multiple pages. The **CPU usage** toggle in the **H. Bars** settings controls both the per-CPU meters and the aggregate CPU bar.
 
@@ -142,6 +149,7 @@ sudo apt install ./ai-z_0.1.0_amd64.deb
 ### Windows
 
 **Prerequisites:**
+- The x64 .NET SDK pinned in `gui/win/global.json` for the experimental GUI
 - Visual Studio 2022 with C++ development tools
 - CMake 3.16+
 - Git
@@ -169,7 +177,4 @@ cmake --build build --config Release
 .\build\Release\ai-z.exe
 ```
 
-The TUI application will launch in your terminal. Use:
-- Arrow keys or vim-style keys to navigate
-- `q` or `Ctrl+C` to quit
-- Check the UI for additional keyboard shortcuts
+This launches the experimental GUI on Windows 11 x64. Use `.\build\Release\ai-z.exe dmon --help` to list monitoring options or `.\build\Release\ai-z.exe benchmark` to run the benchmark suite in the terminal.

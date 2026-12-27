@@ -25,6 +25,8 @@ struct GpuInventory {
 #if defined(AI_Z_PLATFORM_WINDOWS)
 // DXGI adapters also carry their LUID for per-device telemetry.
 GpuInventory detectGpus();
+// DXGI session identities for NVML adapters, matched by unambiguous PCI address.
+std::vector<std::optional<uint64_t>> windowsNvmlLuids(unsigned count);
 #else
 inline GpuInventory detectGpus() {
   return {nvmlGpuCount().value_or(0), enumerateLinuxGpus()};

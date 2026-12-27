@@ -1171,7 +1171,7 @@ TEST_CASE("Help places the full CLI parameter list beside the page shortcuts") {
     aiz::renderFrame(frame, {width, 24}, state, cfg, false);
     REQUIRE(showsReading(frame, L"AI-Z ", L"Params:"));
     REQUIRE(!shows(frame, L"Options:"));
-    REQUIRE(shows(frame, L"Windows diagnostics:"));
+    REQUIRE(!shows(frame, L"Windows diagnostics:"));
     REQUIRE(shows(frame, L"3 DMON"));
     REQUIRE(shows(frame, L"4 Custom"));
     REQUIRE(shows(frame, L"6 LLM"));
@@ -1184,16 +1184,15 @@ TEST_CASE("Help places the full CLI parameter list beside the page shortcuts") {
     }
     for (const auto* syntax : {L"--debug", L"--view FILE", L"--check-view FILE", L"--lang TAG",
                                L"--agent guide|prompt|paths|schema|defaults", L"--help, -h", L"--version",
-                               L"dmon [options]", L"--hardware", L"--benchmark", L"--bench-report", L"--snapshot", L"--format FMT",
-                               L"--snapshot-loop [MS]", L"--diag-pcie", L"--diag-adlx", L"--diag-igcl",
-                               L"--diag-igcl-full", L"--diag-d3dkmt", L"--diag-pdh-gpu"})
+                               L"dmon [options]", L"--hardware", L"benchmark", L"--bench-report", L"--snapshot", L"--format FMT",
+                               L"--snapshot-loop [MS]"})
       REQUIRE(shows(frame, syntax));
     aiz::applyCommand(state, cfg, aiz::Command::HelpPageDown, {width, 24});
     aiz::renderFrame(frame, {width, 24}, state, cfg, false);
     REQUIRE(shows(frame, L"P Pin"));
     REQUIRE(shows(frame, L"F2 Hardware"));
     REQUIRE(shows(frame, L"Params:"));
-    REQUIRE(shows(frame, L"--diag-pdh-gpu"));
+    REQUIRE(shows(frame, L"--snapshot-loop [MS]"));
     aiz::applyCommand(state, cfg, aiz::Command::HelpPageUp, {width, 24});
   }
 }
@@ -1215,7 +1214,7 @@ TEST_CASE("Help keeps parameters reachable on narrow and short screens") {
   press(aiz::Command::HelpPageDown);
   REQUIRE(shows(frame, L"--snapshot-loop [MS]"));
   press(aiz::Command::HelpPageDown);
-  REQUIRE(shows(frame, L"--diag-pdh-gpu"));
+  REQUIRE(shows(frame, L"--snapshot-loop [MS]"));
   REQUIRE(shows(frame, L"Esc: back"));
   press(aiz::Command::NextSection);
   REQUIRE(shows(frame, L"Pages:"));
@@ -1224,7 +1223,7 @@ TEST_CASE("Help keeps parameters reachable on narrow and short screens") {
   REQUIRE(showsReading(frame, L"Monitor CPU", L"--debug"));
   press(aiz::Command::HelpPageDown);
   press(aiz::Command::HelpPageDown);
-  REQUIRE(shows(frame, L"--diag-pdh-gpu"));
+  REQUIRE(shows(frame, L"--snapshot-loop [MS]"));
   press(aiz::Command::HelpPageUp);
   REQUIRE(shows(frame, L"--snapshot-loop [MS]"));
   press(aiz::Command::HelpPageUp);

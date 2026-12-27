@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <data name="Benchmarks" xml:space="preserve"><value>Benchmarks</value></data>
+  <data name="CPU" xml:space="preserve"><value>CPU</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="ChartName" xml:space="preserve"><value>{0} GPU utilization, {1}. Past 60 seconds.</value></data>
+  <data name="Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Connect" xml:space="preserve"><value>Connect</value></data>
+  <data name="Connecting" xml:space="preserve"><value>Connecting…</value></data>
+  <data name="Detecting" xml:space="preserve"><value>Detecting hardware…</value></data>
+  <data name="EndFailed" xml:space="preserve"><value>Could not end the process</value></data>
+  <data name="EndMessage" xml:space="preserve"><value>Process {0} will be terminated. Unsaved work may be lost.</value></data>
+  <data name="EndTitle" xml:space="preserve"><value>End {0}?</value></data>
+  <data name="EndpointInvalid" xml:space="preserve"><value>Enter an HTTP or HTTPS endpoint.</value></data>
+  <data name="Endtask" xml:space="preserve"><value>End task</value></data>
+  <data name="GPU" xml:space="preserve"><value>GPU</value></data>
+  <data name="GPUmemory" xml:space="preserve"><value>GPU memory</value></data>
+  <data name="Generation" xml:space="preserve"><value>Generation</value></data>
+  <data name="Hardware" xml:space="preserve"><value>Hardware</value></data>
+  <data name="IOread" xml:space="preserve"><value>I/O read</value></data>
+  <data name="IOwrite" xml:space="preserve"><value>I/O write</value></data>
+  <data name="Inference" xml:space="preserve"><value>Inference</value></data>
+  <data name="InvalidReport" xml:space="preserve"><value>Choose an AI-Z HTML benchmark report.</value></data>
+  <data name="Label60secondsago.Text" xml:space="preserve"><value>60 seconds ago</value></data>
+  <data name="LabelAdapters.Header" xml:space="preserve"><value>Graphics adapter</value></data>
+  <data name="LabelBoardpower.Text" xml:space="preserve"><value>Board power</value></data>
+  <data name="LabelCPU.Text" xml:space="preserve"><value>CPU</value></data>
+  <data name="LabelComputecopy.Text" xml:space="preserve"><value>Compute / copy</value></data>
+  <data name="LabelConnectButton.Content" xml:space="preserve"><value>Connect</value></data>
+  <data name="LabelCoreclock.Text" xml:space="preserve"><value>Core clock</value></data>
+  <data name="LabelDedicatedGPUmemory.Text" xml:space="preserve"><value>Dedicated GPU memory</value></data>
+  <data name="LabelEndTask.Content" xml:space="preserve"><value>End task</value></data>
+  <data name="LabelEndpoint.Header" xml:space="preserve"><value>Inference endpoint</value></data>
+  <data name="LabelFast200ms.Content" xml:space="preserve"><value>Fast · 200 ms</value></data>
+  <data name="LabelGPUmemory.Text" xml:space="preserve"><value>GPU memory</value></data>
+  <data name="LabelGPUutilization.Text" xml:space="preserve"><value>GPU utilization</value></data>
+  <data name="LabelMemory.Text" xml:space="preserve"><value>Memory</value></data>
+  <data name="LabelNavBenchmarks.Content" xml:space="preserve"><value>Benchmarks</value></data>
+  <data name="LabelNavHardware.Content" xml:space="preserve"><value>Hardware</value></data>
+  <data name="LabelNavInference.Content" xml:space="preserve"><value>Inference</value></data>
+  <data name="LabelNavOverview.Content" xml:space="preserve"><value>Overview</value></data>
+  <data name="LabelNavPerformance.Content" xml:space="preserve"><value>Performance</value></data>
+  <data name="LabelNavProcesses.Content" xml:space="preserve"><value>Processes</value></data>
+  <data name="LabelNormal500ms.Content" xml:space="preserve"><value>Normal · 500 ms</value></data>
+  <data name="LabelNow.Text" xml:space="preserve"><value>Now</value></data>
+  <data name="LabelOpenReport.Content" xml:space="preserve"><value>Open benchmark report…</value></data>
+  <data name="LabelPCIereceivesend.Text" xml:space="preserve"><value>PCIe receive / send</value></data>
+  <data name="LabelPageTitle.Text" xml:space="preserve"><value>Performance</value></data>
+  <data name="LabelRefreshHardware.Content" xml:space="preserve"><value>Refresh hardware</value></data>
+  <data name="LabelSearch.PlaceholderText" xml:space="preserve"><value>Filter by name or PID</value></data>
+  <data name="LabelSharedGPUmemory.Text" xml:space="preserve"><value>Shared GPU memory</value></data>
+  <data name="LabelSlow2s.Content" xml:space="preserve"><value>Slow · 2 s</value></data>
+  <data name="LabelStatus.Text" xml:space="preserve"><value>Detecting hardware…</value></data>
+  <data name="LabelTemperature.Text" xml:space="preserve"><value>Temperature</value></data>
+  <data name="LastSample" xml:space="preserve"><value>Last sample at {0:T}</value></data>
+  <data name="Memory" xml:space="preserve"><value>Memory</value></data>
+  <data name="Name" xml:space="preserve"><value>Name</value></data>
+  <data name="NoAdapters" xml:space="preserve"><value>No graphics adapters detected.</value></data>
+  <data name="NoEndpoint" xml:space="preserve"><value>No inference server is reporting metrics. Enter an endpoint or configure one in AI-Z settings.</value></data>
+  <data name="Now" xml:space="preserve"><value>Now</value></data>
+  <data name="Overview" xml:space="preserve"><value>Overview</value></data>
+  <data name="PID" xml:space="preserve"><value>PID</value></data>
+  <data name="Performance" xml:space="preserve"><value>Performance</value></data>
+  <data name="Processes" xml:space="preserve"><value>Processes</value></data>
+  <data name="ProcessesCount" xml:space="preserve"><value>{0} of {1} processes</value></data>
+  <data name="Prompt" xml:space="preserve"><value>Prompt</value></data>
+  <data name="Queued" xml:space="preserve"><value>Queued</value></data>
+  <data name="ReadFailed" xml:space="preserve"><value>Could not read telemetry.</value></data>
+  <data name="ReportFailed" xml:space="preserve"><value>Could not read the report</value></data>
+  <data name="Temperature" xml:space="preserve"><value>Temperature</value></data>
+  <data name="Updated" xml:space="preserve"><value>Updated {0:T}</value></data>
+  <data name="Workingset" xml:space="preserve"><value>Working set</value></data>
+  <data name="Unavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="RunBenchmark.Content" xml:space="preserve"><value>Run benchmarks</value></data>
+  <data name="RunBenchmarks" xml:space="preserve"><value>Run benchmarks</value></data>
+  <data name="RunStopped" xml:space="preserve"><value>Benchmark run stopped</value></data>
+  <data name="SavedReport" xml:space="preserve"><value>Saved report</value></data>
+  <data name="NoReportTitle.Text" xml:space="preserve"><value>No benchmark results yet</value></data>
+  <data name="NoReportHelp.Text" xml:space="preserve"><value>Run the benchmark suite or open a saved AI-Z report.</value></data>
+  <data name="CompareDevices.Text" xml:space="preserve"><value>Compare devices</value></data>
+  <data name="DeviceResults.Text" xml:space="preserve"><value>Device results</value></data>
+  <data name="Results" xml:space="preserve"><value>Results</value></data>
+  <data name="MeasurementCount" xml:space="preserve"><value>{0} of {1} tests returned measurements</value></data>
+  <data name="OtherResults" xml:space="preserve"><value>Unavailable or failed tests ({0})</value></data>
+  <data name="ReportGenerated" xml:space="preserve"><value>Report from {0:g}</value></data>
+  <data name="RunningSuite" xml:space="preserve"><value>Running the benchmark suite…</value></data>
+  <data name="SuiteFailed" xml:space="preserve"><value>The benchmark worker exited with code {0}.</value></data>
+  <data name="SeriesUtil.Content" xml:space="preserve"><value>GPU utilization</value></data>
+  <data name="SeriesMemory.Content" xml:space="preserve"><value>Dedicated GPU memory</value></data>
+  <data name="SeriesPower.Content" xml:space="preserve"><value>Board power</value></data>
+  <data name="ChartKeys" xml:space="preserve"><value>Use the left and right arrow keys to inspect samples.</value></data>
+  <data name="ResizeColumn" xml:space="preserve"><value>Resize {0} column</value></data>
+  <data name="Descending" xml:space="preserve"><value>descending</value></data>
+  <data name="Ascending" xml:space="preserve"><value>ascending</value></data>
+  <data name="LocateFile.Content" xml:space="preserve"><value>Open file location</value></data>
+  <data name="LocationUnavailable" xml:space="preserve"><value>File location unavailable</value></data>
+  <data name="SuiteStep" xml:space="preserve"><value>Test {0} of {1}   ·   {2}   ·   {3}</value></data>
+  <data name="ComputeTests" xml:space="preserve"><value>Compute</value></data>
+  <data name="MemoryTransfers" xml:space="preserve"><value>Memory and transfers</value></data>
+  <data name="OtherTests" xml:space="preserve"><value>Other measurements</value></data>
+  <data name="MeasurementDetails.Content" xml:space="preserve"><value>Show details</value></data>
+  <data name="Emulated" xml:space="preserve"><value>emulated</value></data>
+</root>

@@ -1,0 +1,47 @@
+#include "benchmark_cli.h"
+#include "tui/ncurses_bench_rows.h"
+
+#include <aiz/config/config.h>
+#include <aiz/i18n.h>
+
+#include <clocale>
+#include <cstdlib>
+#include <iostream>
+#include <string_view>
+
+namespace aiz::cli {
+
+int runBenchmark(int argc, char** argv) {
+  constexpr std::string_view usage = "Usage: ai-z benchmark [--lang TAG]\n";
+  std::string_view language;
+  for (int i = 0; i < argc; ++i) {
+    const std::string_view arg = argv[i];
+    if (arg == "-h" || arg == "--help") {
+      std::cout << usage << "Run all available benchmarks. Progress goes to stderr and the results table to stdout.\n";
+      return 0;
+    }
+    if (arg == "--lang" && i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("-")) {
+      language = argv[++i];
+    } else if (arg.starts_with("--lang=")) {
+      language = arg.substr(7);
+    } else {
+      std::cerr << usage;
+      return 1;
+    }
+    if (language.empty()) {
+      std::cerr << usage;
+      return 1;
+    }
+  }
+  const auto config = Config::load();
+  if (language.empty()) {
+    if (const char* env = std::getenv("AI_Z_LANG")) language = env;
+  }
+  std::setlocale(LC_CTYPE, "");
+  i18n::setLanguageTag(language.empty() ? (config.language.empty() ? i18n::systemLanguageTag() : config.language)
+                                        : std::string(language));
+  std::cout << ncurses::runBenchmarkTable();
+  return std::cout.flush() ? 0 : 1;
+}
+
+}  // namespace aiz::cli

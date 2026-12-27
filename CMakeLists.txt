@@ -76,6 +76,14 @@ option(AI_Z_ENABLE_LEVEL_ZERO "Enable Intel Level Zero backend" ON)
 option(AI_Z_ENABLE_SYCL "Enable SYCL/oneAPI backend" OFF)
 option(AI_Z_ENABLE_WARNINGS "Enable -Wall/-Wextra style warnings" OFF)
 option(AI_Z_BUILD_CLI "Build the ai-z CLI executable (requires FTXUI)" ON)
+set(AI_Z_WINDOWS_X64 OFF)
+if (AI_Z_PLATFORM_WINDOWS AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
+    NOT CMAKE_VS_PLATFORM_NAME MATCHES "^ARM" AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+  set(AI_Z_WINDOWS_X64 ON)
+endif()
+include(CMakeDependentOption)
+cmake_dependent_option(AI_Z_BUILD_WIN_GUI "Build the experimental Windows 11 x64 desktop app"
+  "${AI_Z_BUILD_CLI}" "AI_Z_WINDOWS_X64" OFF)
 option(AI_Z_USE_BUNDLED_FTXUI "Use bundled FTXUI from third_party/ftxui when available" ON)
 
 # Optional: ONNX Runtime headers.
@@ -104,7 +112,6 @@ include(CTest)
 # Core library sources (shared between CLI app and Python bindings)
 # Excludes main.cpp and TUI sources which are app-specific
 set(AI_Z_CORE_SOURCES
-  src/aiz/app.cpp
   src/aiz/i18n.cpp
   src/aiz/config/config.cpp
   src/aiz/dyn/cuda.cpp
@@ -133,8 +140,9 @@ set(AI_Z_CORE_SOURCES
   src/aiz/bench/pcie_bandwidth_cuda_pergpu.cpp
   src/aiz/bench/onnxruntime_bench.cpp
   src/aiz/bench/npu_bench.cpp
+  src/aiz/metrics/gpu_reader.cpp
   src/aiz/metrics/gpu_sampler.cpp
-  src/aiz/tui/ncurses_telemetry.cpp
+  src/aiz/metrics/telemetry_readings.cpp
   src/aiz/snapshot/snapshot.cpp
   src/aiz/snapshot/json_writer.cpp
 )
@@ -163,6 +171,8 @@ elseif (AI_Z_PLATFORM_WINDOWS)
   set(AI_Z_PLATFORM_SOURCES
     src/aiz/platform/windows/dynlib_windows.cpp
     src/aiz/platform/windows/config_paths_windows.cpp
+    src/aiz/platform/windows/desktop_gpu_sampler.cpp
+    src/aiz/platform/windows/process_sampler.cpp
     src/aiz/platform/windows/process_windows.cpp
     src/aiz/platform/windows/metrics/cpu_windows.cpp
     src/aiz/platform/windows/metrics/memory_windows.cpp
@@ -273,10 +283,10 @@ if (AI_Z_BUILD_CLI)
   add_executable(ai-z src/main.cpp)
   target_link_libraries(ai-z PRIVATE aiz-core)
   if (AI_Z_PLATFORM_LINUX)
-    target_sources(ai-z PRIVATE src/aiz/platform/linux/clipboard_linux.cpp)
+    target_sources(ai-z PRIVATE src/aiz/app.cpp src/aiz/platform/linux/clipboard_linux.cpp)
   elseif (AI_Z_PLATFORM_WINDOWS)
-    target_sources(ai-z PRIVATE src/aiz/platform/windows/clipboard_windows.cpp)
-    target_link_libraries(ai-z PRIVATE user32)
+    target_sources(ai-z PRIVATE src/aiz/platform/windows/app_windows.cpp)
+    set_target_properties(ai-z PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
   endif()
 
   # Windows: embed application icon and version info
@@ -347,10 +357,21 @@ if (AI_Z_PLATFORM_WINDOWS)
   endif()
 endif()
 
-# TUI sources and FTXUI (only for CLI build)
-if (AI_Z_BUILD_CLI)
+if (AI_Z_BUILD_WIN_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
   find_package(nlohmann_json 3.10 CONFIG REQUIRED)
   find_package(CURL 7.61 REQUIRED)
+  add_library(aiz-inference STATIC
+    src/aiz/metrics/inference.cpp
+    src/aiz/metrics/inference_parsers.cpp
+  )
+  if (AI_Z_PLATFORM_LINUX)
+    target_sources(aiz-inference PRIVATE src/aiz/platform/linux/inference_linux.cpp)
+  endif()
+  target_link_libraries(aiz-inference PRIVATE aiz-core nlohmann_json::nlohmann_json CURL::libcurl)
+endif()
+
+# Dashboard resources are also exercised by the native tests.
+if (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING))
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/aiz/tui/system-overview.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/examples/views/dmon.json")
@@ -369,34 +390,35 @@ if (AI_Z_BUILD_CLI)
   add_library(aiz-custom-view STATIC src/aiz/tui/custom_view.cpp src/aiz/tui/custom_view_import.cpp)
   target_include_directories(aiz-custom-view PUBLIC include PRIVATE "${AI_Z_GENERATED_DIR}")
   target_link_libraries(aiz-custom-view PRIVATE nlohmann_json::nlohmann_json CURL::libcurl)
-  add_library(aiz-inference STATIC
-    src/aiz/metrics/inference.cpp
-    src/aiz/metrics/inference_parsers.cpp
-  )
-  if (AI_Z_PLATFORM_LINUX)
-    target_sources(aiz-inference PRIVATE src/aiz/platform/linux/inference_linux.cpp)
-  endif()
-  target_link_libraries(aiz-inference PRIVATE aiz-core nlohmann_json::nlohmann_json CURL::libcurl)
+endif()
+
+if (AI_Z_BUILD_CLI AND AI_Z_PLATFORM_LINUX)
   target_link_libraries(ai-z PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
   target_sources(ai-z PRIVATE
     src/aiz/agent.cpp
-    src/aiz/dmon.cpp
     src/aiz/tui/ftxui_ui.cpp
     src/aiz/tui/tui_core.cpp
     src/aiz/tui/tui_help.cpp
     src/aiz/tui/tui_llm.cpp
     src/aiz/tui/tui_monitoring.cpp
     src/aiz/tui/tui_settings.cpp
-    src/aiz/tui/tui_benchmarks.cpp
     src/aiz/tui/tui_hardware.cpp
     src/aiz/tui/tui_processes.cpp
     src/aiz/tui/tui_custom_view.cpp
-    # Shared helpers
+    src/aiz/tui/ncurses_sampler.cpp
+    src/aiz/tui/ncurses_bootprobe.cpp
+  )
+endif()
+
+if (AI_Z_BUILD_CLI)
+  target_sources(ai-z PRIVATE
+    src/aiz/dmon.cpp
+    src/aiz/benchmark_cli.cpp
+    src/aiz/tui/tui_frame.cpp
+    src/aiz/tui/tui_benchmarks.cpp
     src/aiz/tui/ncurses_probe.cpp
     src/aiz/tui/ncurses_bench.cpp
     src/aiz/tui/ncurses_bench_rows.cpp
-    src/aiz/tui/ncurses_sampler.cpp
-    src/aiz/tui/ncurses_bootprobe.cpp
   )
 
   # FTXUI TUI library (cross-platform)
@@ -411,7 +433,10 @@ if (AI_Z_BUILD_CLI)
   else()
     find_package(ftxui CONFIG REQUIRED)
   endif()
-  target_link_libraries(ai-z PRIVATE ftxui::screen ftxui::dom ftxui::component)
+  target_link_libraries(ai-z PRIVATE ftxui::screen)
+  if (AI_Z_PLATFORM_LINUX)
+    target_link_libraries(ai-z PRIVATE ftxui::dom ftxui::component)
+  endif()
 endif()
 
 # Enable real ONNX Runtime benchmarks when headers are available.
@@ -613,6 +638,13 @@ endif()
 
 if (BUILD_TESTING)
   add_subdirectory(tests)
+endif()
+
+if(AI_Z_BUILD_WIN_GUI)
+  add_subdirectory(gui/win)
+  if (TARGET ai-z)
+    add_dependencies(ai-z ai-z-gui)
+  endif()
 endif()
 
 # Install (CLI only)

@@ -1,5 +1,9 @@
 # CLI reference
 
+On Windows 11 x64, `ai-z` opens the **experimental GUI**. On Windows, `ai-z dmon` streams GPU measurements and `ai-z benchmark` runs the benchmark suite in the terminal. The terminal dashboard and its keyboard shortcuts are for Linux.
+
+The remaining dashboard, snapshot and configuration commands apply to Linux.
+
 Run `ai-z` without arguments for the terminal interface. Press **F1** to see keyboard shortcuts alongside **Params**. In terminals narrower than 80 columns, press **Tab** to switch between the two lists. Use **↑**, **↓**, **Page Up** or **Page Down** to scroll.
 
 From the command line, use `ai-z --help` to list the parameters for your installed build and `ai-z --version` to identify it.
@@ -105,20 +109,12 @@ Use `ai-z --snapshot --snapshot-loop 1000` to refresh the display once per secon
 ## Reports
 
 - `ai-z --hardware` prints a hardware report and exits.
-- `ai-z --benchmark` runs all available [benchmarks](benchmarks.md#run-the-suite), prints the results table and exits.
+- `ai-z benchmark` runs all available [benchmarks](benchmarks.md#run-the-suite), prints the results table and exits.
 - `ai-z --bench-report` runs the [benchmark suite](benchmarks.md) and prints the saved HTML path. To export only existing results, use **2** on the Benchmarks page.
 
 ## Windows diagnostics
 
-Run the command that matches the missing reading. Use `.\ai-z.exe` in a portable installation.
-
-| Option | Diagnostic |
-| --- | --- |
-| `--diag-pcie` | PCIe link details |
-| `--diag-adlx` | AMD ADLX |
-| `--diag-igcl`, `--diag-igcl-full` | Intel Graphics Control Library |
-| `--diag-d3dkmt` | D3DKMT VRAM |
-| `--diag-pdh-gpu` | Windows GPU memory counters |
+Run `ai-z dmon -s uciq -c 3` to inspect GPU readings. On Windows 11, open **Hardware** in the experimental GUI for device and driver information.
 
 ## Configuration files
 

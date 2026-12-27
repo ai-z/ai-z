@@ -28,8 +28,8 @@ struct Column {
   int height = 0;
   std::vector<Run> runs;
 
-  void heading(std::wstring title, bool spaceAbove = true) {
-    if (height && spaceAbove) ++height;
+  void heading(std::wstring title) {
+    if (height) ++height;
     const int gap = width - static_cast<int>(textWidth(title)) - 1;
     if (gap > 0) title += L" " + std::wstring(gap, L'─');
     runs.push_back({0, height++, clipToWidth(title, width), Style::Section});
@@ -140,8 +140,6 @@ struct Column {
     heading(L"Params:");
     for (const auto& item : cli::params) param(item);
     for (const auto& item : cli::reports) param(item);
-    heading(L"Windows diagnostics:", false);
-    for (const auto& item : cli::windowsDiagnostics) param(item);
   }
 };
 

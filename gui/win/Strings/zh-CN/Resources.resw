@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <data name="Benchmarks" xml:space="preserve"><value>基准测试</value></data>
+  <data name="CPU" xml:space="preserve"><value>CPU</value></data>
+  <data name="Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="ChartName" xml:space="preserve"><value>{0} GPU 利用率，{1}。过去 60 秒。</value></data>
+  <data name="Close" xml:space="preserve"><value>关闭</value></data>
+  <data name="Connect" xml:space="preserve"><value>连接</value></data>
+  <data name="Connecting" xml:space="preserve"><value>正在连接…</value></data>
+  <data name="Detecting" xml:space="preserve"><value>正在检测硬件…</value></data>
+  <data name="EndFailed" xml:space="preserve"><value>无法结束进程</value></data>
+  <data name="EndMessage" xml:space="preserve"><value>进程 {0} 将被终止。未保存的工作可能会丢失。</value></data>
+  <data name="EndTitle" xml:space="preserve"><value>结束 {0}？</value></data>
+  <data name="EndpointInvalid" xml:space="preserve"><value>请输入 HTTP 或 HTTPS 服务地址。</value></data>
+  <data name="Endtask" xml:space="preserve"><value>结束任务</value></data>
+  <data name="GPU" xml:space="preserve"><value>GPU</value></data>
+  <data name="GPUmemory" xml:space="preserve"><value>GPU 内存</value></data>
+  <data name="Generation" xml:space="preserve"><value>生成</value></data>
+  <data name="Hardware" xml:space="preserve"><value>硬件</value></data>
+  <data name="IOread" xml:space="preserve"><value>I/O 读取</value></data>
+  <data name="IOwrite" xml:space="preserve"><value>I/O 写入</value></data>
+  <data name="Inference" xml:space="preserve"><value>推理</value></data>
+  <data name="InvalidReport" xml:space="preserve"><value>请选择 AI-Z HTML 基准测试报告。</value></data>
+  <data name="Label60secondsago.Text" xml:space="preserve"><value>60 秒前</value></data>
+  <data name="LabelAdapters.Header" xml:space="preserve"><value>图形适配器</value></data>
+  <data name="LabelBoardpower.Text" xml:space="preserve"><value>板卡功耗</value></data>
+  <data name="LabelCPU.Text" xml:space="preserve"><value>CPU</value></data>
+  <data name="LabelComputecopy.Text" xml:space="preserve"><value>计算 / 复制</value></data>
+  <data name="LabelConnectButton.Content" xml:space="preserve"><value>连接</value></data>
+  <data name="LabelCoreclock.Text" xml:space="preserve"><value>核心频率</value></data>
+  <data name="LabelDedicatedGPUmemory.Text" xml:space="preserve"><value>专用 GPU 内存</value></data>
+  <data name="LabelEndTask.Content" xml:space="preserve"><value>结束任务</value></data>
+  <data name="LabelEndpoint.Header" xml:space="preserve"><value>推理服务地址</value></data>
+  <data name="LabelFast200ms.Content" xml:space="preserve"><value>快速 · 200 毫秒</value></data>
+  <data name="LabelGPUmemory.Text" xml:space="preserve"><value>GPU 内存</value></data>
+  <data name="LabelGPUutilization.Text" xml:space="preserve"><value>GPU 利用率</value></data>
+  <data name="LabelMemory.Text" xml:space="preserve"><value>内存</value></data>
+  <data name="LabelNavBenchmarks.Content" xml:space="preserve"><value>基准测试</value></data>
+  <data name="LabelNavHardware.Content" xml:space="preserve"><value>硬件</value></data>
+  <data name="LabelNavInference.Content" xml:space="preserve"><value>推理</value></data>
+  <data name="LabelNavOverview.Content" xml:space="preserve"><value>概览</value></data>
+  <data name="LabelNavPerformance.Content" xml:space="preserve"><value>性能</value></data>
+  <data name="LabelNavProcesses.Content" xml:space="preserve"><value>进程</value></data>
+  <data name="LabelNormal500ms.Content" xml:space="preserve"><value>正常 · 500 毫秒</value></data>
+  <data name="LabelNow.Text" xml:space="preserve"><value>现在</value></data>
+  <data name="LabelOpenReport.Content" xml:space="preserve"><value>打开基准测试报告…</value></data>
+  <data name="LabelPCIereceivesend.Text" xml:space="preserve"><value>PCIe 接收 / 发送</value></data>
+  <data name="LabelPageTitle.Text" xml:space="preserve"><value>性能</value></data>
+  <data name="LabelRefreshHardware.Content" xml:space="preserve"><value>刷新硬件信息</value></data>
+  <data name="LabelSearch.PlaceholderText" xml:space="preserve"><value>按名称或 PID 筛选</value></data>
+  <data name="LabelSharedGPUmemory.Text" xml:space="preserve"><value>共享 GPU 内存</value></data>
+  <data name="LabelSlow2s.Content" xml:space="preserve"><value>慢速 · 2 秒</value></data>
+  <data name="LabelStatus.Text" xml:space="preserve"><value>正在检测硬件…</value></data>
+  <data name="LabelTemperature.Text" xml:space="preserve"><value>温度</value></data>
+  <data name="LastSample" xml:space="preserve"><value>最近采样于 {0:T}</value></data>
+  <data name="Memory" xml:space="preserve"><value>内存</value></data>
+  <data name="Name" xml:space="preserve"><value>名称</value></data>
+  <data name="NoAdapters" xml:space="preserve"><value>未检测到图形适配器。</value></data>
+  <data name="NoEndpoint" xml:space="preserve"><value>未收到推理服务的指标。请输入服务地址或在 AI-Z 设置中配置地址。</value></data>
+  <data name="Now" xml:space="preserve"><value>现在</value></data>
+  <data name="Overview" xml:space="preserve"><value>概览</value></data>
+  <data name="PID" xml:space="preserve"><value>PID</value></data>
+  <data name="Performance" xml:space="preserve"><value>性能</value></data>
+  <data name="Processes" xml:space="preserve"><value>进程</value></data>
+  <data name="ProcessesCount" xml:space="preserve"><value>显示 {0} 个进程，共 {1} 个</value></data>
+  <data name="Prompt" xml:space="preserve"><value>提示词</value></data>
+  <data name="Queued" xml:space="preserve"><value>排队数</value></data>
+  <data name="ReadFailed" xml:space="preserve"><value>无法读取遥测数据。</value></data>
+  <data name="ReportFailed" xml:space="preserve"><value>无法读取报告</value></data>
+  <data name="Temperature" xml:space="preserve"><value>温度</value></data>
+  <data name="Updated" xml:space="preserve"><value>更新于 {0:T}</value></data>
+  <data name="Workingset" xml:space="preserve"><value>工作集</value></data>
+  <data name="Unavailable" xml:space="preserve"><value>不可用</value></data>
+  <data name="RunBenchmark.Content" xml:space="preserve"><value>运行基准测试</value></data>
+  <data name="RunBenchmarks" xml:space="preserve"><value>运行基准测试</value></data>
+  <data name="RunStopped" xml:space="preserve"><value>基准测试已停止</value></data>
+  <data name="SavedReport" xml:space="preserve"><value>报告已保存</value></data>
+  <data name="NoReportTitle.Text" xml:space="preserve"><value>暂无基准测试结果</value></data>
+  <data name="NoReportHelp.Text" xml:space="preserve"><value>运行基准测试或打开已保存的 AI-Z 报告。</value></data>
+  <data name="CompareDevices.Text" xml:space="preserve"><value>设备对比</value></data>
+  <data name="DeviceResults.Text" xml:space="preserve"><value>设备结果</value></data>
+  <data name="Results" xml:space="preserve"><value>结果</value></data>
+  <data name="MeasurementCount" xml:space="preserve"><value>{1} 项测试中有 {0} 项返回了测量结果</value></data>
+  <data name="OtherResults" xml:space="preserve"><value>不可用或失败的测试（{0}）</value></data>
+  <data name="ReportGenerated" xml:space="preserve"><value>报告时间：{0:g}</value></data>
+  <data name="RunningSuite" xml:space="preserve"><value>正在运行基准测试…</value></data>
+  <data name="SuiteFailed" xml:space="preserve"><value>基准测试进程退出，代码为 {0}。</value></data>
+  <data name="SeriesUtil.Content" xml:space="preserve"><value>GPU 利用率</value></data>
+  <data name="SeriesMemory.Content" xml:space="preserve"><value>专用 GPU 内存</value></data>
+  <data name="SeriesPower.Content" xml:space="preserve"><value>板卡功耗</value></data>
+  <data name="ChartKeys" xml:space="preserve"><value>使用左右方向键查看采样值。</value></data>
+  <data name="ResizeColumn" xml:space="preserve"><value>调整“{0}”列宽</value></data>
+  <data name="Descending" xml:space="preserve"><value>降序</value></data>
+  <data name="Ascending" xml:space="preserve"><value>升序</value></data>
+  <data name="LocateFile.Content" xml:space="preserve"><value>打开文件位置</value></data>
+  <data name="LocationUnavailable" xml:space="preserve"><value>文件位置不可用</value></data>
+  <data name="SuiteStep" xml:space="preserve"><value>测试 {0}/{1}   ·   {2}   ·   {3}</value></data>
+  <data name="ComputeTests" xml:space="preserve"><value>计算性能</value></data>
+  <data name="MemoryTransfers" xml:space="preserve"><value>内存与传输</value></data>
+  <data name="OtherTests" xml:space="preserve"><value>其他测量</value></data>
+  <data name="MeasurementDetails.Content" xml:space="preserve"><value>显示详情</value></data>
+  <data name="Emulated" xml:space="preserve"><value>模拟</value></data>
+</root>

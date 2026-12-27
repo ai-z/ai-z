@@ -1,6 +1,7 @@
 #include <aiz/app.h>
 
 #include "agent.h"
+#include "benchmark_cli.h"
 #include "cli_help.h"
 #include "dmon.h"
 #include "metrics/intel_gpu.h"
@@ -9,9 +10,6 @@
 #include <aiz/i18n.h>
 #include <aiz/config/config.h>
 #include <aiz/hw/hardware_info.h>
-#include <aiz/metrics/amd_adlx.h>
-#include <aiz/metrics/intel_igcl.h>
-#include <aiz/metrics/windows_d3dkmt.h>
 #include <aiz/bench/report.h>
 #include <aiz/snapshot/snapshot.h>
 #include <aiz/tui/custom_view.h>
@@ -27,21 +25,11 @@
 #include <optional>
 #include <string_view>
 
-#if defined(_WIN32)
-  #include <windows.h>
-#else
-  #include <unistd.h>
-#endif
+#include <unistd.h>
 
 namespace aiz {
 
 static constexpr const char* kAppDisplayName = "AI-Z";
-
-#if defined(_WIN32)
-namespace ncurses {
-std::string windowsPdhGpuMemoryDiagnostics();
-}  // namespace ncurses
-#endif
 
 static bool hasFlag(int argc, char** argv, std::string_view flag) {
   for (int i = 1; i < argc; ++i) {
@@ -56,7 +44,7 @@ static void printHelp(std::ostream& os) {
         "Usage:\n"
         "  ai-z [--debug] [--view FILE] [--lang <tag>]\n"
         "  ai-z dmon [options]\n"
-        "  ai-z --benchmark [--lang <tag>]\n"
+        "  ai-z benchmark [--lang <tag>]\n"
         "  ai-z (--help | -h | --version | --hardware | --bench-report)\n"
         "  ai-z --snapshot [--format json] [--snapshot-loop [MS]]\n"
         "\n"
@@ -67,18 +55,9 @@ static void printHelp(std::ostream& os) {
   for (const auto& param : cli::params) print(param);
   os << '\n';
   for (const auto& param : cli::reports) print(param);
-  os << "\nWindows diagnostics:\n";
-  for (const auto& param : cli::windowsDiagnostics) print(param);
 }
 
 static void setTerminalTitle(std::string_view title) {
-#if defined(_WIN32)
-  // Best-effort; no harm if it fails.
-  std::wstring w;
-  w.reserve(title.size());
-  for (const char c : title) w.push_back(static_cast<wchar_t>(static_cast<unsigned char>(c)));
-  (void)SetConsoleTitleW(w.c_str());
-#else
   // Only emit OSC title sequences when stdout is a TTY.
   if (!::isatty(::fileno(stdout))) return;
   // OSC 0 (icon + window title), BEL-terminated.
@@ -86,7 +65,6 @@ static void setTerminalTitle(std::string_view title) {
   std::fwrite(title.data(), 1, title.size(), stdout);
   std::fputc('\a', stdout);
   std::fflush(stdout);
-#endif
 }
 
 static std::optional<std::string_view> flagValue(int argc, char** argv, std::string_view flag) {
@@ -123,6 +101,10 @@ static void initUiLanguage(int argc, char** argv, const Config& config) {
 int App::run(int argc, char** argv) {
   if (argc > 1 && argv[1] && std::string_view(argv[1]) == "dmon") {
     return dmon::run(argc - 2, argv + 2);
+  }
+
+  if (argc > 1 && std::string_view(argv[1]) == "benchmark") {
+    return cli::runBenchmark(argc - 2, argv + 2);
   }
 
   if (hasFlag(argc, argv, "--help") || hasFlag(argc, argv, "-h")) {
@@ -189,58 +171,9 @@ int App::run(int argc, char** argv) {
     return 0;
   }
 
-  if (hasFlag(argc, argv, "--diag-pcie")) {
-    #if defined(_WIN32)
-    std::cout << pcieDiagnostics();
-    #else
-    std::cout << "--diag-pcie is only available on Windows.\n";
-    #endif
-    return 0;
-  }
-
-  if (hasFlag(argc, argv, "--diag-adlx")) {
-    #if defined(_WIN32)
-    std::cout << adlxDiagnostics();
-    #else
-    std::cout << "--diag-adlx is only available on Windows.\n";
-    #endif
-    return 0;
-  }
-
-  if (hasFlag(argc, argv, "--diag-igcl")) {
-    #if defined(_WIN32)
-    std::cout << igclDiagnostics();
-    #else
-    std::cout << "--diag-igcl is only available on Windows.\n";
-    #endif
-    return 0;
-  }
-
-  if (hasFlag(argc, argv, "--diag-igcl-full")) {
-    #if defined(_WIN32)
-    std::cout << igclDiagnosticsDetailed();
-    #else
-    std::cout << "--diag-igcl-full is only available on Windows.\n";
-    #endif
-    return 0;
-  }
-
-  if (hasFlag(argc, argv, "--diag-d3dkmt")) {
-    #if defined(_WIN32)
-    std::cout << d3dkmtDiagnostics();
-    #else
-    std::cout << "--diag-d3dkmt is only available on Windows.\n";
-    #endif
-    return 0;
-  }
-
-  if (hasFlag(argc, argv, "--diag-pdh-gpu")) {
-    #if defined(_WIN32)
-    std::cout << ncurses::windowsPdhGpuMemoryDiagnostics();
-    #else
-    std::cout << "--diag-pdh-gpu is only available on Windows.\n";
-    #endif
-    return 0;
+  if (argc > 1 && std::string_view(argv[1]).starts_with("--diag-")) {
+    std::cerr << "The Windows diagnostic commands have been retired.\n";
+    return 1;
   }
 
   if (hasFlag(argc, argv, "--hardware")) {

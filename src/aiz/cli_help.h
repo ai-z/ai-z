@@ -24,20 +24,11 @@ inline constexpr Param params[] = {
 inline constexpr Param reports[] = {
     {"dmon [options]", "Stream GPU metrics", "Stream per-GPU metrics (see ai-z dmon -h)"},
     {"--hardware", "Print hardware info", "Print hardware info and exit without opening the UI"},
-    {"--benchmark", "Run all benchmarks", "Run all available benchmarks, print the table and exit"},
+    {"benchmark", "Run all benchmarks", "Run all available benchmarks, print the table and exit"},
     {"--bench-report", "Run tests, save HTML", "Run all benchmarks and write an HTML report"},
     {"--snapshot", "Print JSON telemetry", "Print a JSON snapshot of all device telemetry and exit"},
     {"--format FMT", "Snapshot type (json)", "Snapshot format (only json is supported)"},
     {"--snapshot-loop [MS]", "Loop, default 500 ms", "Repeat --snapshot at this interval (default 500 ms)"},
-};
-
-inline constexpr Param windowsDiagnostics[] = {
-    {"--diag-pcie", "PCIe link", "Print PCIe link diagnostics"},
-    {"--diag-adlx", "AMD ADLX", "Print AMD ADLX diagnostics"},
-    {"--diag-igcl", "Intel IGCL", "Print Intel IGCL diagnostics"},
-    {"--diag-igcl-full", "Detailed Intel IGCL", "Print detailed Intel IGCL diagnostics"},
-    {"--diag-d3dkmt", "D3DKMT VRAM", "Print D3DKMT VRAM diagnostics"},
-    {"--diag-pdh-gpu", "PDH GPU memory", "Print PDH GPU memory diagnostics"},
 };
 
 }  // namespace aiz::cli

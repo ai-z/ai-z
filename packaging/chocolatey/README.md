@@ -4,7 +4,7 @@ The [Release workflow](../../.github/workflows/release.yml) calls [Chocolatey](.
 
 The package depends on `vcredist140` so the existing 0.5.0 ZIP works on machines without the Visual C++ runtime. Future ZIPs and installers also include the runtime DLLs from CMake's install step.
 
-A Windows runner installs the runtime from the community feed, installs the local AI-Z package, checks `ai-z --version` on PATH and uninstalls AI-Z. A separate job checks the exact package version before submitting it for moderation.
+A Windows runner installs the runtime from the community feed, installs the local AI-Z package, checks the command shim on PATH and uninstalls AI-Z. It verifies the version for terminal-only packages and runs both `ai-z dmon --help` and `ai-z benchmark --help` for packages that include the experimental GUI. A separate job checks the exact package version before submitting it for moderation.
 
 Keep `CHOCOLATEY_API_KEY` in the `chocolatey` GitHub environment. Its deployment rules allow the `master` branch and tags matching `v[0-9]*.[0-9]*.[0-9]*`. The submission job also checks that a tag run targets its own release. Only the push step reads the key.
 

@@ -84,9 +84,19 @@ jobs:
           if ($LASTEXITCODE -notin 0, 3010) { throw 'Visual C++ runtime installation failed' }
           choco install ai-z --source "$PWD/build/chocolatey" --version $env:VERSION --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw 'Installation failed' }
-          $info = ai-z --version
-          if ($LASTEXITCODE -ne 0 -or $info -notcontains "AI-Z $env:VERSION") {
-            throw "Unexpected ai-z --version output: $info"
+          $gui = Join-Path $env:ChocolateyInstall 'lib/ai-z/tools/gui/Aiz.Gui.exe'
+          if (Test-Path -LiteralPath $gui -PathType Leaf) {
+            foreach ($command in 'dmon', 'benchmark') {
+              $helpText = ai-z $command --help
+              if ($LASTEXITCODE -ne 0 -or -not ($helpText -match "^Usage: ai-z $command\b")) {
+                throw "The installed command shim did not run ai-z $command --help"
+              }
+            }
+          } else {
+            $versionText = ai-z --version
+            if ($LASTEXITCODE -ne 0 -or $versionText -notcontains "AI-Z $env:VERSION") {
+              throw "The installed command shim did not report AI-Z $env:VERSION"
+            }
           }
           choco uninstall ai-z --yes --no-progress
           if ($LASTEXITCODE -ne 0 -or (Get-Command ai-z -ErrorAction SilentlyContinue)) {

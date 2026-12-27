@@ -1,7 +1,7 @@
 #pragma once
 
 #include "metrics/gpu_inventory.h"
-#include "tui/ncurses_telemetry.h"
+#include "metrics/telemetry_readings.h"
 
 #include <chrono>
 #include <functional>
@@ -27,7 +27,7 @@ struct Options {
   bool repeatHeader = false;
 };
 
-using ReadGpu = std::function<std::optional<ncurses::GpuTelemetry>(unsigned)>;
+using ReadGpu = std::function<std::optional<metrics::GpuTelemetry>(unsigned)>;
 
 std::string parse(std::span<const std::string_view> args, Options& options);
 int monitor(const Options& options, const GpuInventory& inventory, const ReadGpu& read,

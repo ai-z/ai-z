@@ -1,0 +1,12 @@
+# vcpkg's app-local step resolves the native bridge's transitive DLL dependencies.
+file(GLOB bridge_dlls "${bridge_dir}/*.dll")
+file(COPY ${bridge_dlls} DESTINATION "${publish_dir}")
+if(EXISTS "${triplet_dir}/bin/ze_loader.dll")
+  file(COPY "${triplet_dir}/bin/ze_loader.dll" DESTINATION "${publish_dir}")
+endif()
+foreach(package curl zlib level-zero)
+  if(EXISTS "${triplet_dir}/share/${package}/copyright")
+    configure_file("${triplet_dir}/share/${package}/copyright" "${publish_dir}/LICENSE-${package}" COPYONLY)
+  endif()
+endforeach()
+file(COPY "${CMAKE_CURRENT_LIST_DIR}/../../LICENSE" DESTINATION "${publish_dir}")

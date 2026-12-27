@@ -69,20 +69,37 @@ struct ScreenTest {
 };
 
 TEST_CASE("Reports distinguish unavailable tests and recover from allocation errors") {
-  TestBench test;
+  BenchSpec spec{BenchMetric::Pcie, "CUDA", std::make_unique<TestBench>()};
+  auto& test = static_cast<TestBench&>(*spec.benchmark);
   test.available = false;
-  REQUIRE(bench::reportResult(test) == "n/a");
+  REQUIRE(bench::measure(spec).displayText() == "n/a");
   REQUIRE(test.calls == 0);
   test.available = true;
   test.perform = []() -> BenchResult { throw std::bad_alloc(); };
-  REQUIRE(bench::reportResult(test) == "FAIL: Insufficient memory for benchmark");
+  REQUIRE(bench::measure(spec).displayText() == "FAIL: Insufficient memory for benchmark");
   test.perform = [] { return BenchResult{true, "42 GB/s"}; };
-  REQUIRE(bench::reportResult(test) == "42 GB/s");
+  REQUIRE(bench::measure(spec).displayText() == "42 GB/s");
   REQUIRE(test.calls == 2);
   test.perform = [] { return BenchResult{true, "invalid", 42.0, std::numeric_limits<double>::quiet_NaN()}; };
-  REQUIRE(bench::reportResult(test) == "FAIL: Invalid benchmark rate");
+  REQUIRE(bench::measure(spec).displayText() == "FAIL: Invalid benchmark rate");
   test.perform = [] { return BenchResult{true, "invalid", -1.0}; };
   REQUIRE(!bench::run(test).ok);
+}
+
+TEST_CASE("Reports carry numeric PCIe rates and test conditions independently of the summary") {
+  BenchSpec spec{BenchMetric::Pcie, "OpenCL", std::make_unique<TestBench>(), "3.0"};
+  static_cast<TestBench&>(*spec.benchmark).perform = [] {
+    return BenchResult{true, "finished", 14.25, 12.5, false, "128 MiB"};
+  };
+  const auto result = bench::measure(spec);
+  REQUIRE(result.available);
+  REQUIRE(result.metric == BenchMetric::Pcie);
+  REQUIRE(result.backend == "OpenCL");
+  REQUIRE(result.version == "3.0");
+  REQUIRE(result.outcome.rate == 14.25);
+  REQUIRE(result.outcome.txGBps == 12.5);
+  REQUIRE(result.outcome.workload == "128 MiB");
+  REQUIRE(result.displayText() == "finished");
 }
 
 TEST_CASE("The Intel matrix rows display floating-point and integer rates in trillions") {
@@ -118,7 +135,7 @@ TEST_CASE("ROCm remains identifiable when the compiler is unavailable") {
   ui.key(Command::BenchDetails);
   ui.key(Command::Down);
   REQUIRE(ui.screen().find(L"libhiprtc") != std::wstring::npos);
-  REQUIRE(bench::reportResult(compute) == "n/a (HIP compiler (libhiprtc) missing)");
+  REQUIRE(bench::measure(gpu.tests.back().spec).displayText() == "n/a (HIP compiler (libhiprtc) missing)");
   REQUIRE(compute.calls == 0);
 }
 

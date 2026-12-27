@@ -13,3 +13,11 @@ $packageArgs = @{
 }
 
 Install-ChocolateyZipPackage @packageArgs
+
+# Only the top-level ai-z.exe is a public terminal entry point.
+$gui = Join-Path $packageArgs.UnzipLocation 'gui'
+if (Test-Path -LiteralPath $gui) {
+    Get-ChildItem -LiteralPath $gui -Recurse -Filter '*.exe' | ForEach-Object {
+        New-Item -ItemType File -Path ($_.FullName + '.ignore') -Force | Out-Null
+    }
+}

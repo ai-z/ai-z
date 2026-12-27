@@ -74,6 +74,10 @@ add_executable(ai-z-tests
 )
 target_link_libraries(ai-z-tests PRIVATE aiz-core)
 
+if (AI_Z_PLATFORM_WINDOWS)
+  target_sources(ai-z-tests PRIVATE test_windows_process_inventory.cpp)
+endif()
+
 if (AI_Z_PLATFORM_LINUX)
   target_sources(ai-z-tests PRIVATE test_cpu_usage.cpp test_intel_pcie.cpp test_intel_telemetry.cpp test_amd_pcie.cpp test_amd_telemetry.cpp)
 endif()
@@ -82,7 +86,6 @@ if (AI_Z_BUILD_CLI)
   target_sources(ai-z-tests PRIVATE
     ../src/aiz/agent.cpp
     ../src/aiz/dmon.cpp
-    ../src/aiz/tui/ncurses_sampler.cpp
     test_dmon.cpp
     test_cpu_bars.cpp
     test_monitoring.cpp
@@ -92,6 +95,7 @@ if (AI_Z_BUILD_CLI)
     ../src/aiz/tui/ncurses_bench.cpp
     test_custom_view.cpp
     test_inference.cpp
+    ../src/aiz/tui/tui_frame.cpp
     ../src/aiz/tui/tui_core.cpp
     ../src/aiz/tui/tui_help.cpp
     ../src/aiz/tui/tui_llm.cpp
@@ -135,6 +139,11 @@ if (_ai_z_use_catch2)
 else()
   target_sources(ai-z-tests PRIVATE test_main.cpp)
   add_test(NAME ai-z-tests COMMAND ai-z-tests)
+endif()
+
+if (TARGET ai-z)
+  add_test(NAME ai-z-cli-routing COMMAND "${CMAKE_COMMAND}"
+    "-DCLI=$<TARGET_FILE:ai-z>" -P "${CMAKE_CURRENT_LIST_DIR}/cli_routing.cmake")
 endif()
 
 if (AI_Z_ENABLE_WARNINGS)

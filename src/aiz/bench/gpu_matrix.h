@@ -95,14 +95,14 @@ struct Plan {
     }
     const double rate = 2.0 * n * n * n * timing.dispatches / timing.seconds / 1e9;
     if (!std::isfinite(rate) || rate <= 0) return {false, "Invalid matrix throughput"};
+    std::ostringstream conditions;
+    conditions << n << " x " << n << " x " << n << ", " << (integer() ? "INT32" : "FP32") << " accumulation";
+    if (subgroup) conditions << ", DPAS SIMD" << subgroup;
     std::ostringstream out;
     out << std::fixed << std::setprecision(2) << rate << (integer() ? " GOPS" : " GFLOPS")
-        << " (" << n << " x " << n << " x " << n << ", " << (integer() ? "INT32" : "FP32")
-        << " accumulation";
-    if (subgroup) out << ", DPAS SIMD" << subgroup;
-    out << ")";
+        << " (" << conditions.str() << ")";
     timing.describe(out);
-    return {true, out.str(), rate};
+    return {true, out.str(), rate, std::nullopt, false, conditions.str()};
   }
 };
 

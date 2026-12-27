@@ -19,12 +19,17 @@ jobs:
         with:
           submodules: true
 
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: gui/win/global.json
+
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
 
       - name: Configure ai-z
         run: |
           cmake -S . -B build-ci -G "Visual Studio 17 2022" -A x64 `
+            -DAI_Z_BUILD_WIN_GUI=ON `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake" `
             -DAI_Z_ENABLE_VULKAN=ON `
@@ -38,20 +43,11 @@ jobs:
 
       - name: Package (zip)
         shell: pwsh
-        run: |
-          # CMake installs the MSVC redistributables. vcpkg stages its DLLs beside the build output.
-          cmake --install build-ci --config Release --prefix "$PWD/dist"
-          if ($LASTEXITCODE -ne 0) { throw 'CMake install failed' }
-          $stage = Join-Path $PWD 'dist/bin'
-          Copy-Item 'build-ci/Release/*.dll' $stage
-          foreach ($file in 'ai-z.exe', 'msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
-            if (-not (Test-Path "$stage/$file" -PathType Leaf)) { throw "Missing portable file: $file" }
-          }
-          Copy-Item "build-ci/vcpkg_installed/x64-windows/share/curl/copyright" (Join-Path $stage "LICENSE-libcurl")
+        run: ./packaging/windows/stage-portable.ps1 -BuildDir build-ci -InstallPrefix dist -Archive "ai-z-windows-${{ github.sha }}.zip"
 
-          $zip = Join-Path $PWD "ai-z-windows-${{ github.sha }}.zip"
-          if (Test-Path $zip) { Remove-Item -Force $zip }
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+      - name: Smoke test the finished portable zip
+        shell: pwsh
+        run: ./packaging/windows/test-portable.ps1 -Archive "ai-z-windows-${{ github.sha }}.zip" -Destination (Join-Path $env:RUNNER_TEMP 'ai-z-zip-smoke')
 
       - name: Upload zip artifact
         uses: actions/upload-artifact@v4
@@ -59,3 +55,27 @@ jobs:
           name: ai-z-windows-zip-${{ github.sha }}
           path: ai-z-windows-${{ github.sha }}.zip
           if-no-files-found: error
+
+  installer:
+    runs-on: windows-2025
+    needs: build-test-zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ai-z-windows-zip-${{ github.sha }}
+          path: artifact
+      - name: Test portable zip on fresh runner
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem artifact -Filter '*.zip').FullName
+          ./packaging/windows/test-portable.ps1 -Archive $zip -Destination (Join-Path $env:RUNNER_TEMP 'ai-z-portable') -TestLauncher
+      - name: Validate install, upgrade and uninstall
+        shell: pwsh
+        run: |
+          choco install innosetup -y
+          if ($LASTEXITCODE -notin 0, 3010) { throw "Inno Setup installation failed ($LASTEXITCODE)" }
+          ./packaging/windows/test-installer.ps1 -SourceDir (Join-Path $env:RUNNER_TEMP 'ai-z-portable') -TestDir (Join-Path $env:RUNNER_TEMP 'ai-z-upgrade-test')
+      - name: Exercise UI with a Windows contrast theme
+        shell: pwsh
+        run: ./packaging/windows/test-contrast.ps1 -GuiPath (Join-Path $env:RUNNER_TEMP 'ai-z-portable/gui/Aiz.Gui.exe')

@@ -110,7 +110,7 @@ Some filesystem iteration and entry inspection uses throwing overloads inside th
 
 Relevant code:
 
-- [`src/aiz/tui/ncurses_telemetry.cpp`](../src/aiz/tui/ncurses_telemetry.cpp#L766-L772)
+- [`src/aiz/tui/ncurses_telemetry.cpp`](https://github.com/ai-z/ai-z/blob/abb3914781e7e33e979268f89e4570d9b38b43b6/src/aiz/tui/ncurses_telemetry.cpp#L766-L772)
 - [`src/aiz/tui/ftxui_ui.cpp`](../src/aiz/tui/ftxui_ui.cpp#L775-L893)
 
 CPU hotplug, hwmon removal, permission changes, or transient sysfs errors should make one metric unavailable, not terminate the TUI.
@@ -128,7 +128,7 @@ The main NVML read returns no telemetry if power, temperature, or P-state fails,
 Relevant code:
 
 - [`src/aiz/metrics/nvidia_nvml.cpp`](../src/aiz/metrics/nvidia_nvml.cpp#L500-L535)
-- [`src/aiz/tui/ncurses_telemetry.cpp`](../src/aiz/tui/ncurses_telemetry.cpp#L811-L835)
+- [`src/aiz/tui/ncurses_telemetry.cpp`](https://github.com/ai-z/ai-z/blob/abb3914781e7e33e979268f89e4570d9b38b43b6/src/aiz/tui/ncurses_telemetry.cpp#L811-L835)
 
 Recommended fix:
 

@@ -3,7 +3,7 @@
 
 #include "gpu_inventory.h"
 #if defined(AI_Z_PLATFORM_WINDOWS)
-#include "../tui/ncurses_telemetry.h"
+#include "telemetry_readings.h"
 #endif
 
 namespace aiz {
@@ -19,7 +19,7 @@ GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
 #if defined(AI_Z_PLATFORM_WINDOWS)
     t.source = "dxgi";
     if (dev->luid) {
-      if (const auto reading = ncurses::readWindowsGpuTelemetry(index, dev->luid, dev->pciSlotName)) {
+      if (const auto reading = metrics::readWindowsGpuTelemetry(index, dev->luid, dev->pciSlotName)) {
         static_cast<GpuSensors&>(t) = *reading;
         t.powerWatts = reading->watts;
         t.source = reading->source;

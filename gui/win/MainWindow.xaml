@@ -1,0 +1,149 @@
+<Window x:Class="Aiz.Gui.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:win2d="using:Microsoft.Graphics.Canvas.UI.Xaml"
+    xmlns:local="using:Aiz.Gui"
+    Title="AI-Z">
+  <Window.SystemBackdrop><MicaBackdrop/></Window.SystemBackdrop>
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+    <TitleBar x:Name="Chrome" Title="AI-Z"><TitleBar.IconSource><ImageIconSource ImageSource="ms-appx:///ai-z.png"/></TitleBar.IconSource></TitleBar>
+  <NavigationView Grid.Row="1" x:Name="Nav" PaneDisplayMode="Auto" CompactModeThresholdWidth="660"
+      ExpandedModeThresholdWidth="1120" OpenPaneLength="200" IsSettingsVisible="False"
+      PaneTitle="AI-Z" IsBackButtonVisible="Collapsed" SelectionChanged="Navigate">
+    <NavigationView.MenuItems>
+      <NavigationViewItem x:Uid="LabelNavOverview" x:Name="NavOverview" Content="Overview" Tag="Overview" Icon="Home"/>
+      <NavigationViewItem x:Uid="LabelNavPerformance" x:Name="NavPerformance" Content="Performance" Tag="Performance" Icon="View"/>
+      <NavigationViewItem x:Uid="LabelNavProcesses" x:Name="NavProcesses" Content="Processes" Tag="Processes" Icon="AllApps"/>
+      <NavigationViewItem x:Uid="LabelNavInference" x:Name="NavInference" Content="Inference" Tag="Inference" Icon="Switch"/>
+      <NavigationViewItem x:Uid="LabelNavHardware" x:Name="NavHardware" Content="Hardware" Tag="Hardware" Icon="Library"/>
+      <NavigationViewItem x:Uid="LabelNavBenchmarks" x:Name="NavBenchmarks" Content="Benchmarks" Tag="Benchmarks" Icon="Flag"/>
+    </NavigationView.MenuItems>
+  <Grid x:Name="Layout" Padding="28,20,28,24" RowSpacing="18" Loaded="Start">
+    <Grid.Resources>
+      <Style x:Key="Panel" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="20,16"/>
+      </Style>
+    </Grid.Resources>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <Border x:Name="ChartColor" Visibility="Collapsed" Background="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+    <Border x:Name="GridColor" Visibility="Collapsed" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+    <Grid ColumnSpacing="16">
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock x:Uid="LabelPageTitle" x:Name="PageTitle" Text="Performance" Style="{ThemeResource TitleTextBlockStyle}"/>
+      <ComboBox x:Name="Speed" Grid.Column="1" SelectedIndex="1" SelectionChanged="ChangeSpeed"
+                AutomationProperties.Name="Update speed">
+        <ComboBoxItem x:Uid="LabelFast200ms" Content="Fast · 200 ms"/><ComboBoxItem x:Uid="LabelNormal500ms" Content="Normal · 500 ms"/>
+        <ComboBoxItem x:Uid="LabelSlow2s" Content="Slow · 2 s"/>
+      </ComboBox>
+    </Grid>
+    <ScrollViewer x:Name="PerformancePage" Grid.Row="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="16" Padding="0,0,4,0">
+        <Grid ColumnSpacing="12">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Border Style="{StaticResource Panel}"><StackPanel Spacing="4">
+            <TextBlock x:Uid="LabelCPU" Text="CPU" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+            <TextBlock x:Name="Cpu" Text="—" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+          </StackPanel></Border>
+          <Border Grid.Column="1" Style="{StaticResource Panel}"><StackPanel Spacing="4">
+            <TextBlock x:Uid="LabelMemory" Text="Memory" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+            <TextBlock x:Name="Ram" Text="—" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+          </StackPanel></Border>
+        </Grid>
+        <Border Style="{StaticResource Panel}">
+          <StackPanel Spacing="12">
+            <ComboBox x:Uid="LabelAdapters" x:Name="Adapters" Header="Graphics adapter" MinWidth="200"
+                      HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="Graphics adapter" SelectionChanged="SelectDevice"/>
+            <Grid ColumnSpacing="10">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <ComboBox x:Name="Series" SelectedIndex="0" SelectionChanged="SelectDevice" AutomationProperties.Name="Chart metric">
+                <ComboBoxItem x:Uid="SeriesUtil" Content="GPU utilization"/>
+                <ComboBoxItem x:Uid="SeriesMemory" Content="Dedicated GPU memory"/>
+                <ComboBoxItem x:Uid="SeriesPower" Content="Board power"/>
+              </ComboBox>
+              <TextBlock x:Name="Util" Grid.Column="1" VerticalAlignment="Center" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+            </Grid>
+            <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <win2d:CanvasControl x:Name="Chart" Height="200" Draw="DrawChart" IsTabStop="True"
+                  PointerMoved="InspectChart" PointerExited="LeaveChart" KeyDown="ChartKey" LostFocus="ResetInspection"
+                  AutomationProperties.Name="GPU history"/>
+              <Grid Grid.Column="1"><TextBlock x:Name="AxisTop" VerticalAlignment="Top" Style="{ThemeResource CaptionTextBlockStyle}"/>
+                <TextBlock x:Name="AxisMid" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}"/>
+                <TextBlock x:Name="AxisZero" VerticalAlignment="Bottom" Style="{ThemeResource CaptionTextBlockStyle}"/></Grid>
+            </Grid>
+            <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <TextBlock x:Uid="Label60secondsago" Text="60 seconds ago" Style="{ThemeResource CaptionTextBlockStyle}"/>
+              <TextBlock x:Name="Inspected" Grid.Column="1" HorizontalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}"/>
+              <TextBlock x:Uid="LabelNow" Text="Now" Grid.Column="2" Style="{ThemeResource CaptionTextBlockStyle}"/>
+            </Grid>
+          </StackPanel>
+        </Border>
+        <Grid ColumnSpacing="16" RowSpacing="12">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+            <TextBlock x:Uid="LabelGPUmemory" Text="GPU memory" Style="{ThemeResource CaptionTextBlockStyle}"/>
+            <TextBlock x:Name="VideoMemory" Text="—" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+          </StackPanel>
+          <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
+            <TextBlock x:Uid="LabelTemperature" Text="Temperature" Style="{ThemeResource CaptionTextBlockStyle}"/>
+            <TextBlock x:Name="Temperature" Text="—" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
+            <TextBlock x:Uid="LabelCoreclock" Text="Core clock" Style="{ThemeResource CaptionTextBlockStyle}"/>
+            <TextBlock x:Name="GpuClock" Text="—" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
+            <TextBlock x:Uid="LabelBoardpower" Text="Board power" Style="{ThemeResource CaptionTextBlockStyle}"/>
+            <TextBlock x:Name="Power" Text="—" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+          </StackPanel>
+          <StackPanel Grid.Row="2" Grid.Column="0" Spacing="4"><TextBlock x:Uid="LabelSharedGPUmemory" Text="Shared GPU memory" Style="{ThemeResource CaptionTextBlockStyle}"/><TextBlock x:Name="Shared" Text="—" Style="{ThemeResource BodyStrongTextBlockStyle}"/></StackPanel>
+          <StackPanel Grid.Row="2" Grid.Column="1" Spacing="4"><TextBlock x:Uid="LabelDedicatedGPUmemory" Text="Dedicated GPU memory" Style="{ThemeResource CaptionTextBlockStyle}"/><TextBlock x:Name="Dedicated" Text="—" Style="{ThemeResource BodyStrongTextBlockStyle}"/></StackPanel>
+          <StackPanel Grid.Row="3" Grid.Column="0" Spacing="4"><TextBlock x:Uid="LabelComputecopy" Text="Compute / copy" Style="{ThemeResource CaptionTextBlockStyle}"/><TextBlock x:Name="EngineValues" Text="—" Style="{ThemeResource BodyStrongTextBlockStyle}"/></StackPanel>
+          <StackPanel Grid.Row="3" Grid.Column="1" Spacing="4"><TextBlock x:Uid="LabelPCIereceivesend" Text="PCIe receive / send" Style="{ThemeResource CaptionTextBlockStyle}"/><TextBlock x:Name="Traffic" Text="—" Style="{ThemeResource BodyStrongTextBlockStyle}"/></StackPanel>
+        </Grid>
+        <TextBlock x:Uid="LabelStatus" x:Name="Status" Text="Detecting hardware…" TextWrapping="Wrap"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource CaptionTextBlockStyle}"/>
+      </StackPanel>
+    </ScrollViewer>
+    <ScrollViewer x:Name="OverviewPage" Grid.Row="1" Visibility="Collapsed">
+      <StackPanel x:Name="OverviewCards" Spacing="10"/>
+    </ScrollViewer>
+    <local:ProcessView x:Name="ProcessesPage" Grid.Row="1" Visibility="Collapsed"/>
+    <Grid x:Name="InferencePage" Grid.Row="1" RowSpacing="12" Visibility="Collapsed">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <Grid ColumnSpacing="8">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBox x:Uid="LabelEndpoint" x:Name="Endpoint" Header="Inference endpoint" PlaceholderText="http://localhost:8080"/>
+        <Button x:Uid="LabelConnectButton" x:Name="ConnectButton" Grid.Column="1" VerticalAlignment="Bottom" Content="Connect" Click="Connect"/>
+      </Grid>
+      <ScrollViewer Grid.Row="1"><TextBlock x:Name="Servers" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></ScrollViewer>
+    </Grid>
+    <Grid x:Name="HardwarePage" Grid.Row="1" RowSpacing="12" Visibility="Collapsed">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <Button x:Uid="LabelRefreshHardware" x:Name="RefreshHardware" Content="Refresh hardware" Click="ProbeHardware"/>
+      <ScrollViewer Grid.Row="1"><TextBlock x:Name="HardwareInfo" IsTextSelectionEnabled="True" TextWrapping="Wrap"/></ScrollViewer>
+    </Grid>
+    <Grid x:Name="BenchmarksPage" Grid.Row="1" RowSpacing="12" Visibility="Collapsed">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button x:Name="RunBenchmark" x:Uid="RunBenchmark" Content="Run benchmarks" Style="{ThemeResource AccentButtonStyle}" Click="RunSuite"/>
+        <Button x:Uid="LabelOpenReport" x:Name="OpenReport" Content="Open report…" Click="ChooseReport"/>
+        <ProgressRing x:Name="BenchmarkProgress" Width="20" Height="20" IsActive="False"/>
+      </StackPanel>
+      <StackPanel Grid.Row="1" Spacing="6">
+        <TextBlock x:Name="BenchmarkStatus" Visibility="Collapsed" TextWrapping="Wrap"
+                   Style="{ThemeResource CaptionTextBlockStyle}" AutomationProperties.LiveSetting="Polite"/>
+        <ProgressBar x:Name="SuiteProgress" Visibility="Collapsed" AutomationProperties.Name="Benchmark progress"/>
+      </StackPanel>
+      <local:BenchmarkResults x:Name="Results" Grid.Row="2"/>
+    </Grid>
+  </Grid>
+  </NavigationView>
+  </Grid>
+</Window>

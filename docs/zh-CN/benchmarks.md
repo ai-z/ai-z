@@ -1,5 +1,7 @@
 # 运行基准测试
 
+在 Windows 11 的实验性图形界面中，打开「基准测试」可运行测试套件或加载已保存的 AI-Z HTML 报告。在 Windows 和 Linux 上，`ai-z benchmark` 将结果表写入标准输出，将进度写入标准错误。以下快捷键适用于 Linux 终端仪表盘。
+
 在仪表盘按 **F3** 或 **B**，按设备和后端比较结果。每行代表一种负载，每个 GPU 列使用一种计算 API，如 Intel oneAPI (Level Zero)、CUDA、[ROCm (HIP)](amd-linux.md#rocm-benchmarks)、Vulkan 或 OpenCL。
 
 列标题和 HTML 报告会显示 Level Zero API 版本、提供 HIP 的 ROCm 版本，以及各 GPU 声明的 Vulkan 和 OpenCL API 版本。**Hardware** 页显示系统 Vulkan 加载器和 OpenCL 平台版本，可能与 GPU 的版本不同。窄屏上选中测试可在状态栏查看版本。无法确认版本时只显示后端名。
@@ -40,7 +42,7 @@ GPU 算术、矩阵和显存测试中，**D** 还显示批大小和耗时离散�
 
 ## 运行整套测试 {#run-the-suite}
 
-`ai-z --benchmark` 在检测硬件和逐项运行所有可用测试时显示进度。完成后打印与基准测试页相同的结果表，然后返回命令行。用 `ai-z --benchmark > results.txt` 可只保存结果表，进度仍通过标准错误输出显示在终端中。
+`ai-z benchmark` 在检测硬件和逐项运行所有可用测试时显示进度。完成后打印与基准测试页相同的结果表，然后返回命令行。用 `ai-z benchmark > results.txt` 可只保存结果表，进度仍通过标准错误输出显示在终端中。
 
 在基准测试页按 **1** 运行所有可用测试，包括已折叠的设备。按 **Esc** 在当前测试完成后停止队列。测试会与训练或推理争用资源，测基线时请暂停其他任务。
 
