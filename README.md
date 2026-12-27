@@ -12,7 +12,7 @@ AI-Z provides a Linux terminal dashboard and an experimental Windows 11 desktop 
 | [AMD](https://www.ai-z.org/docs/gpus/amd/) | ✓ | ✓ |
 | [Intel](https://www.ai-z.org/docs/gpus/intel/) | ✓ | ✓ |
 
-<img src="screenshots/ai-z.gif" alt="AI-Z cycling through GPU Fleet monitoring, benchmark results, and hardware specifications" style="max-width: 100%; height: auto;">
+<img src="screenshots/ai-z.gif" alt="AI-Z showing GPU and CPU activity in Timelines, DMON readings with column settings on the left, and completed CUDA, Vulkan and OpenCL benchmarks" style="max-width: 100%; height: auto;">
 
 ## Install
 
