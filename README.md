@@ -49,9 +49,9 @@ tar -xzf ai-z-linux-amd64.tar.gz
 
 Requires glibc 2.34 or newer and the GCC 12 runtime libraries or newer. See [Linux compatibility and setup](https://www.ai-z.org/docs/installation/#portable-linux).
 
-### Windows 10/11
+### Windows 11 x64
 
-For released builds, download the portable ZIP or installer from GitHub. To try the experimental GUI before its first release, download the ZIP artifact from a successful [Windows CI run](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml).
+The GUI and both terminal commands require Windows 11 x64 (build 22000 or later). For released builds, download the portable ZIP or installer from GitHub. To try the experimental GUI before its first release, download the ZIP artifact from a successful [Windows CI run](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml).
 
 [Latest GitHub Release](https://github.com/ai-z/ai-z/releases/latest)
 
@@ -63,7 +63,7 @@ Direct downloads (always point at the latest release):
 - Portable on Windows 11 x64: extract the entire ZIP and run `ai-z.exe` to open the **experimental GUI**. Its interface and features are still under development.
 - Installer: run `ai-z-windows-x64-setup.exe`
 
-In a Windows 11 terminal, the preview's `ai-z` opens the GUI and returns to the prompt. Windows 10 and 11 support two terminal commands, with the same options and output as Linux. From the extracted folder in PowerShell, run:
+In a Windows 11 terminal, the preview's `ai-z` opens the GUI and returns to the prompt. The two terminal commands use the same options and output as on Linux. From the extracted folder in PowerShell, run:
 
 ```powershell
 .\ai-z.exe dmon -c 2 -d 0.5 --csv

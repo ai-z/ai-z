@@ -28,7 +28,7 @@ env:
 jobs:
   build-windows:
     name: Build Windows zip
-    runs-on: windows-2022
+    runs-on: windows-2025
 
     steps:
       - name: Checkout
@@ -59,7 +59,7 @@ jobs:
         run: |
           $version = "${{ env.TAG }}" -replace '^v', ''
           $guiArgs = if (Test-Path 'gui/win/Aiz.Gui.csproj') { '-DAI_Z_BUILD_WIN_GUI=ON' }
-          cmake -S . -B build-release -G "Visual Studio 17 2022" -A x64 `
+          cmake -S . -B build-release -A x64 `
             @guiArgs `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake" `

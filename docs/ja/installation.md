@@ -54,9 +54,9 @@ install -Dm755 ai-z-linux-amd64/ai-z "$HOME/.local/bin/ai-z"
 
 ## Windows {#windows}
 
-Windows 10 または 11 x64 では[インストーラー](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe)か[ポータブル版 ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip) を選びます。ZIP は先に展開してください。
+AI-Z の動作には Windows 11 x64（ビルド 22000 以降）が必要です。[インストーラー](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe)か[ポータブル版 ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip) を選びます。ZIP は先に展開してください。
 
-Windows 11 x64 向けのプレビュー版では `ai-z` を実行すると**実験段階のデスクトップ GUI** が開きます。画面と機能は開発中です。スタートメニューからも起動できます。Windows 10 と 11 で使えるターミナルコマンドは `ai-z dmon` と `ai-z benchmark` の 2 つで、オプションと出力は Linux と共通です。ZIP の展開先で次を実行します。
+Windows 11 x64 向けのプレビュー版では `ai-z` を実行すると**実験段階のデスクトップ GUI** が開きます。画面と機能は開発中です。スタートメニューからも起動できます。ターミナルコマンドは `ai-z dmon` と `ai-z benchmark` の 2 つで、オプションと出力は Linux と共通です。ZIP の展開先で次を実行します。
 
 ```powershell
 .\ai-z.exe dmon -c 2 -d 0.5 --csv

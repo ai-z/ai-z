@@ -1,5 +1,10 @@
 $ErrorActionPreference = 'Stop'
 
+$build = Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber
+if ([int]$build -lt 22000) {
+    throw 'AI-Z requires Windows 11 (build 22000 or later).'
+}
+
 if ((Get-OSArchitectureWidth) -ne 64 -or $env:ChocolateyForceX86 -eq 'true') {
     throw 'AI-Z requires x64 Windows and does not provide a 32-bit build.'
 }
