@@ -103,8 +103,8 @@ py::str processText(const std::string& text) {
 }  // namespace
 
 void bindSamplers(py::module_& m) {
-    m.def("sample_cpu_temperatures", &aiz::metrics::readCpuTemperatures, py::call_guard<py::gil_scoped_release>(),
-          "Return available CPU package temperatures in degrees Celsius.");
+    m.def("sample_cpu_temperatures", py::overload_cast<>(&aiz::metrics::readCpuTemperatures),
+          py::call_guard<py::gil_scoped_release>(), "Return available CPU package temperatures in degrees Celsius.");
 
     py::class_<GpuSampler>(m, "GpuSampler", "One GPU inventory and a persistent reader per sampling session.")
         .def(py::init(&makeSession<GpuSampler>))
