@@ -4,7 +4,7 @@ Push a numeric tag such as `v0.5.1`. [Release](../.github/workflows/release.yml)
 
 After all builds pass, the publisher uploads to a draft, checks the GitHub SHA-256 digests and verifies that every stable download name matches its versioned file. A new stable release includes the Windows ZIP and installer, the Linux archive and Debian package, the Python source archive and all supported wheels. [Chocolatey](chocolatey/README.md) runs only for a published stable release.
 
-- To resume after interruption, rerun **Release** for the same tag. It fills gaps, including a missing alias, from the original bytes whenever possible. A draft created by the workflow carries a hidden commit marker until publication. Drafts created by maintainers stay private. Existing prereleases retain their status.
+- To resume after interruption, rerun **Release** for the same tag. The workflow records the commit and expected SHA-256 digests in a hidden draft comment before uploading. It checks existing uploads against that record, restores missing aliases from their verified partners and can use rebuilt files for missing packages. Keep the comment intact until publication. Drafts created by maintainers stay private. Existing prereleases retain their status.
 - Use **Release → Run workflow** on the default branch to backfill an existing tag. Leave the installer enabled for a new release or to repair installer downloads.
 - To replace an uploaded file, issue a new version. A digest mismatch stops publication. Check the draft and the failed job before retrying.
 - **Python Wheels → Run workflow** with **Publish built distributions to PyPI** selected is the separate, manual PyPI path. Select the intended release tag. Branch and pull request builds only produce artifacts.

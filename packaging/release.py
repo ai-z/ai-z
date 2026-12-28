@@ -78,37 +78,42 @@ def uploaded(release):
     return {asset["name"]: asset for asset in release["assets"] if asset["state"] == "uploaded"}
 
 
-def stage(tag, release, files):
-    existing = uploaded(release)
-    expected = {}
-    repo = os.environ["GITHUB_REPOSITORY"]
+def plan(files, existing, recorded):
+    expected, missing = {}, {}
     for path, alias in files:
         names = [path.name, alias] if alias else [path.name]
-        saved = [existing[name] for name in names if name in existing]
-        checksum = saved[0]["digest"] if saved else digest(path)
-        if not checksum or any(item["size"] == 0 or item["digest"] != checksum for item in saved):
-            raise ValueError(f"Invalid or inconsistent published digests for {names}")
-        expected.update(dict.fromkeys(names, checksum))
+        saved = next((existing[name] for name in names if name in existing), None)
+        checksum = saved["digest"] if saved else digest(path)
         for name in names:
-            if name in existing:
-                continue
-            # Only remove the exact placeholder ID left by a failed upload.
-            for item in release["assets"]:
-                if item["name"] == name and item["state"] == "starter" and item["size"] == 0:
-                    api(f"releases/assets/{item['id']}", "--method", "DELETE")
-            with TemporaryDirectory() as directory:
-                target = Path(directory) / name
-                if saved:
-                    # A rebuild of the same SHA may have different bytes. Recover
-                    # the missing partner from the published file pinned by clients.
-                    gh("release", "download", tag, "--repo", repo, "--pattern", saved[0]["name"],
-                       "--output", str(target))
-                    if digest(target) != checksum:
-                        raise ValueError(f"Download digest mismatch for {name}")
-                else:
-                    shutil.copyfile(path, target)
-                gh("release", "upload", tag, "--repo", repo, str(target))
-    return expected
+            expected[name] = checksum
+            if name not in existing:
+                missing[name] = (path, saved)
+            elif not checksum or not existing[name]["size"] or existing[name]["digest"] != checksum:
+                raise ValueError(f"Invalid or inconsistent published digest for {name}")
+            elif recorded is not None and recorded.get(name) != checksum:
+                raise ValueError(f"Draft digest mismatch for {name}")
+    return expected, missing
+
+
+def stage(tag, release, missing):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    for name, (path, saved) in missing.items():
+        # Only remove the exact placeholder ID left by a failed upload.
+        for item in release["assets"]:
+            if item["name"] == name and item["state"] == "starter" and item["size"] == 0:
+                api(f"releases/assets/{item['id']}", "--method", "DELETE")
+        with TemporaryDirectory() as directory:
+            target = Path(directory) / name
+            if saved:
+                # A rebuild of the same SHA may have different bytes. Recover
+                # the missing partner from the original file pinned by clients.
+                gh("release", "download", tag, "--repo", repo, "--pattern", saved["name"],
+                   "--output", str(target))
+                if digest(target) != saved["digest"]:
+                    raise ValueError(f"Download digest mismatch for {name}")
+            else:
+                shutil.copyfile(path, target)
+            gh("release", "upload", tag, "--repo", repo, str(target))
 
 
 def publish(tag, sha, dist, installer):
@@ -120,14 +125,26 @@ def publish(tag, sha, dist, installer):
         raise ValueError(f"{tag} moved during the build")
 
     release = find_release(tag)
-    marker = f"<!-- ai-z release {sha} -->"
+    body = (release["body"] or "") if release and release["draft"] else ""
+    previous = re.search(r"<!-- ai-z release ([a-f0-9]+) (\{.*?\}) -->", body)
+    if previous and previous[1] != sha:
+        raise ValueError(f"Draft for {tag} belongs to another commit")
+    if not installer and (not release or previous):
+        raise ValueError("New releases require the installer linked from the README")
+
+    # Record digests before uploading. A retry can rebuild missing packages,
+    # but must never accept a corrupt upload as its own reference checksum.
+    recorded = json.loads(previous[2]) if previous else None
+    expected, missing = plan(files, uploaded(release) if release else {}, recorded)
+    marker = f"<!-- ai-z release {sha} {json.dumps(expected, sort_keys=True)} -->"
     if not release:
-        if not installer:
-            raise ValueError("New releases require the installer linked from the README")
         release = api("releases", "-f", f"tag_name={tag}", "-f", f"target_commitish={sha}",
                       "-f", f"name=AI-Z {tag[1:]}", "-F", "draft=true", "-f", f"body={marker}",
                       "-F", "generate_release_notes=true")
-    expected = stage(tag, release, files)
+    elif previous and recorded != expected:
+        body = body.replace(previous[0], marker)
+        release = api(f"releases/{release['id']}", "--method", "PATCH", "-f", f"body={body}")
+    stage(tag, release, missing)
     endpoint = f"releases/{release['id']}"
     release = api(endpoint)
     assets = uploaded(release)
@@ -140,8 +157,6 @@ def publish(tag, sha, dist, installer):
     # A manual draft remains private. Only finish a draft created for this SHA.
     body = release["body"] or ""
     if release["draft"] and marker in body:
-        if not installer:
-            raise ValueError("Finish staging the installer before publishing")
         notes = body.replace(marker, "").strip()
         release = api(endpoint, "--method", "PATCH", "-F", "draft=false", "-f", f"body={notes}")
     stable = not release["draft"] and not release["prerelease"]

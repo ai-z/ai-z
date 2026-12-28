@@ -73,10 +73,15 @@ class Releases(unittest.TestCase):
                 return ""
             elif path == "releases/42":
                 if args:
-                    self.assertIn("draft=false", args)
-                    self.assertIn("body=Notes", args)
-                    self.events.append("publish")
-                    self.info.update(draft=False, body="Notes")
+                    self.assertTrue(self.info["draft"])
+                    self.assertIn("PATCH", args)
+                    self.info["body"] = next(x[5:] for x in args if x.startswith("body="))
+                    if "draft=false" in args:
+                        self.assertEqual(self.info["body"], "Notes")
+                        self.events.append("publish")
+                        self.info["draft"] = False
+                    else:
+                        self.events.append("update draft")
             else:
                 self.fail(path)
             return json.dumps(self.view())
@@ -141,6 +146,54 @@ class Releases(unittest.TestCase):
         self.assertTrue(self.info["draft"])
         self.failed_upload = None
         self.assertTrue(self.publish())
+
+    def test_rebuilt_draft_preserves_verified_files_across_interruptions(self):
+        self.failed_upload = ALIAS
+        with self.assertRaises(OSError):
+            self.publish()
+        for path, _ in release.packages(self.dist, TAG, True):
+            path.write_bytes(b"rebuilt")
+        self.failed_upload = "ai-z-linux-amd64.deb"
+        with self.assertRaises(OSError):
+            self.publish()
+        self.failed_upload = None
+        self.assertTrue(self.publish())
+        self.assertEqual(self.files[ALIAS], ZIP.encode())
+        self.assertEqual(self.files["ai-z-linux-amd64.deb"], b"rebuilt")
+
+    def test_corrupt_standalone_upload_cannot_be_accepted_on_retry(self):
+        self.corrupt = "ai_z-1.2.3.tar.gz"
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.corrupt = None
+        self.events.clear()
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.assertTrue(self.info["draft"])
+        self.assertEqual(self.events, [])
+
+    def test_interrupted_corrupt_pair_cannot_seed_a_new_alias(self):
+        self.corrupt = ZIP
+        self.failed_upload = ALIAS
+        with self.assertRaises(OSError):
+            self.publish()
+        self.corrupt = self.failed_upload = None
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.assertTrue(self.info["draft"])
+        self.assertNotIn(ALIAS, self.files)
+
+    def test_retargeted_tag_cannot_resume_a_different_build(self):
+        self.failed_upload = ALIAS
+        with self.assertRaises(OSError):
+            self.publish()
+        self.failed_upload = None
+        self.events.clear()
+        self.sha = "2" * 40
+        with self.assertRaises(ValueError):
+            release.publish(TAG, self.sha, self.dist, True)
+        self.assertTrue(self.info["draft"])
+        self.assertEqual(self.events, [])
 
     def test_stable_repair_requires_an_installer_pair(self):
         self.existing()
