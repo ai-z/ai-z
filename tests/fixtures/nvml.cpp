@@ -49,7 +49,7 @@ int nvmlInit_v2() {
   return status("init");
 }
 int nvmlShutdown() { return 0; }
-int nvmlDeviceGetCount_v2(unsigned* count) { *count = 1; return 0; }
+int nvmlDeviceGetCount_v2(unsigned* count) { *count = 1; return status("count"); }
 int nvmlDeviceGetHandleByIndex_v2(unsigned index, void** device) {
   if (index) return 6;
   *device = reinterpret_cast<void*>(1);

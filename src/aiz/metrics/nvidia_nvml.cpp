@@ -164,10 +164,6 @@ constexpr unsigned int NVML_CLOCK_MEM = 2;
 constexpr unsigned int NVML_PCIE_UTIL_TX_BYTES = 0;
 constexpr unsigned int NVML_PCIE_UTIL_RX_BYTES = 1;
 
-static void* loadSym(platform::DynamicLibrary* lib, const char* name) {
-  return lib ? lib->getSymbol(name) : nullptr;
-}
-
 static NvmlApi loadNvmlApi() {
   NvmlApi a;
 
@@ -183,22 +179,22 @@ static NvmlApi loadNvmlApi() {
   a.lib = platform::loadLibrary(candidates, nullptr);
   if (!a.lib || !a.lib->isValid()) return a;
 
-  a.nvmlInit_v2 = reinterpret_cast<nvmlInit_v2_t>(loadSym(a.lib.get(), "nvmlInit_v2"));
-  a.nvmlShutdown = reinterpret_cast<nvmlShutdown_t>(loadSym(a.lib.get(), "nvmlShutdown"));
-  a.nvmlDeviceGetCount_v2 = reinterpret_cast<nvmlDeviceGetCount_v2_t>(loadSym(a.lib.get(), "nvmlDeviceGetCount_v2"));
-  a.nvmlDeviceGetHandleByIndex_v2 = reinterpret_cast<nvmlDeviceGetHandleByIndex_v2_t>(loadSym(a.lib.get(), "nvmlDeviceGetHandleByIndex_v2"));
-  a.nvmlDeviceGetUtilizationRates = reinterpret_cast<nvmlDeviceGetUtilizationRates_t>(loadSym(a.lib.get(), "nvmlDeviceGetUtilizationRates"));
-  a.nvmlDeviceGetMemoryInfo = reinterpret_cast<nvmlDeviceGetMemoryInfo_t>(loadSym(a.lib.get(), "nvmlDeviceGetMemoryInfo"));
-  a.nvmlDeviceGetPowerUsage = reinterpret_cast<nvmlDeviceGetPowerUsage_t>(loadSym(a.lib.get(), "nvmlDeviceGetPowerUsage"));
-  a.nvmlDeviceGetTemperature = reinterpret_cast<nvmlDeviceGetTemperature_t>(loadSym(a.lib.get(), "nvmlDeviceGetTemperature"));
+  a.lib->loadSymbol("nvmlInit_v2", a.nvmlInit_v2);
+  a.lib->loadSymbol("nvmlShutdown", a.nvmlShutdown);
+  a.lib->loadSymbol("nvmlDeviceGetCount_v2", a.nvmlDeviceGetCount_v2);
+  a.lib->loadSymbol("nvmlDeviceGetHandleByIndex_v2", a.nvmlDeviceGetHandleByIndex_v2);
+  a.lib->loadSymbol("nvmlDeviceGetUtilizationRates", a.nvmlDeviceGetUtilizationRates);
+  a.lib->loadSymbol("nvmlDeviceGetMemoryInfo", a.nvmlDeviceGetMemoryInfo);
+  a.lib->loadSymbol("nvmlDeviceGetPowerUsage", a.nvmlDeviceGetPowerUsage);
+  a.lib->loadSymbol("nvmlDeviceGetTemperature", a.nvmlDeviceGetTemperature);
   if (!a.lib->loadSymbol("nvmlDeviceGetPerformanceState", a.nvmlDeviceGetPowerState))
     a.lib->loadSymbol("nvmlDeviceGetPowerState", a.nvmlDeviceGetPowerState);
-  a.nvmlDeviceGetPcieThroughput = reinterpret_cast<nvmlDeviceGetPcieThroughput_t>(loadSym(a.lib.get(), "nvmlDeviceGetPcieThroughput"));
-  a.nvmlDeviceGetPciInfo_v3 = reinterpret_cast<nvmlDeviceGetPciInfo_v3_t>(loadSym(a.lib.get(), "nvmlDeviceGetPciInfo_v3"));
-  a.nvmlDeviceGetName = reinterpret_cast<nvmlDeviceGetName_t>(loadSym(a.lib.get(), "nvmlDeviceGetName"));
+  a.lib->loadSymbol("nvmlDeviceGetPcieThroughput", a.nvmlDeviceGetPcieThroughput);
+  a.lib->loadSymbol("nvmlDeviceGetPciInfo_v3", a.nvmlDeviceGetPciInfo_v3);
+  a.lib->loadSymbol("nvmlDeviceGetName", a.nvmlDeviceGetName);
 
   // Optional extras (best-effort).
-  a.nvmlDeviceGetClockInfo = reinterpret_cast<nvmlDeviceGetClockInfo_t>(loadSym(a.lib.get(), "nvmlDeviceGetClockInfo"));
+  a.lib->loadSymbol("nvmlDeviceGetClockInfo", a.nvmlDeviceGetClockInfo);
   a.counters.clock = a.nvmlDeviceGetClockInfo;
   a.lib->loadSymbol("nvmlDeviceGetFieldValues", a.counters.fields);
   a.lib->loadSymbol("nvmlDeviceGetJpgUtilization", a.counters.jpeg);
@@ -211,52 +207,31 @@ static NvmlApi loadNvmlApi() {
   a.lib->loadSymbol("nvmlDeviceGetEnforcedPowerLimit", a.counters.powerLimit);
   a.lib->loadSymbol("nvmlDeviceGetTotalEnergyConsumption", a.counters.energy);
   a.lib->loadSymbol("nvmlDeviceGetPcieReplayCounter", a.counters.pcieReplays);
-  a.nvmlDeviceGetMaxClockInfo = reinterpret_cast<nvmlDeviceGetMaxClockInfo_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetMaxClockInfo"));
-  a.nvmlDeviceGetSupportedMemoryClocks = reinterpret_cast<nvmlDeviceGetSupportedMemoryClocks_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetSupportedMemoryClocks"));
-  a.nvmlDeviceGetSupportedGraphicsClocks = reinterpret_cast<nvmlDeviceGetSupportedGraphicsClocks_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetSupportedGraphicsClocks"));
-  a.nvmlDeviceGetPerformanceModes = reinterpret_cast<nvmlDeviceGetPerformanceModes_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetPerformanceModes"));
-  a.nvmlDeviceGetCudaComputeCapability = reinterpret_cast<nvmlDeviceGetCudaComputeCapability_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetCudaComputeCapability"));
-  a.nvmlDeviceGetMultiProcessorCount = reinterpret_cast<nvmlDeviceGetMultiProcessorCount_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetMultiProcessorCount"));
-  a.nvmlDeviceGetPowerManagementLimitConstraints = reinterpret_cast<nvmlDeviceGetPowerManagementLimitConstraints_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetPowerManagementLimitConstraints"));
-  a.nvmlDeviceGetMemoryBusWidth = reinterpret_cast<nvmlDeviceGetMemoryBusWidth_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetMemoryBusWidth"));
-  a.nvmlDeviceGetEncoderUtilization = reinterpret_cast<nvmlDeviceGetEncoderUtilization_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetEncoderUtilization"));
-  a.nvmlDeviceGetDecoderUtilization = reinterpret_cast<nvmlDeviceGetDecoderUtilization_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetDecoderUtilization"));
-    a.nvmlDeviceGetGraphicsRunningProcesses_v3 = reinterpret_cast<ProcessQuery<nvmlProcessInfo_t>>(
-      loadSym(a.lib.get(), "nvmlDeviceGetGraphicsRunningProcesses_v3"));
-    a.nvmlDeviceGetGraphicsRunningProcesses_v2 = reinterpret_cast<ProcessQuery<nvmlProcessInfo_t>>(
-      loadSym(a.lib.get(), "nvmlDeviceGetGraphicsRunningProcesses_v2"));
-    a.nvmlDeviceGetGraphicsRunningProcesses = reinterpret_cast<ProcessQuery<nvmlProcessInfo_v1_t>>(
-      loadSym(a.lib.get(), "nvmlDeviceGetGraphicsRunningProcesses"));
-    a.nvmlDeviceGetComputeRunningProcesses_v3 = reinterpret_cast<ProcessQuery<nvmlProcessInfo_t>>(
-      loadSym(a.lib.get(), "nvmlDeviceGetComputeRunningProcesses_v3"));
-    a.nvmlDeviceGetComputeRunningProcesses_v2 = reinterpret_cast<ProcessQuery<nvmlProcessInfo_t>>(
-      loadSym(a.lib.get(), "nvmlDeviceGetComputeRunningProcesses_v2"));
-    a.nvmlDeviceGetComputeRunningProcesses = reinterpret_cast<ProcessQuery<nvmlProcessInfo_v1_t>>(
-      loadSym(a.lib.get(), "nvmlDeviceGetComputeRunningProcesses"));
-    a.nvmlDeviceGetProcessUtilization = reinterpret_cast<nvmlDeviceGetProcessUtilization_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetProcessUtilization"));
+  a.lib->loadSymbol("nvmlDeviceGetMaxClockInfo", a.nvmlDeviceGetMaxClockInfo);
+  a.lib->loadSymbol("nvmlDeviceGetSupportedMemoryClocks", a.nvmlDeviceGetSupportedMemoryClocks);
+  a.lib->loadSymbol("nvmlDeviceGetSupportedGraphicsClocks", a.nvmlDeviceGetSupportedGraphicsClocks);
+  a.lib->loadSymbol("nvmlDeviceGetPerformanceModes", a.nvmlDeviceGetPerformanceModes);
+  a.lib->loadSymbol("nvmlDeviceGetCudaComputeCapability", a.nvmlDeviceGetCudaComputeCapability);
+  a.lib->loadSymbol("nvmlDeviceGetMultiProcessorCount", a.nvmlDeviceGetMultiProcessorCount);
+  a.lib->loadSymbol("nvmlDeviceGetPowerManagementLimitConstraints", a.nvmlDeviceGetPowerManagementLimitConstraints);
+  a.lib->loadSymbol("nvmlDeviceGetMemoryBusWidth", a.nvmlDeviceGetMemoryBusWidth);
+  a.lib->loadSymbol("nvmlDeviceGetEncoderUtilization", a.nvmlDeviceGetEncoderUtilization);
+  a.lib->loadSymbol("nvmlDeviceGetDecoderUtilization", a.nvmlDeviceGetDecoderUtilization);
+  a.lib->loadSymbol("nvmlDeviceGetGraphicsRunningProcesses_v3", a.nvmlDeviceGetGraphicsRunningProcesses_v3);
+  a.lib->loadSymbol("nvmlDeviceGetGraphicsRunningProcesses_v2", a.nvmlDeviceGetGraphicsRunningProcesses_v2);
+  a.lib->loadSymbol("nvmlDeviceGetGraphicsRunningProcesses", a.nvmlDeviceGetGraphicsRunningProcesses);
+  a.lib->loadSymbol("nvmlDeviceGetComputeRunningProcesses_v3", a.nvmlDeviceGetComputeRunningProcesses_v3);
+  a.lib->loadSymbol("nvmlDeviceGetComputeRunningProcesses_v2", a.nvmlDeviceGetComputeRunningProcesses_v2);
+  a.lib->loadSymbol("nvmlDeviceGetComputeRunningProcesses", a.nvmlDeviceGetComputeRunningProcesses);
+  a.lib->loadSymbol("nvmlDeviceGetProcessUtilization", a.nvmlDeviceGetProcessUtilization);
 
   // Optional system queries.
-    a.nvmlSystemGetNVMLVersion = reinterpret_cast<nvmlSystemGetNVMLVersion_t>(
-      loadSym(a.lib.get(), "nvmlSystemGetNVMLVersion"));
-    a.nvmlSystemGetDriverVersion = reinterpret_cast<nvmlSystemGetDriverVersion_t>(
-      loadSym(a.lib.get(), "nvmlSystemGetDriverVersion"));
+  a.lib->loadSymbol("nvmlSystemGetNVMLVersion", a.nvmlSystemGetNVMLVersion);
+  a.lib->loadSymbol("nvmlSystemGetDriverVersion", a.nvmlSystemGetDriverVersion);
 
   // Optional (not required for a.ok()).
-    a.nvmlDeviceGetCurrPcieLinkGeneration = reinterpret_cast<nvmlDeviceGetCurrPcieLinkGeneration_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetCurrPcieLinkGeneration"));
-    a.nvmlDeviceGetCurrPcieLinkWidth = reinterpret_cast<nvmlDeviceGetCurrPcieLinkWidth_t>(
-      loadSym(a.lib.get(), "nvmlDeviceGetCurrPcieLinkWidth"));
+  a.lib->loadSymbol("nvmlDeviceGetCurrPcieLinkGeneration", a.nvmlDeviceGetCurrPcieLinkGeneration);
+  a.lib->loadSymbol("nvmlDeviceGetCurrPcieLinkWidth", a.nvmlDeviceGetCurrPcieLinkWidth);
 
   return a;
 #endif
@@ -269,26 +244,36 @@ static NvmlApi& api() {
 }
 
 struct NvmlSession {
-  NvmlSession() {
-    NvmlApi& a = api();
-    if (!a.ok()) return;
-    inited = (a.nvmlInit_v2() == NVML_SUCCESS);
-  }
+  NvmlSession() = default;
+  NvmlSession(const NvmlSession&) = delete;
+  NvmlSession& operator=(const NvmlSession&) = delete;
 
   ~NvmlSession() {
-    NvmlApi& a = api();
-    if (!inited || !a.ok()) return;
-    (void)a.nvmlShutdown();
+    if (inited) (void)api().nvmlShutdown();
   }
 
-  bool inited = false;
+  std::optional<unsigned> count() const {
+    unsigned n = 0;
+    if (!inited || api().nvmlDeviceGetCount_v2(&n) != NVML_SUCCESS) return {};
+    return n;
+  }
+
+  nvmlDevice_t device(unsigned index) const {
+    // The handle query validates the ordinal. A separate count is both
+    // redundant and vulnerable to inventory changes between the two calls.
+    nvmlDevice_t handle{};
+    if (!inited || api().nvmlDeviceGetHandleByIndex_v2(index, &handle) != NVML_SUCCESS) return nullptr;
+    return handle;
+  }
+
+  const bool inited = api().ok() && api().nvmlInit_v2() == NVML_SUCCESS;
 };
 
 static std::optional<nvml::Identity> readIdentity(unsigned index) {
   auto& a = api();
   NvmlSession session;
-  nvmlDevice_t device{};
-  if (!session.inited || a.nvmlDeviceGetHandleByIndex_v2(index, &device) != NVML_SUCCESS) return {};
+  const auto device = session.device(index);
+  if (!device) return {};
   nvml::Identity id;
   if (a.nvmlDeviceGetName && a.nvmlDeviceGetName(device, id.name, sizeof(id.name)) != NVML_SUCCESS)
     id.name[0] = 0;
@@ -500,31 +485,15 @@ static std::optional<NvmlPcieThroughput> readNvmlPcieThroughputWithSession(nvmlD
 
 // ---- Unsafe (in-process) implementations ----
 static std::optional<unsigned int> nvmlGpuCountUnsafe() {
-  NvmlApi& a = api();
-  if (!a.ok()) return std::nullopt;
-
-  NvmlSession sess;
-  if (!sess.inited) return std::nullopt;
-
-  unsigned int count = 0;
-  if (a.nvmlDeviceGetCount_v2(&count) != NVML_SUCCESS) return std::nullopt;
-  return count;
+  return NvmlSession{}.count();
 }
 
 static OptReading readNvmlTelemetryForGpuUnsafe(unsigned index, nvml::CounterSelection selected,
                                                 bool traffic, bool specs) {
-  NvmlApi& a = api();
-  if (!a.ok()) return std::nullopt;
-
-  NvmlSession sess;
-  if (!sess.inited) return std::nullopt;
-
-  unsigned int count = 0;
-  if (a.nvmlDeviceGetCount_v2(&count) != NVML_SUCCESS) return std::nullopt;
-  if (count == 0 || index >= count) return std::nullopt;
-
-  nvmlDevice_t dev{};
-  if (a.nvmlDeviceGetHandleByIndex_v2(index, &dev) != NVML_SUCCESS) return std::nullopt;
+  NvmlSession session;
+  const auto dev = session.device(index);
+  if (!dev) return {};
+  auto& a = api();
   auto telemetry = readNvmlTelemetryWithSession(dev, a, specs);
   static_cast<GpuDeviceCounters&>(telemetry) = nvml::readCounters(dev, a.counters, selected);
   if (selected.pcieLink) {
@@ -539,14 +508,9 @@ static OptReading readNvmlTelemetryForGpuUnsafe(unsigned index, nvml::CounterSel
 }
 
 static OptReading readNvmlTelemetryUnsafe() {
-  NvmlApi& a = api();
-  if (!a.ok()) return std::nullopt;
-
-  NvmlSession sess;
-  if (!sess.inited) return std::nullopt;
-
-  unsigned int count = 0;
-  if (a.nvmlDeviceGetCount_v2(&count) != NVML_SUCCESS) return std::nullopt;
+  auto& a = api();
+  NvmlSession session;
+  const auto count = session.count().value_or(0);
   if (count == 0) return std::nullopt;
 
   NvmlReading agg;
@@ -555,8 +519,8 @@ static OptReading readNvmlTelemetryUnsafe() {
   // or power. Maxima can still use the available readings.
   unsigned memoryCount = 0, powerCount = 0;
   for (unsigned int i = 0; i < count; ++i) {
-    nvmlDevice_t dev{};
-    if (a.nvmlDeviceGetHandleByIndex_v2(i, &dev) != NVML_SUCCESS) continue;
+    const auto dev = session.device(i);
+    if (!dev) continue;
     const auto t = readNvmlTelemetryWithSession(dev, a, false);
     agg.gpuUtilPct = std::max(agg.gpuUtilPct, t.gpuUtilPct);
     agg.memUtilPct = std::max(agg.memUtilPct, t.memUtilPct);
@@ -578,34 +542,18 @@ static OptReading readNvmlTelemetryUnsafe() {
 }
 
 static std::optional<NvmlPcieThroughput> readNvmlPcieThroughputForGpuUnsafe(unsigned int index) {
-  NvmlApi& a = api();
-  if (!a.ok()) return std::nullopt;
-
-  NvmlSession sess;
-  if (!sess.inited) return std::nullopt;
-
-  unsigned int count = 0;
-  if (a.nvmlDeviceGetCount_v2(&count) != NVML_SUCCESS) return std::nullopt;
-  if (count == 0 || index >= count) return std::nullopt;
-
-  nvmlDevice_t dev{};
-  if (a.nvmlDeviceGetHandleByIndex_v2(index, &dev) != NVML_SUCCESS) return std::nullopt;
+  NvmlSession session;
+  const auto dev = session.device(index);
+  if (!dev) return {};
+  auto& a = api();
   return readNvmlPcieThroughputWithSession(dev, a);
 }
 
 static std::optional<NvmlPcieLink> readNvmlPcieLinkForGpuUnsafe(unsigned int index) {
-  NvmlApi& a = api();
-  if (!a.ok()) return std::nullopt;
-
-  NvmlSession sess;
-  if (!sess.inited) return std::nullopt;
-
-  unsigned int count = 0;
-  if (a.nvmlDeviceGetCount_v2(&count) != NVML_SUCCESS) return std::nullopt;
-  if (count == 0 || index >= count) return std::nullopt;
-
-  nvmlDevice_t dev{};
-  if (a.nvmlDeviceGetHandleByIndex_v2(index, &dev) != NVML_SUCCESS) return std::nullopt;
+  NvmlSession session;
+  const auto dev = session.device(index);
+  if (!dev) return {};
+  auto& a = api();
   const auto width = readLinkValue(dev, a.nvmlDeviceGetCurrPcieLinkWidth);
   const auto generation = readLinkValue(dev, a.nvmlDeviceGetCurrPcieLinkGeneration);
   if (!width || !generation) return {};
@@ -613,21 +561,16 @@ static std::optional<NvmlPcieLink> readNvmlPcieLinkForGpuUnsafe(unsigned int ind
 }
 
 static std::optional<NvmlPcieThroughput> readNvmlPcieThroughputUnsafe() {
-  NvmlApi& a = api();
-  if (!a.ok()) return std::nullopt;
-
-  NvmlSession sess;
-  if (!sess.inited) return std::nullopt;
-
-  unsigned int count = 0;
-  if (a.nvmlDeviceGetCount_v2(&count) != NVML_SUCCESS) return std::nullopt;
+  auto& a = api();
+  NvmlSession session;
+  const auto count = session.count().value_or(0);
   if (count == 0) return std::nullopt;
 
   NvmlPcieThroughput agg;
   bool any = false;
   for (unsigned int i = 0; i < count; ++i) {
-    nvmlDevice_t dev{};
-    if (a.nvmlDeviceGetHandleByIndex_v2(i, &dev) != NVML_SUCCESS) continue;
+    const auto dev = session.device(i);
+    if (!dev) continue;
     const auto t = readNvmlPcieThroughputWithSession(dev, a);
     if (!t) continue;
     agg.rxMBps += t->rxMBps;
@@ -641,11 +584,8 @@ static std::optional<NvmlPcieThroughput> readNvmlPcieThroughputUnsafe() {
 static std::optional<std::string> readNvmlSystemStringUnsafe(nvmlReturn_t (*fn)(char*, unsigned int)) {
   if (!fn) return std::nullopt;
 
-  NvmlApi& a = api();
-  if (!a.ok()) return std::nullopt;
-
-  NvmlSession sess;
-  if (!sess.inited) return std::nullopt;
+  NvmlSession session;
+  if (!session.inited) return {};
 
   std::array<char, 128> buf{};
   if (fn(buf.data(), static_cast<unsigned int>(buf.size())) != NVML_SUCCESS) return std::nullopt;
@@ -677,7 +617,7 @@ struct GpmRequest {
 };
 
 struct SmCounter {
-  std::optional<NvmlSession> session;
+  NvmlSession session;
   nvmlDevice_t device = nullptr;
   GpmSample previous = nullptr;
   GpmSample current = nullptr;
@@ -689,7 +629,6 @@ struct SmCounter {
   ~SmCounter() {
     if (previous) release(previous);
     if (current) release(current);
-    session.reset();
   }
 
   std::optional<double> read() {
@@ -717,24 +656,20 @@ struct SmCounter {
 }  // namespace
 
 NvmlSmSampler makeNvmlSmSampler(unsigned int index) {
-  auto counter = std::make_shared<SmCounter>();
-  auto& a = api();
-  auto* lib = a.lib.get();
-  using Query = nvmlReturn_t (*)(nvmlDevice_t, GpmSupport*);
-  using Allocate = nvmlReturn_t (*)(GpmSample*);
-  const auto query = reinterpret_cast<Query>(loadSym(lib, "nvmlGpmQueryDeviceSupport"));
-  if (!query) return {};
-  GpmSupport support;
-  if (!counter->session.emplace().inited ||
-      a.nvmlDeviceGetHandleByIndex_v2(index, &counter->device) != NVML_SUCCESS ||
-      query(counter->device, &support) != NVML_SUCCESS || !support.supported)
-    return {};
+  auto* lib = api().lib.get();
+  nvmlReturn_t (*query)(nvmlDevice_t, GpmSupport*) = nullptr;
+  if (!lib || !lib->loadSymbol("nvmlGpmQueryDeviceSupport", query)) return {};
 
-  const auto allocate = reinterpret_cast<Allocate>(loadSym(lib, "nvmlGpmSampleAlloc"));
-  counter->release = reinterpret_cast<decltype(counter->release)>(loadSym(lib, "nvmlGpmSampleFree"));
-  counter->sample = reinterpret_cast<decltype(counter->sample)>(loadSym(lib, "nvmlGpmSampleGet"));
-  counter->metrics = reinterpret_cast<decltype(counter->metrics)>(loadSym(lib, "nvmlGpmMetricsGet"));
-  if (!allocate || !counter->release || !counter->sample || !counter->metrics ||
+  auto counter = std::make_shared<SmCounter>();
+  counter->device = counter->session.device(index);
+  GpmSupport support;
+  if (!counter->device || query(counter->device, &support) != NVML_SUCCESS || !support.supported) return {};
+
+  nvmlReturn_t (*allocate)(GpmSample*) = nullptr;
+  if (!lib->loadSymbol("nvmlGpmSampleAlloc", allocate) ||
+      !lib->loadSymbol("nvmlGpmSampleFree", counter->release) ||
+      !lib->loadSymbol("nvmlGpmSampleGet", counter->sample) ||
+      !lib->loadSymbol("nvmlGpmMetricsGet", counter->metrics) ||
       allocate(&counter->previous) != NVML_SUCCESS || allocate(&counter->current) != NVML_SUCCESS)
     return {};
   return [counter] { return counter->read(); };
@@ -766,8 +701,8 @@ unsigned hw::maxTransferRateMTs(std::string_view modes) {
 static std::optional<hw::NvidiaSpecs> readSpecs(unsigned index) {
   auto& a = api();
   NvmlSession session;
-  nvmlDevice_t device{};
-  if (!session.inited || a.nvmlDeviceGetHandleByIndex_v2(index, &device) != NVML_SUCCESS) return {};
+  const auto device = session.device(index);
+  if (!device) return {};
   hw::NvidiaSpecs s;
   auto scalar = [&](const char* symbol) {
     nvmlReturn_t (*get)(nvmlDevice_t, unsigned*) = nullptr;
@@ -1005,17 +940,11 @@ static std::unordered_map<unsigned int, double> readNvmlProcessUtilMap(const Nvm
 static std::vector<NvmlProcessInfo> readProcesses() {
   std::vector<NvmlProcessInfo> out;
   NvmlApi& a = api();
-  if (!a.ok()) return out;
-
-  NvmlSession sess;
-  if (!sess.inited) return out;
-
-  unsigned int gpuCount = 0;
-  if (a.nvmlDeviceGetCount_v2(&gpuCount) != NVML_SUCCESS || gpuCount == 0) return out;
-
-  for (unsigned int gi = 0; gi < gpuCount; ++gi) {
-    nvmlDevice_t dev{};
-    if (a.nvmlDeviceGetHandleByIndex_v2(gi, &dev) != NVML_SUCCESS) continue;
+  NvmlSession session;
+  const auto gpuCount = session.count().value_or(0);
+  for (unsigned gi = 0; gi < gpuCount; ++gi) {
+    const auto dev = session.device(gi);
+    if (!dev) continue;
 
     const auto utilMap = readNvmlProcessUtilMap(a, dev);
 

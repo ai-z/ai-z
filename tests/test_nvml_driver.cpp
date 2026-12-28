@@ -70,6 +70,11 @@ TEST_CASE("NVML device counters fail independently in one-shot and streaming rea
     REQUIRE(readNvmlTelemetryForGpu(0).has_value() == complete);
     REQUIRE(readNvmlTelemetry().has_value() == complete);
   }
+  // A failed inventory refresh does not invalidate an existing device handle.
+  std::ofstream(path) << "count";
+  REQUIRE(!nvmlGpuCount());
+  REQUIRE(session.sample().at(0).fanPct == 15);
+  REQUIRE(!metrics::readNvmlGpuTelemetry(1, {}, true));
   for (const char* fail : {"init", "handle"}) {
     std::ofstream(path) << fail;
     REQUIRE(!metrics::readNvmlGpuTelemetry(0, {}, true));
