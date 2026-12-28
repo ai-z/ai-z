@@ -5,9 +5,7 @@
 #include <setupapi.h>
 
 #include <cwchar>
-#include <iomanip>
 #include <memory>
-#include <sstream>
 
 namespace aiz::detail {
 namespace {
@@ -50,8 +48,7 @@ void appendDevices(std::vector<NpuDeviceInfo>& results, NpuVendor vendor, const 
     const auto id = upperAscii(platform::wideToUtf8(property(handle, device, SPDRP_HARDWAREID)));
     NpuDeviceInfo info;
     info.vendorId = pciId(id, "VEN_");
-    if (vendor == NpuVendor::Intel && info.vendorId != 0x8086) continue;
-    if (vendor == NpuVendor::AMD && info.vendorId != 0x1002 && info.vendorId != 0x1022) continue;
+    if (npuVendorForId(info.vendorId) != vendor) continue;
     info.deviceId = pciId(id, "DEV_");
     info.name = platform::wideToUtf8(property(handle, device, SPDRP_DEVICEDESC));
     if (!identifyWindowsNpu(info, deviceClass != nullptr)) continue;
@@ -60,16 +57,7 @@ void appendDevices(std::vector<NpuDeviceInfo>& results, NpuVendor vendor, const 
     if (SetupDiGetDeviceInstanceIdW(handle, &device, path, 512, nullptr))
       info.devicePath = platform::wideToUtf8(path);
     info.driverVersion = driverVersion(property(handle, device, SPDRP_DRIVER));
-    std::ostringstream number;
-    number << " Device ID: 0x" << std::hex << std::uppercase << info.deviceId;
-    info.detailLines.push_back(number.str());
-    if (info.peakTops) {
-      std::ostringstream tops;
-      tops << " Peak Performance: " << std::fixed << std::setprecision(1) << *info.peakTops << " TOPS (INT8)";
-      info.detailLines.push_back(tops.str());
-    }
-    if (!info.driverVersion.empty()) info.detailLines.push_back(" Driver Version: " + info.driverVersion);
-    if (vendor == NpuVendor::AMD) info.detailLines.push_back(" Architecture: AMD XDNA");
+    describeNpu(info);
     results.push_back(std::move(info));
   }
 }

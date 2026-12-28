@@ -172,8 +172,7 @@ if (AI_Z_PLATFORM_LINUX)
     src/aiz/metrics/process_usage.cpp
     src/aiz/metrics/intel_drm.cpp
     src/aiz/metrics/linux_gpu_sysfs.cpp
-    src/aiz/metrics/npu_intel_linux.cpp
-    src/aiz/metrics/npu_amd_linux.cpp
+    src/aiz/metrics/npu_linux.cpp
     src/aiz/hw/hardware_info.cpp
   )
 elseif (AI_Z_PLATFORM_WINDOWS)

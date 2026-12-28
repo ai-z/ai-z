@@ -5,6 +5,7 @@
 
 #if defined(AI_Z_PLATFORM_LINUX)
 #include "../src/aiz/platform/linux/metrics/io_linux.h"
+#include "test_directory.h"
 #include <sstream>
 #endif
 
@@ -47,8 +48,8 @@ TEST_CASE("Bandwidth uses overlapping devices, independent directions and one el
 #if defined(AI_Z_PLATFORM_LINUX)
 TEST_CASE("Disk aggregation excludes partitions and stacked copies while respecting explicit filters") {
   namespace fs = std::filesystem;
-  const auto root = fs::temp_directory_path() /
-      ("aiz-block-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  TestDirectory fixture;
+  const auto& root = fixture.root;
   for (auto device : {"sda", "mmcblk0", "nvme0n1", "dm-0", "loop5"})
     fs::create_directories(root / device / "slaves");
   fs::create_directory(root / "dm-0/slaves/sda1");
@@ -70,7 +71,6 @@ TEST_CASE("Disk aggregation excludes partitions and stacked copies while respect
   REQUIRE(read("nvme")->readBytes == 8 * 512);
   REQUIRE(read("dm-0")->readBytes == 512);
   REQUIRE(!read("absent"));
-  fs::remove_all(root);
 }
 
 TEST_CASE("Network sampling keeps per-interface data and rejects incomplete rows") {

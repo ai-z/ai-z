@@ -60,12 +60,22 @@ TEST_CASE("Windows NPU names and capability hints stay scoped to the PCI vendor"
   intel.deviceId = 0x7D1D;
   intel.name = "Driver name";
   REQUIRE(detail::identifyWindowsNpu(intel, false));
+  detail::describeNpu(intel);
   REQUIRE(intel.name == "Driver name");
   REQUIRE(intel.peakTops == 10);
   NpuDeviceInfo amd;
   amd.vendorId = 0x1022;
   amd.deviceId = 0x17F0;
   REQUIRE(detail::identifyWindowsNpu(amd, false));
+  detail::describeNpu(amd);
   REQUIRE(amd.name.find("Strix Point") != std::string::npos);
   REQUIRE(amd.peakTops == 50);
+  NpuDeviceInfo unknown;
+  unknown.vendorId = 0x8086;
+  unknown.deviceId = 0x17F0;
+  REQUIRE(!detail::identifyWindowsNpu(unknown, false));
+  REQUIRE(detail::identifyWindowsNpu(unknown, true));
+  detail::describeNpu(unknown);
+  REQUIRE(unknown.name == "Intel Neural Processing Unit");
+  REQUIRE(!unknown.peakTops);
 }

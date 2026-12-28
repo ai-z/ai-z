@@ -1,4 +1,5 @@
 #include "test_framework.h"
+#include "test_directory.h"
 #include "../src/aiz/metrics/process_usage.h"
 #include "../src/aiz/metrics/telemetry_readings.h"
 #include "../src/aiz/bench/gpu_benchmarks.h"
@@ -9,32 +10,12 @@
 #include "../src/aiz/metrics/gpu_inventory.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 
 namespace {
 namespace fs = std::filesystem;
-
-struct Fixture {
-  fs::path root = fs::temp_directory_path() /
-      ("ai-z-amd-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-
-  Fixture() { REQUIRE(fs::create_directory(root)); }
-  ~Fixture() {
-    std::error_code ec;
-    fs::remove_all(root, ec);
-  }
-
-  void write(const fs::path& file, const std::string& data) const {
-    fs::create_directories((root / file).parent_path());
-    std::ofstream output(root / file);
-    output << data;
-    REQUIRE(output.good());
-  }
-};
 
 aiz::LinuxGpuDevice radeon(const std::string& slot) {
   aiz::LinuxGpuDevice d;
@@ -46,7 +27,7 @@ aiz::LinuxGpuDevice radeon(const std::string& slot) {
 }  // namespace
 
 TEST_CASE("AMD hardware matches KFD by full PCI address and fills missing board specs") {
-  Fixture gpu;
+  TestDirectory gpu;
   auto device = radeon("0001:02:03.1");
   device.sysfsDevicePath = gpu.root.string();
   gpu.write("device", "0x7551\n");
@@ -95,7 +76,7 @@ TEST_CASE("AMD hardware matches KFD by full PCI address and fills missing board 
 }
 
 TEST_CASE("AMD hardware skips invalid and unavailable readings") {
-  Fixture gpu;
+  TestDirectory gpu;
   auto device = radeon("0000:00:00.0");
   device.sysfsDevicePath = gpu.root.string();
   gpu.write("device", "0xffff");
@@ -123,7 +104,7 @@ TEST_CASE("AMD hardware skips invalid and unavailable readings") {
 }
 
 TEST_CASE("AMD sysfs and hwmon preserve units, zero activity and distinct temperature labels") {
-  Fixture gpu;
+  TestDirectory gpu;
   auto device = radeon("");
   device.sysfsDevicePath = gpu.root.string();
   device.name = "Radeon fixture";
@@ -255,7 +236,7 @@ TEST_CASE("Per-field AMD fallback retains real zero readings") {
 
 TEST_CASE("Mixed GPU inventory and AMD process samples use PCI addresses and distinct DRM clients") {
   using namespace std::chrono_literals;
-  Fixture proc;
+  TestDirectory proc;
   aiz::LinuxGpuDevice nvidia;
   nvidia.vendor = aiz::GpuVendor::Nvidia;
   const aiz::GpuInventory inventory(1, {radeon("0000:07:00.0"), nvidia, radeon("0000:01:00.0")});
@@ -308,7 +289,7 @@ TEST_CASE("Mixed GPU inventory and AMD process samples use PCI addresses and dis
 }
 
 TEST_CASE("ROCm version comes from the selected distribution and excludes package suffixes") {
-  Fixture rocm;
+  TestDirectory rocm;
   const auto lib = rocm.root / "lib";
   REQUIRE(aiz::dyn::rocmVersionAt(lib).empty());
   rocm.write(".info/version", "ROCm-SMI 7.1\n");
@@ -394,7 +375,7 @@ TEST_CASE("User process enrichment keeps only selected PIDs, per-adapter zeros a
 }
 
 TEST_CASE("Hotplugged and unreadable hwmon entries do not suppress working sensors") {
-  Fixture hw;
+  TestDirectory hw;
   hw.write("cpu/name", "k10temp");
   hw.write("cpu/temp1_label", "Tctl");
   hw.write("cpu/temp1_input", "61000");
