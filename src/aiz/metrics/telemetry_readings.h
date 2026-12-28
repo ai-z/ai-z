@@ -9,7 +9,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,19 +20,7 @@ namespace aiz::platform::probe { class Client; }
 namespace aiz::metrics {
 
 #if defined(AI_Z_PLATFORM_WINDOWS)
-// Per-process GPU usage from Windows PDH counters (GPU Engine).
-struct WindowsGpuProcessInfo {
-  std::uint32_t pid = 0;
-  std::optional<double> busiestEngine;
-  std::optional<double> memoryGiB;
-  double gpuUtilPct = 0.0;
-  double vramUsedGiB = 0.0;
-};
-
-// Read per-process GPU utilization and VRAM usage from Windows PDH counters.
-// Works for all GPU vendors (Intel, AMD, NVIDIA).
-std::vector<WindowsGpuProcessInfo> readWindowsGpuProcessList();
-
+WindowsProcessMap readWindowsProcessCounters();
 WindowsAdapterMap readWindowsAdapterCounters();
 #endif
 

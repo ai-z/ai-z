@@ -10,6 +10,7 @@
 #include "../platform/windows/dxgi_adapter.h"
 #include <pdh.h>
 #include <pdhmsg.h>
+#include <map>
 #include <mutex>
 #endif
 
@@ -18,12 +19,10 @@
 #include <ios>
 #include <algorithm>
 #include <cmath>
-#include <cwctype>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <unordered_map>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -71,7 +70,10 @@ struct PdhArrayResult {
   bool isLarge = false;
 };
 
-std::optional<PdhArrayResult> readPdhArray(PdhQueryState& state, const wchar_t* path, DWORD format = PDH_FMT_LARGE) {
+enum class PdhMetric { MemoryBytes, EngineUtilization };
+
+std::optional<PdhArrayResult> readPdhArray(PdhQueryState& state, const wchar_t* path,
+                                           PdhMetric metric = PdhMetric::MemoryBytes) {
   std::lock_guard lock(state.mutex);
   if (!state.query) {
     if (std::chrono::steady_clock::now() < state.retryAfter) return std::nullopt;
@@ -85,11 +87,13 @@ std::optional<PdhArrayResult> readPdhArray(PdhQueryState& state, const wchar_t* 
     state.retry();
     return std::nullopt;
   }
-  if (!state.primed) {
+  // Engine activity needs an interval. Memory usage is already a byte count.
+  if (metric == PdhMetric::EngineUtilization && !state.primed) {
     state.primed = true;
     return std::nullopt;
   }
 
+  DWORD format = metric == PdhMetric::EngineUtilization ? PDH_FMT_DOUBLE : PDH_FMT_LARGE;
   DWORD bufferSize = 0;
   DWORD itemCount = 0;
   PDH_STATUS status = PdhGetFormattedCounterArrayW(state.counter, format, &bufferSize, &itemCount, nullptr);
@@ -119,203 +123,80 @@ bool containsEngType(std::wstring_view name, std::wstring_view token) {
   return name.find(token) != std::wstring_view::npos;
 }
 
-bool parseHex(std::wstring_view s, std::size_t& pos, std::uint32_t& out) {
-  std::uint32_t value = 0;
-  std::size_t i = pos;
-  if (i + 1 < s.size() && s[i] == L'0' && (s[i + 1] == L'x' || s[i + 1] == L'X')) {
-    i += 2;
+void visitEngines(PdhQueryState& query, auto visit) {
+  const auto values = readPdhArray(query, LR"(\GPU Engine(*)\Utilization Percentage)", PdhMetric::EngineUtilization);
+  if (!values) return;
+  for (DWORD i = 0; i < values->count; ++i) {
+    const auto& item = values->items[i];
+    if (!item.szName || item.FmtValue.CStatus > PDH_CSTATUS_NEW_DATA) continue;
+    const double pct = values->isLarge ? static_cast<double>(item.FmtValue.largeValue) : item.FmtValue.doubleValue;
+    if (std::isfinite(pct) && pct >= 0) visit(std::wstring_view(item.szName), pct);
   }
-  std::size_t start = i;
-  while (i < s.size() && std::iswxdigit(s[i])) {
-    wchar_t ch = s[i];
-    value *= 16;
-    if (ch >= L'0' && ch <= L'9') value += static_cast<std::uint32_t>(ch - L'0');
-    else if (ch >= L'a' && ch <= L'f') value += static_cast<std::uint32_t>(10 + (ch - L'a'));
-    else if (ch >= L'A' && ch <= L'F') value += static_cast<std::uint32_t>(10 + (ch - L'A'));
-    ++i;
-  }
-  if (i == start) return false;
-  pos = i;
-  out = value;
-  return true;
 }
 
-bool parseLuidFromInstance(std::wstring_view inst, LUID& out) {
-  const std::wstring_view key = L"luid_";
-  const std::size_t start = inst.find(key);
-  if (start == std::wstring_view::npos) return false;
-  std::size_t pos = start + key.size();
-  std::uint32_t high = 0;
-  std::uint32_t low = 0;
-  if (!parseHex(inst, pos, high)) return false;
-  if (pos >= inst.size() || inst[pos] != L'_') return false;
-  ++pos;
-  if (!parseHex(inst, pos, low)) return false;
-  out.HighPart = static_cast<long>(high);
-  out.LowPart = static_cast<unsigned long>(low);
-  return true;
-}
-
-// Parse PID from instance name like "pid_10160_luid_0x00000000_0x0000acd3_phys_0_eng_0_engtype_3d"
-bool parsePidFromInstance(std::wstring_view inst, std::uint32_t& pid) {
-  const std::wstring_view key = L"pid_";
-  if (inst.size() < key.size() || inst.substr(0, key.size()) != key) return false;
-  std::size_t pos = key.size();
-  std::uint32_t value = 0;
-  std::size_t start = pos;
-  while (pos < inst.size() && inst[pos] >= L'0' && inst[pos] <= L'9') {
-    value = value * 10 + static_cast<std::uint32_t>(inst[pos] - L'0');
-    ++pos;
-  }
-  if (pos == start) return false;
-  pid = value;
-  return true;
-}
-
-// Internal helper: per-process GPU utilization from GPU Engine counters.
-struct ProcGpuAccum {
-  std::optional<double> busiestEngine;
-  bool hasMemory = false;
-  double utilPct = 0.0;
-  double vramBytes = 0.0;
-};
-
-std::unordered_map<std::uint32_t, ProcGpuAccum> readWindowsGpuProcessMapInternal() {
-  std::unordered_map<std::uint32_t, ProcGpuAccum> out;
-  if (windowsEnvFlagSet("AI_Z_DISABLE_PDH")) return out;
-
-  // Read GPU Engine utilization per process.
-  static PdhQueryState gpuEngState;
-  auto engArr = readPdhArray(gpuEngState, L"\\GPU Engine(*)\\Utilization Percentage", PDH_FMT_DOUBLE);
-  if (engArr) {
-    for (DWORD i = 0; i < engArr->count; ++i) {
-      const auto* name = engArr->items[i].szName;
-      if (!name) continue;
-      const std::wstring_view inst(name);
-      // Filter to relevant engine types.
-      if (!(containsEngType(inst, L"engtype_3D") ||
-            containsEngType(inst, L"engtype_Copy") ||
-            containsEngType(inst, L"engtype_Compute") ||
-            containsEngType(inst, L"engtype_VideoDecode") ||
-            containsEngType(inst, L"engtype_VideoEncode") ||
-            containsEngType(inst, L"engtype_VideoProcessing"))) {
-        continue;
-      }
-      std::uint32_t pid = 0;
-      if (!parsePidFromInstance(inst, pid) || pid == 0) continue;
-      double v = engArr->isLarge ? static_cast<double>(engArr->items[i].FmtValue.largeValue) : engArr->items[i].FmtValue.doubleValue;
-      if (!std::isfinite(v)) continue;
-      if (engArr->items[i].FmtValue.CStatus > PDH_CSTATUS_NEW_DATA || v < 0) continue;
-      out[pid].utilPct += v;
-      out[pid].busiestEngine = std::clamp(std::max(out[pid].busiestEngine.value_or(0), v), 0.0, 100.0);
-    }
-  }
-
-  // Read GPU Process Memory (VRAM) usage per process.
-  static PdhQueryState procDedState;
-  static PdhQueryState procSharedState;
-  auto pdu = readPdhArray(procDedState, L"\\GPU Process Memory(*)\\Dedicated Usage");
-  auto psu = readPdhArray(procSharedState, L"\\GPU Process Memory(*)\\Shared Usage");
-  if (pdu) {
-    for (DWORD i = 0; i < pdu->count; ++i) {
-      const auto* name = pdu->items[i].szName;
-      if (!name) continue;
-      const std::wstring_view inst(name);
-      std::uint32_t pid = 0;
-      if (!parsePidFromInstance(inst, pid) || pid == 0) continue;
-      if (pdu->items[i].FmtValue.CStatus > PDH_CSTATUS_NEW_DATA) continue;
-      out[pid].hasMemory = true;
-      const double bytes = static_cast<double>(pdu->items[i].FmtValue.largeValue);
-      if (bytes > 0.0) out[pid].vramBytes += bytes;
-    }
-  }
-  if (psu) {
-    for (DWORD i = 0; i < psu->count; ++i) {
-      const auto* name = psu->items[i].szName;
-      if (!name) continue;
-      const std::wstring_view inst(name);
-      std::uint32_t pid = 0;
-      if (!parsePidFromInstance(inst, pid) || pid == 0) continue;
-      if (psu->items[i].FmtValue.CStatus > PDH_CSTATUS_NEW_DATA) continue;
-      out[pid].hasMemory = true;
-      const double bytes = static_cast<double>(psu->items[i].FmtValue.largeValue);
-      if (bytes > 0.0) out[pid].vramBytes += bytes;
-    }
-  }
-
-  return out;
-}
-
-
-}  // namespace
-#endif
-
-#if defined(AI_Z_PLATFORM_WINDOWS)
-WindowsAdapterMap readWindowsAdapterCounters() {
-  WindowsAdapterMap result;
-  if (windowsEnvFlagSet("AI_Z_DISABLE_PDH")) return result;
-  static PdhQueryState dedicated, shared;
-  auto collect = [&](PdhQueryState& query, const wchar_t* counter, auto field) {
-    const auto values = readPdhArray(query, counter);
-    if (!values) return;
-    for (DWORD i = 0; i < values->count; ++i) {
-      const auto& item = values->items[i];
-      LUID luid{};
-      if (!item.szName || item.FmtValue.CStatus > PDH_CSTATUS_NEW_DATA ||
-          !parseLuidFromInstance(item.szName, luid) || item.FmtValue.largeValue < 0) continue;
-      const uint64_t key = (static_cast<uint64_t>(luid.HighPart) << 32) | luid.LowPart;
-      auto& value = result[key].*field;
+void collectMemory(PdhQueryState& query, const wchar_t* path, auto& result, auto keyFor, auto segment) {
+  const auto values = readPdhArray(query, path);
+  if (!values) return;
+  for (DWORD i = 0; i < values->count; ++i) {
+    const auto& item = values->items[i];
+    if (!item.szName || item.FmtValue.CStatus > PDH_CSTATUS_NEW_DATA || item.FmtValue.largeValue < 0) continue;
+    if (const auto key = keyFor(item.szName)) {
+      auto& value = result[*key].*segment;
       value = value.value_or(0) + static_cast<double>(item.FmtValue.largeValue) / (1ULL << 30);
     }
-  };
-  collect(dedicated, LR"(\GPU Adapter Memory(*)\Dedicated Usage)", &WindowsAdapterCounters::dedicatedGiB);
-  collect(shared, LR"(\GPU Adapter Memory(*)\Shared Usage)", &WindowsAdapterCounters::sharedGiB);
-  // GPU Engine instances include the PID and the physical engine identity.
-  // Sum processes sharing one engine, then take the busiest engine per adapter.
-  static PdhQueryState engines;
-  if (const auto readings = readPdhArray(engines, LR"(\GPU Engine(*)\Utilization Percentage)", PDH_FMT_DOUBLE)) {
-    std::map<std::pair<uint64_t, std::wstring>, double> byEngine;
-    for (DWORD i = 0; i < readings->count; ++i) {
-      const auto& item = readings->items[i];
-      LUID luid{};
-      if (!item.szName || item.FmtValue.CStatus > PDH_CSTATUS_NEW_DATA ||
-          !parseLuidFromInstance(item.szName, luid)) continue;
-      const std::wstring_view instance(item.szName);
-      const auto suffix = instance.find(L"_phys_");
-      const double pct = readings->isLarge ? static_cast<double>(item.FmtValue.largeValue) : item.FmtValue.doubleValue;
-      if (suffix == instance.npos || !std::isfinite(pct) || pct < 0) continue;
-      const uint64_t key = (static_cast<uint64_t>(luid.HighPart) << 32) | luid.LowPart;
-      byEngine[{key, std::wstring(instance.substr(suffix))}] += pct;
-    }
-    for (const auto& [engine, value] : byEngine) {
-      auto& adapter = result[engine.first];
-      const double pct = std::min(100.0, value);
-      adapter.busiestPct = std::max(adapter.busiestPct.value_or(0), pct);
-      if (containsEngType(engine.second, L"engtype_Compute"))
-        adapter.computePct = std::max(adapter.computePct.value_or(0), pct);
-      if (containsEngType(engine.second, L"engtype_Copy"))
-        adapter.copyPct = std::max(adapter.copyPct.value_or(0), pct);
-    }
   }
+}
+
+}  // namespace
+
+WindowsProcessMap readWindowsProcessCounters() {
+  WindowsProcessMap result;
+  if (windowsEnvFlagSet("AI_Z_DISABLE_PDH")) return result;
+
+  static PdhQueryState engines, dedicated, shared;
+  visitEngines(engines, [&](std::wstring_view name, double pct) {
+    if (!(containsEngType(name, L"engtype_3D") || containsEngType(name, L"engtype_Copy") ||
+          containsEngType(name, L"engtype_Compute") || containsEngType(name, L"engtype_VideoDecode") ||
+          containsEngType(name, L"engtype_VideoEncode") || containsEngType(name, L"engtype_VideoProcessing"))) return;
+    if (const auto pid = instancePid(name)) {
+      auto& busiest = result[*pid].busiestEngine;
+      busiest = std::min(100.0, std::max(busiest.value_or(0), pct));
+    }
+  });
+  collectMemory(dedicated, LR"(\GPU Process Memory(*)\Dedicated Usage)", result, instancePid,
+                &WindowsProcessCounters::dedicatedGiB);
+  collectMemory(shared, LR"(\GPU Process Memory(*)\Shared Usage)", result, instancePid,
+                &WindowsProcessCounters::sharedGiB);
   return result;
 }
 
-std::vector<WindowsGpuProcessInfo> readWindowsGpuProcessList() {
-  std::vector<WindowsGpuProcessInfo> out;
-  const auto procMap = readWindowsGpuProcessMapInternal();
-  out.reserve(procMap.size());
-  for (const auto& kv : procMap) {
-    // Skip entries with no meaningful GPU activity.
-    if (kv.second.utilPct <= 0.0 && kv.second.vramBytes <= 0.0) continue;
-    WindowsGpuProcessInfo info;
-    info.pid = kv.first;
-    info.gpuUtilPct = std::clamp(kv.second.utilPct, 0.0, 100.0);
-    info.vramUsedGiB = kv.second.vramBytes / (1024.0 * 1024.0 * 1024.0);
-    info.busiestEngine = kv.second.busiestEngine;
-    if (kv.second.hasMemory) info.memoryGiB = info.vramUsedGiB;
-    out.push_back(info);
+WindowsAdapterMap readWindowsAdapterCounters() {
+  WindowsAdapterMap result;
+  if (windowsEnvFlagSet("AI_Z_DISABLE_PDH")) return result;
+
+  static PdhQueryState engines, dedicated, shared;
+  collectMemory(dedicated, LR"(\GPU Adapter Memory(*)\Dedicated Usage)", result, instanceLuid,
+                &WindowsAdapterCounters::dedicatedGiB);
+  collectMemory(shared, LR"(\GPU Adapter Memory(*)\Shared Usage)", result, instanceLuid,
+                &WindowsAdapterCounters::sharedGiB);
+
+  // Processes sharing a physical engine contribute to its combined activity.
+  std::map<std::pair<std::uint64_t, std::wstring>, double> byEngine;
+  visitEngines(engines, [&](std::wstring_view name, double pct) {
+    const auto luid = instanceLuid(name);
+    const auto suffix = name.find(L"_phys_");
+    if (luid && suffix != name.npos) byEngine[{*luid, std::wstring(name.substr(suffix))}] += pct;
+  });
+  for (const auto& [engine, value] : byEngine) {
+    auto& adapter = result[engine.first];
+    const double pct = std::min(100.0, value);
+    adapter.busiestPct = std::max(adapter.busiestPct.value_or(0), pct);
+    if (containsEngType(engine.second, L"engtype_Compute"))
+      adapter.computePct = std::max(adapter.computePct.value_or(0), pct);
+    if (containsEngType(engine.second, L"engtype_Copy"))
+      adapter.copyPct = std::max(adapter.copyPct.value_or(0), pct);
   }
-  return out;
+  return result;
 }
 #endif
 
