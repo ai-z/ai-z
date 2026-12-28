@@ -414,6 +414,8 @@ if (AI_Z_BUILD_CLI AND AI_Z_PLATFORM_LINUX)
     src/aiz/tui/tui_processes.cpp
     src/aiz/tui/tui_custom_view.cpp
     src/aiz/tui/ncurses_sampler.cpp
+    src/aiz/tui/dashboard_sampling.cpp
+    src/aiz/tui/demo_sampler.cpp
     src/aiz/tui/ncurses_bootprobe.cpp
   )
 endif()

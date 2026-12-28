@@ -357,9 +357,8 @@ std::tm localTime(std::time_t now) {
 
 }  // namespace
 
-std::string sampleTime() {
+std::string sampleTime(std::chrono::system_clock::time_point now) {
   using namespace std::chrono;
-  const auto now = system_clock::now();
   const auto secondsPart = floor<seconds>(now);
   const auto stamp = localTime(system_clock::to_time_t(secondsPart));
   const auto ms = duration_cast<milliseconds>(now - secondsPart).count();

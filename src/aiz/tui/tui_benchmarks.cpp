@@ -521,7 +521,7 @@ void renderBenchmarks(Frame& out, const BenchmarkView& view) {
   footer(out, view, table);
   if (out.height < 3) return;
   if (table.rows.empty()) {
-    drawText(out, 1, std::min(2, out.height - 2), label(MsgId::BenchEmpty), Style::Muted);
+    drawText(out, 1, std::min(2, out.height - 2), label(view.detecting ? MsgId::BenchDetecting : MsgId::BenchEmpty), Style::Muted);
     return;
   }
 

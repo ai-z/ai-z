@@ -6,7 +6,8 @@
 
 namespace aiz::ncurses {
 
-void buildBenchRows(TuiState& state, const HardwareInfo& hw, unsigned int gpuCount, const GpuInventory& inventory);
+void buildBenchRows(BenchmarkView& view, const HardwareInfo& hw, unsigned int gpuCount,
+                    const GpuInventory& inventory, const std::vector<std::string>& fallbackNames);
 std::string runBenchmarkTable();
 
 }  // namespace aiz::ncurses

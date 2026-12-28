@@ -22,8 +22,8 @@
 
 namespace aiz::ncurses {
 
-static void buildBenchRows(BenchmarkView& view, const HardwareInfo& hw, unsigned int gpuCount,
-                           const GpuInventory& inventory, const std::vector<std::string>& fallbackNames) {
+void buildBenchRows(BenchmarkView& view, const HardwareInfo& hw, unsigned int gpuCount,
+                    const GpuInventory& inventory, const std::vector<std::string>& fallbackNames) {
   const auto names = parseGpuNames(hw, gpuCount);
   for (unsigned int i = 0; i < gpuCount; ++i) {
     const auto* device = inventory.device(i);
@@ -53,10 +53,6 @@ static void buildBenchRows(BenchmarkView& view, const HardwareInfo& hw, unsigned
       }
     }
   }
-}
-
-void buildBenchRows(TuiState& state, const HardwareInfo& hw, unsigned int gpuCount, const GpuInventory& inventory) {
-  buildBenchRows(state.benchmarks, hw, gpuCount, inventory, state.gpuDeviceNames);
 }
 
 std::string runBenchmarkTable() {

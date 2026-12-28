@@ -229,6 +229,7 @@ struct BenchmarkView {
   // results and progress under this lock, and runs the test outside it.
   mutable std::mutex mutex;
   std::vector<BenchDevice> devices;
+  bool detecting = false;
   BenchCursor selected;
   bool details = false;
   std::optional<BenchCursor> active;
@@ -373,6 +374,7 @@ struct TuiState : DashboardSample {
   std::string customImportError;
   int customScroll = 0;
   DmonView dmon;
+  std::uint64_t gpuSequence = 0;
   std::string llmServer;
   int llmScroll = 0;
   std::optional<DashboardSample> llmFrozen;

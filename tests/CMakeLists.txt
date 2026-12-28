@@ -95,6 +95,10 @@ if (AI_Z_BUILD_CLI)
     test_llm_view.cpp
     test_timeline_view.cpp
     test_tui_history.cpp
+    test_tui_sampling.cpp
+    ../src/aiz/tui/ncurses_sampler.cpp
+    ../src/aiz/tui/dashboard_sampling.cpp
+    ../src/aiz/tui/demo_sampler.cpp
     test_benchmarks.cpp
     test_hardware.cpp
     test_processes.cpp
@@ -206,5 +210,9 @@ if (AI_Z_PLATFORM_LINUX AND TARGET ai-z)
       "${CMAKE_CURRENT_LIST_DIR}/snapshot_cli.py" "$<TARGET_FILE:ai-z>"
       "$<TARGET_FILE_DIR:nvml-fixture-none>" "${AI_Z_ENABLE_NVML}")
     set_tests_properties(ai-z-snapshot-cli PROPERTIES TIMEOUT 45)
+    add_test(NAME ai-z-tui-cli COMMAND Python3::Interpreter
+      "${CMAKE_CURRENT_LIST_DIR}/tui_cli.py" "$<TARGET_FILE:ai-z>"
+      "${PROJECT_SOURCE_DIR}/examples/views/dmon.json")
+    set_tests_properties(ai-z-tui-cli PROPERTIES TIMEOUT 20)
   endif()
 endif()

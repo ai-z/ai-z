@@ -3,33 +3,24 @@
 #include <aiz/hw/hardware_info.h>
 
 #include <atomic>
-#include <mutex>
+#include <functional>
 #include <thread>
 #include <vector>
 
 namespace aiz::ncurses {
 
+// One producer and one UI consumer. Publishing ready makes all the collected
+// fields visible, so the UI never waits on a running hardware query.
 class BootHardwareProbe {
 public:
-  BootHardwareProbe() = default;
-  ~BootHardwareProbe();
-
-  BootHardwareProbe(const BootHardwareProbe&) = delete;
-  BootHardwareProbe& operator=(const BootHardwareProbe&) = delete;
-
-  void start();
-  void stop();
-
-  // If the probe finished, moves the results into `outHw`/`outLines` and returns true.
-  // Can only return true once per start().
-  bool tryConsume(HardwareInfo& outHw, std::vector<std::string>& outLines);
+  void start(std::function<void()> notify);
+  bool tryConsume(HardwareInfo& hw, std::vector<std::string>& lines);
 
 private:
   std::atomic<bool> ready_{false};
-  std::mutex mu_;
   HardwareInfo hw_;
   std::vector<std::string> lines_;
-  std::thread thread_;
+  std::jthread thread_;
 };
 
 }  // namespace aiz::ncurses
