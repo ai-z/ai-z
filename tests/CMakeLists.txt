@@ -62,6 +62,7 @@ endif()
 
 add_executable(ai-z-tests
   test_config.cpp
+  test_core_api.cpp
   test_bandwidth.cpp
   test_windows_adapter.cpp
   test_framework.h
@@ -215,4 +216,18 @@ if (AI_Z_PLATFORM_LINUX AND TARGET ai-z)
       "${PROJECT_SOURCE_DIR}/examples/views/dmon.json")
     set_tests_properties(ai-z-tui-cli PROPERTIES TIMEOUT 20)
   endif()
+endif()
+
+if (AI_Z_PLATFORM_LINUX AND AI_Z_ONNXRUNTIME_INCLUDE_DIR)
+  add_library(ort-fixture SHARED fixtures/ort.cpp)
+  target_include_directories(ort-fixture PRIVATE "${AI_Z_ONNXRUNTIME_INCLUDE_DIR}")
+  add_executable(ai-z-test-ort test_ort.cpp)
+  target_link_libraries(ai-z-test-ort PRIVATE aiz-core)
+  add_dependencies(ai-z-test-ort ort-fixture rocm-fixture)
+  aiz_test_backend(ai-z-test-ort)
+  foreach(library IN ITEMS ort-fixture rocm-fixture)
+    add_test(NAME ai-z-ort-${library} COMMAND ai-z-test-ort)
+    set_tests_properties(ai-z-ort-${library} PROPERTIES ENVIRONMENT
+      "AI_Z_TEST_ORT=$<TARGET_FILE:ort-fixture>;AI_Z_ONNXRUNTIME_PATH=$<TARGET_FILE:${library}>")
+  endforeach()
 endif()

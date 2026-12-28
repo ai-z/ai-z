@@ -71,9 +71,10 @@ option(AI_Z_ENABLE_CUDA "Enable CUDA benchmarks/backends" ON)
 option(AI_Z_ENABLE_OPENCL "Enable OpenCL benchmarks/backends" ${AI_Z_ENABLE_OPENCL_DEFAULT})
 option(AI_Z_ENABLE_VULKAN "Enable Vulkan benchmarks/backends" ${AI_Z_ENABLE_VULKAN_DEFAULT})
 option(AI_Z_ENABLE_HIP "Enable runtime-loaded ROCm (HIP) benchmarks on Linux" ${AI_Z_PLATFORM_LINUX})
-option(AI_Z_ENABLE_LIBTORCH "Enable LibTorch (PyTorch C++ API) benchmark" OFF)
 option(AI_Z_ENABLE_LEVEL_ZERO "Enable Intel Level Zero backend" ON)
-option(AI_Z_ENABLE_SYCL "Enable SYCL/oneAPI backend" OFF)
+if (AI_Z_ENABLE_LIBTORCH OR AI_Z_ENABLE_SYCL)
+  message(DEPRECATION "AI_Z_ENABLE_LIBTORCH and AI_Z_ENABLE_SYCL are ignored. No benchmarks implement these backends.")
+endif()
 option(AI_Z_ENABLE_WARNINGS "Enable -Wall/-Wextra style warnings" OFF)
 option(AI_Z_BUILD_CLI "Build the ai-z CLI executable (requires FTXUI)" ON)
 set(AI_Z_WINDOWS_X64 OFF)
@@ -120,6 +121,7 @@ set(AI_Z_CORE_SOURCES
   src/aiz/hw/amd_specs.cpp
   src/aiz/hw/nvidia_specs.cpp
   src/aiz/metrics/cpu_usage.cpp
+  src/aiz/metrics/cpu_random.cpp
   src/aiz/metrics/disk_bandwidth.cpp
   src/aiz/metrics/network_bandwidth.cpp
   src/aiz/metrics/timeline.cpp
@@ -209,9 +211,7 @@ target_compile_definitions(aiz-core PUBLIC
   $<$<BOOL:${AI_Z_ENABLE_NVML}>:AI_Z_ENABLE_NVML>
   $<$<BOOL:${AI_Z_ENABLE_CUDA}>:AI_Z_ENABLE_CUDA>
   $<$<BOOL:${AI_Z_ENABLE_HIP}>:AI_Z_ENABLE_HIP>
-  $<$<BOOL:${AI_Z_ENABLE_LIBTORCH}>:AI_Z_ENABLE_LIBTORCH>
   $<$<BOOL:${AI_Z_ENABLE_LEVEL_ZERO}>:AI_Z_ENABLE_LEVEL_ZERO>
-  $<$<BOOL:${AI_Z_ENABLE_SYCL}>:AI_Z_ENABLE_SYCL>
 )
 
 if (AI_Z_PLATFORM_LINUX)
@@ -479,13 +479,7 @@ if (AI_Z_ONNXRUNTIME_INCLUDE_DIR)
 elseif (MINGW)
   message(STATUS "ONNX Runtime C API headers skipped on MinGW (MSVC-specific calling conventions not supported)")
 else()
-  message(STATUS "ONNX Runtime C API headers not found; ORT benchmarks will use lightweight proxy loops. Set -DAI_Z_ONNXRUNTIME_ROOT=... to enable real ORT execution.")
-endif()
-
-if (AI_Z_ENABLE_LIBTORCH)
-  find_package(Torch REQUIRED)
-  target_link_libraries(ai-z PRIVATE ${TORCH_LIBRARIES})
-  target_compile_definitions(ai-z PRIVATE AI_Z_HAS_TORCH)
+  message(STATUS "ONNX Runtime C API support unavailable or disabled. CPU MatMul will be unavailable.")
 endif()
 
 # On 64-bit targets the benchmark and Sysman loaders use the bundled ABI declarations.

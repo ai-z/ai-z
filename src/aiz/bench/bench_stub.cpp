@@ -111,34 +111,6 @@ private:
   std::string why_;
 };
 
-class PcieBandwidthStub final : public IBenchmark {
-public:
-  std::string name() const override { return "PCIe bandwidth test"; }
-  bool isAvailable() const override { return false; }
-  BenchResult run() override {
-    return BenchResult{false, "The legacy PCIe test requires CUDA. Use the per-device benchmarks for ROCm."};
-  }
-};
-
-class TorchMatmulStub final : public IBenchmark {
-public:
-  std::string name() const override { return "Matrix multiplication (PyTorch C++ API)"; }
-  bool isAvailable() const override {
-#ifdef AI_Z_HAS_TORCH
-    return true;
-#else
-    return false;
-#endif
-  }
-  BenchResult run() override {
-#ifdef AI_Z_HAS_TORCH
-    return BenchResult{true, "LibTorch enabled (implementation TODO)."};
-#else
-    return BenchResult{false, "Built without LibTorch."};
-#endif
-  }
-};
-
 }  // namespace
 
 // Simple factory helpers for UI.
@@ -146,7 +118,8 @@ std::unique_ptr<IBenchmark> makePcieBandwidthBenchmark() {
 #ifdef AI_Z_ENABLE_CUDA
   return makePcieBandwidthBenchmarkCuda();
 #else
-  return std::make_unique<PcieBandwidthStub>();
+  return std::make_unique<UnavailableStub>("PCIe bandwidth test",
+      "The legacy PCIe test requires CUDA. Use the per-device benchmarks for ROCm.");
 #endif
 }
 
@@ -155,7 +128,20 @@ std::unique_ptr<IBenchmark> makeFlopsBenchmark() {
   return std::make_unique<FlopsStub>("Floating point per second");
 }
 
-std::unique_ptr<IBenchmark> makeTorchMatmulBenchmark() { return std::make_unique<TorchMatmulStub>(); }
+std::unique_ptr<IBenchmark> makeTorchMatmulBenchmark() {
+  return std::make_unique<UnavailableStub>("Matrix multiplication (PyTorch C++ API)",
+                                          "LibTorch MatMul is not implemented.");
+}
+
+// Keep the public factories. A provider name alone cannot guarantee an
+// NPU session or prevent a fallback to the CPU.
+std::unique_ptr<IBenchmark> makeIntelNpuMatMulBenchmark() {
+  return std::make_unique<UnavailableStub>("Intel NPU FP32 MatMul", "Intel NPU execution is not implemented.");
+}
+
+std::unique_ptr<IBenchmark> makeAmdNpuMatMulBenchmark() {
+  return std::make_unique<UnavailableStub>("AMD NPU FP32 MatMul", "AMD NPU execution is not implemented.");
+}
 
 std::unique_ptr<IBenchmark> makeGpuPcieRxBenchmark(unsigned int gpuIndex) {
 #ifdef AI_Z_ENABLE_CUDA

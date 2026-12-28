@@ -14,7 +14,8 @@ namespace aiz {
 namespace dyn {
 namespace onnxruntime {
 
-// Dynamic loader for ONNX Runtime C API.
+// Dynamic loader for the ONNX Runtime v18 C API. Configure the path before
+// first use. Successes and failures are cached for the process lifetime.
 // Returns nullptr if libonnxruntime is not found or cannot be loaded.
 // If err is provided, it's populated on failure.
 const OrtApi* api(std::string* err = nullptr);
