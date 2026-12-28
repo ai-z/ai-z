@@ -85,18 +85,11 @@ if (AI_Z_PLATFORM_LINUX)
   target_sources(ai-z-tests PRIVATE test_subprocess.cpp test_cpu_usage.cpp test_intel_pcie.cpp test_intel_telemetry.cpp test_amd_pcie.cpp test_amd_telemetry.cpp)
 endif()
 if (AI_Z_BUILD_CLI AND AI_Z_PLATFORM_LINUX)
-  target_sources(ai-z-tests PRIVATE
-    test_tui_sampling.cpp
-    ../src/aiz/tui/ncurses_sampler.cpp
-    ../src/aiz/tui/dashboard_sampling.cpp
-    ../src/aiz/tui/demo_sampler.cpp
-  )
+  target_sources(ai-z-tests PRIVATE test_tui_sampling.cpp)
 endif()
 if (AI_Z_BUILD_CLI)
-  target_link_libraries(ai-z-tests PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
+  target_link_libraries(ai-z-tests PRIVATE aiz-dashboard nlohmann_json::nlohmann_json)
   target_sources(ai-z-tests PRIVATE
-    ../src/aiz/agent.cpp
-    ../src/aiz/dmon.cpp
     test_dmon.cpp
     test_cpu_bars.cpp
     test_monitoring.cpp
@@ -107,20 +100,8 @@ if (AI_Z_BUILD_CLI)
     test_benchmarks.cpp
     test_hardware.cpp
     test_processes.cpp
-    ../src/aiz/tui/ncurses_bench.cpp
     test_custom_view.cpp
     test_inference.cpp
-    ../src/aiz/tui/tui_frame.cpp
-    ../src/aiz/tui/tui_core.cpp
-    ../src/aiz/tui/tui_help.cpp
-    ../src/aiz/tui/tui_llm.cpp
-    ../src/aiz/tui/tui_monitoring.cpp
-    ../src/aiz/tui/tui_history.cpp
-    ../src/aiz/tui/tui_settings.cpp
-    ../src/aiz/tui/tui_benchmarks.cpp
-    ../src/aiz/tui/tui_hardware.cpp
-    ../src/aiz/tui/tui_processes.cpp
-    ../src/aiz/tui/tui_custom_view.cpp
   )
 endif()
 
@@ -199,14 +180,7 @@ if (TARGET ai-z)
     "-DCLI=$<TARGET_FILE:ai-z>" -P "${CMAKE_CURRENT_LIST_DIR}/cli_routing.cmake")
 endif()
 
-if (AI_Z_ENABLE_WARNINGS)
-  if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(ai-z-tests PRIVATE -Wall -Wextra -Wpedantic)
-  elseif (MSVC)
-    target_compile_options(ai-z-tests PRIVATE /W4)
-  endif()
-endif()
-
+aiz_warnings(ai-z-tests)
 
 if (AI_Z_PLATFORM_LINUX AND TARGET ai-z)
   find_package(Python3 QUIET COMPONENTS Interpreter)

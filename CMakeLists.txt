@@ -286,8 +286,21 @@ endif()
 
 # Build the CLI executable (optional - requires FTXUI)
 if (AI_Z_BUILD_CLI)
-  add_executable(ai-z src/main.cpp)
-  target_link_libraries(ai-z PRIVATE aiz-core)
+  # Shared by both CLI front ends and native tests. Keep the terminal
+  # lifecycle and FTXUI out of this library.
+  add_library(aiz-cli-common STATIC
+    src/aiz/dmon.cpp
+    src/aiz/tui/tui_frame.cpp
+    src/aiz/tui/tui_benchmarks.cpp
+    src/aiz/tui/ncurses_bench.cpp
+  )
+  target_link_libraries(aiz-cli-common PUBLIC aiz-core)
+  add_executable(ai-z
+    src/main.cpp
+    src/aiz/benchmark_cli.cpp
+    src/aiz/tui/ncurses_bench_rows.cpp
+  )
+  target_link_libraries(ai-z PRIVATE aiz-cli-common)
   if (AI_Z_PLATFORM_LINUX)
     add_dependencies(ai-z ai-z-probe)
     target_sources(ai-z PRIVATE src/aiz/app.cpp src/aiz/platform/linux/clipboard_linux.cpp)
@@ -397,13 +410,9 @@ if (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING))
   add_library(aiz-custom-view STATIC src/aiz/tui/custom_view.cpp src/aiz/tui/custom_view_import.cpp)
   target_include_directories(aiz-custom-view PUBLIC include PRIVATE "${AI_Z_GENERATED_DIR}")
   target_link_libraries(aiz-custom-view PRIVATE nlohmann_json::nlohmann_json CURL::libcurl)
-endif()
 
-if (AI_Z_BUILD_CLI AND AI_Z_PLATFORM_LINUX)
-  target_link_libraries(ai-z PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
-  target_sources(ai-z PRIVATE
+  add_library(aiz-dashboard STATIC
     src/aiz/agent.cpp
-    src/aiz/tui/ftxui_ui.cpp
     src/aiz/tui/tui_core.cpp
     src/aiz/tui/tui_help.cpp
     src/aiz/tui/tui_llm.cpp
@@ -413,23 +422,21 @@ if (AI_Z_BUILD_CLI AND AI_Z_PLATFORM_LINUX)
     src/aiz/tui/tui_hardware.cpp
     src/aiz/tui/tui_processes.cpp
     src/aiz/tui/tui_custom_view.cpp
-    src/aiz/tui/ncurses_sampler.cpp
-    src/aiz/tui/dashboard_sampling.cpp
-    src/aiz/tui/demo_sampler.cpp
-    src/aiz/tui/ncurses_bootprobe.cpp
   )
+  target_link_libraries(aiz-dashboard PUBLIC aiz-cli-common aiz-custom-view aiz-inference
+                        PRIVATE nlohmann_json::nlohmann_json)
+  if (AI_Z_PLATFORM_LINUX)
+    target_sources(aiz-dashboard PRIVATE
+      src/aiz/tui/ncurses_sampler.cpp
+      src/aiz/tui/dashboard_sampling.cpp
+      src/aiz/tui/demo_sampler.cpp
+    )
+    target_sources(ai-z PRIVATE src/aiz/tui/ftxui_ui.cpp src/aiz/tui/ncurses_bootprobe.cpp)
+    target_link_libraries(ai-z PRIVATE aiz-dashboard)
+  endif()
 endif()
 
 if (AI_Z_BUILD_CLI)
-  target_sources(ai-z PRIVATE
-    src/aiz/dmon.cpp
-    src/aiz/benchmark_cli.cpp
-    src/aiz/tui/tui_frame.cpp
-    src/aiz/tui/tui_benchmarks.cpp
-    src/aiz/tui/ncurses_bench.cpp
-    src/aiz/tui/ncurses_bench_rows.cpp
-  )
-
   # FTXUI TUI library (cross-platform)
   set(AI_Z_BUNDLED_FTXUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ftxui")
   if (AI_Z_USE_BUNDLED_FTXUI AND EXISTS "${AI_Z_BUNDLED_FTXUI_DIR}/CMakeLists.txt")
@@ -624,20 +631,21 @@ if (AI_Z_ENABLE_VULKAN)
   endif()
 endif()
 
-# Opt-in warnings.
-if (AI_Z_ENABLE_WARNINGS)
-  if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    if (AI_Z_BUILD_CLI)
-      target_compile_options(ai-z PRIVATE -Wall -Wextra -Wpedantic)
+# Apply opt-in warnings only to AI-Z targets, including the shared objects.
+function(aiz_warnings target)
+  if (AI_Z_ENABLE_WARNINGS)
+    if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    elseif (MSVC)
+      target_compile_options(${target} PRIVATE /W4)
     endif()
-    target_compile_options(aiz-core PRIVATE -Wall -Wextra -Wpedantic)
-  elseif (MSVC)
-    if (AI_Z_BUILD_CLI)
-      target_compile_options(ai-z PRIVATE /W4)
-    endif()
-    target_compile_options(aiz-core PRIVATE /W4)
   endif()
-endif()
+endfunction()
+foreach(target IN ITEMS aiz-core ai-z-probe aiz-custom-view aiz-inference aiz-cli-common aiz-dashboard ai-z)
+  if (TARGET ${target})
+    aiz_warnings(${target})
+  endif()
+endforeach()
 
 if (BUILD_TESTING)
   add_subdirectory(tests)
