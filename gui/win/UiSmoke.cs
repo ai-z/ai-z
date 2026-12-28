@@ -37,9 +37,41 @@ public sealed partial class MainWindow
             if (overviewButtons.ContainsKey(adapter.Id) || history.ContainsKey(adapter.Id) ||
                 deviceIds.Contains(adapter.Id) || Adapters.SelectedIndex != (deviceIds.Length == 0 ? -1 : 0))
                 throw new InvalidOperationException("Removed adapter remained in the view");
+            Nav.SelectedItem = NavTimelines;
+            timer.Start();
+            await Task.Delay(1600);
+            timer.Stop();
+            if (TimelinesPage.ChartCount < 2) throw new InvalidOperationException("Timelines cards unavailable");
+            TimelinesPage.ExerciseControls();
+            string? timelinesScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_TIMELINES_SCREENSHOT");
+            if (!string.IsNullOrWhiteSpace(timelinesScreenshot)) await CaptureWindow(timelinesScreenshot);
+            Nav.SelectedItem = NavDmon;
+            await Task.Delay(250);
+            string? dmonScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_DMON_SCREENSHOT");
+            if (!string.IsNullOrWhiteSpace(dmonScreenshot)) await CaptureWindow(dmonScreenshot);
+            if (DmonPage.RowCount == 0 || DmonPage.ColumnCount < 5)
+                throw new InvalidOperationException($"DMON table unavailable: rows={DmonPage.RowCount}, columns={DmonPage.ColumnCount}, native metrics={latest.Devices.FirstOrDefault()?.Metrics.Length}");
+            DmonPage.ExerciseControls();
             Nav.SelectedItem = NavHardware;
             while (readingHardware && timeout.Elapsed.TotalSeconds < 45) await Task.Delay(100);
-            if (readingHardware || HardwareInfo.Text.Length < 30) throw new InvalidOperationException("Hardware unavailable");
+            if (readingHardware || !HardwareView.HasHardware || HardwareView.CardCount == 0)
+                throw new InvalidOperationException("Hardware unavailable");
+            string? hardwareScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_HARDWARE_SCREENSHOT");
+            if (!string.IsNullOrWhiteSpace(hardwareScreenshot)) await CaptureWindow(hardwareScreenshot);
+            int originalTheme = ThemeChoices.SelectedIndex;
+            Nav.SelectedItem = Nav.SettingsItem;
+            if (activePage != "Settings") throw new InvalidOperationException("Settings navigation failed");
+            ThemeChoices.SelectedIndex = 1;
+            await Task.Delay(100);
+            if (Layout.RequestedTheme != ElementTheme.Light || GuiSettingsStore.LoadTheme() != "Light")
+                throw new InvalidOperationException("Light theme was not applied and saved");
+            ThemeChoices.SelectedIndex = 2;
+            await Task.Delay(100);
+            if (Layout.RequestedTheme != ElementTheme.Dark || GuiSettingsStore.LoadTheme() != "Dark")
+                throw new InvalidOperationException("Dark theme was not applied and saved");
+            string? settingsScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_SETTINGS_SCREENSHOT");
+            if (!string.IsNullOrWhiteSpace(settingsScreenshot)) await CaptureWindow(settingsScreenshot);
+            ThemeChoices.SelectedIndex = originalTheme;
             Nav.SelectedItem = NavPerformance;
             if (latest.Devices.Length != 0)
             {
@@ -77,7 +109,7 @@ public sealed partial class MainWindow
             }
             await Results.ExerciseReport();
             string? screenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_SCREENSHOT");
-            if (!string.IsNullOrWhiteSpace(screenshot)) await CaptureResults(screenshot);
+            if (!string.IsNullOrWhiteSpace(screenshot)) await CaptureWindow(screenshot);
             Layout.RequestedTheme = ElementTheme.Light;
             await Task.Delay(100);
             Layout.RequestedTheme = ElementTheme.Dark;
@@ -108,7 +140,7 @@ public sealed partial class MainWindow
         throw new InvalidOperationException($"No live model rate: {Servers.Text}");
     }
 
-    private async Task CaptureResults(string path)
+    private async Task CaptureWindow(string path)
     {
         await Task.Delay(300);
         var image = new RenderTargetBitmap();
@@ -125,6 +157,34 @@ public sealed partial class MainWindow
         await png.FlushAsync();
     }
 
+}
+
+public sealed partial class TimelineView
+{
+    internal void ExerciseControls()
+    {
+        WindowFilter.SelectedIndex = 2;
+        if (bindings.Count == 0 || bindings[0].Chart.WindowSeconds != 300)
+            throw new InvalidOperationException("Timeline duration did not change");
+        TogglePause(this, new RoutedEventArgs());
+        if (!paused) throw new InvalidOperationException("Timeline did not pause");
+        TogglePause(this, new RoutedEventArgs());
+        if (paused) throw new InvalidOperationException("Timeline did not resume");
+    }
+}
+
+public sealed partial class DmonView
+{
+    internal void ExerciseControls()
+    {
+        SelectAllGroups(this, new RoutedEventArgs());
+        if (selectedGroups.Count != GroupOrder.Length || columns.Length == 0)
+            throw new InvalidOperationException("DMON metric selection failed");
+        TogglePause(this, new RoutedEventArgs());
+        if (!paused) throw new InvalidOperationException("DMON did not pause");
+        TogglePause(this, new RoutedEventArgs());
+        if (paused) throw new InvalidOperationException("DMON did not resume");
+    }
 }
 
 public sealed partial class ProcessView

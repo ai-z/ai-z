@@ -272,6 +272,11 @@ static hw::AmdSpecs queryAdlxSpecsForAdapterLuid(const LUID& luid) {
     }
 
     hw::AmdSpecs out;
+    ADLX_GPU_TYPE gpuKind = GPUTYPE_UNDEFINED;
+    if (gpu->Type(&gpuKind) == ADLX_OK) {
+      if (gpuKind == GPUTYPE_INTEGRATED) out.deviceType = "Integrated";
+      else if (gpuKind == GPUTYPE_DISCRETE) out.deviceType = "Discrete";
+    }
     const char* driver = nullptr;
     if (gpu2->DriverVersion(&driver) == ADLX_OK && driver) out.driverVersion = driver;
     releaseIface(gpu2);

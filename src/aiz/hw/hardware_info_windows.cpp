@@ -18,6 +18,7 @@
 #include <dxgi1_4.h>
 #include <intrin.h>
 
+#include <array>
 #include <cmath>
 #include <map>
 #include <iomanip>
@@ -105,6 +106,86 @@ static std::string probeCpuPhysicalCoresWindows() {
     ptr += current->Size;
   }
   return count ? std::to_string(count) : kUnknown;
+}
+
+static std::string formatCpuCache(std::uint64_t bytes) {
+  if (!bytes) return kUnknown;
+  std::ostringstream out;
+  if (bytes % (1024 * 1024) == 0) out << bytes / (1024 * 1024) << " MiB";
+  else if (bytes % 1024 == 0) out << bytes / 1024 << " KiB";
+  else out << bytes << " bytes";
+  return out.str();
+}
+
+static std::array<std::string, 3> probeCpuCachesWindows() {
+  DWORD length = 0;
+  GetLogicalProcessorInformationEx(RelationCache, nullptr, &length);
+  if (length == 0) return {kUnknown, kUnknown, kUnknown};
+
+  std::vector<char> buffer(length);
+  auto* info = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buffer.data());
+  if (!GetLogicalProcessorInformationEx(RelationCache, info, &length)) return {kUnknown, kUnknown, kUnknown};
+
+  std::array<std::uint64_t, 3> unified{}, data{}, instruction{};
+  char* ptr = buffer.data();
+  while (ptr < buffer.data() + length) {
+    const auto* current = reinterpret_cast<const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(ptr);
+    if (current->Relationship == RelationCache && current->Cache.Level >= 1 && current->Cache.Level <= 3) {
+      const auto level = current->Cache.Level - 1;
+      const auto size = static_cast<std::uint64_t>(current->Cache.CacheSize);
+      auto& target = current->Cache.Type == CacheInstruction ? instruction :
+                     current->Cache.Type == CacheData ? data : unified;
+      if (size > target[level]) target[level] = size;
+    }
+    ptr += current->Size;
+  }
+
+  std::string l1;
+  if (unified[0]) l1 = formatCpuCache(unified[0]);
+  else if (data[0] && instruction[0]) l1 = formatCpuCache(data[0]) + " (d) + " + formatCpuCache(instruction[0]) + " (i)";
+  else if (data[0] || instruction[0]) l1 = formatCpuCache(data[0] ? data[0] : instruction[0]);
+  else l1 = kUnknown;
+  return {std::move(l1), formatCpuCache(unified[1]), formatCpuCache(unified[2])};
+}
+
+static std::string probeCpuInstructionsWindows() {
+  int basic[4]{};
+  __cpuid(basic, 0);
+  const auto maximum = static_cast<unsigned>(basic[0]);
+  int leaf1[4]{}, leaf7[4]{};
+  if (maximum >= 1) __cpuid(leaf1, 1);
+  if (maximum >= 7) __cpuidex(leaf7, 7, 0);
+  const auto bit = [](int value, unsigned index) { return (static_cast<unsigned>(value) & (1u << index)) != 0; };
+
+  std::string result;
+  const auto add = [&](bool supported, const char* label) {
+    if (!supported) return;
+    if (!result.empty()) result += ' ';
+    result += label;
+  };
+  add(bit(leaf1[3], 23), "MMX");
+  add(bit(leaf1[3], 25), "SSE");
+  add(bit(leaf1[3], 26), "SSE2");
+  add(bit(leaf1[2], 0), "SSE3");
+  add(bit(leaf1[2], 9), "SSSE3");
+  add(bit(leaf1[2], 19), "SSE4.1");
+  add(bit(leaf1[2], 20), "SSE4.2");
+  add(bit(leaf1[2], 23), "POPCNT");
+  add(bit(leaf1[2], 25), "AES");
+  add(bit(leaf1[2], 1), "PCLMUL");
+  add(bit(leaf1[2], 12), "FMA");
+  add(bit(leaf1[2], 29), "F16C");
+  add(bit(leaf1[2], 28), "AVX");
+  add(bit(leaf7[1], 5), "AVX2");
+  add(bit(leaf7[1], 3), "BMI1");
+  add(bit(leaf7[1], 8), "BMI2");
+  add(bit(leaf7[1], 16), "AVX-512F");
+  add(bit(leaf7[1], 30), "AVX-512BW");
+  add(bit(leaf7[1], 17), "AVX-512DQ");
+  add(bit(leaf7[1], 31), "AVX-512VL");
+  add(bit(leaf7[1], 28), "AVX-512CD");
+  add(bit(leaf7[2], 11), "AVX-512VNNI");
+  return result.empty() ? std::string(kUnknown) : result;
 }
 
 static std::string probeRamSummary() {
@@ -345,10 +426,11 @@ HardwareInfo HardwareInfo::probe() {
   info.cpuName = cpu.name;
   info.cpuPhysicalCores = probeCpuPhysicalCoresWindows();
   info.cpuLogicalCores = cpu.logicalCores;
-  info.cpuCacheL1 = kUnknown;
-  info.cpuCacheL2 = kUnknown;
-  info.cpuCacheL3 = kUnknown;
-  info.cpuInstructions = kUnknown;
+  const auto caches = probeCpuCachesWindows();
+  info.cpuCacheL1 = caches[0];
+  info.cpuCacheL2 = caches[1];
+  info.cpuCacheL3 = caches[2];
+  info.cpuInstructions = probeCpuInstructionsWindows();
   info.ramSummary = probeRamSummary();
   info.gpuName = probeGpuName();
   info.gpuDriver = probeGpuDriver();

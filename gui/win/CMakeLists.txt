@@ -1,6 +1,7 @@
 find_package(nlohmann_json 3.10 CONFIG REQUIRED)
 find_program(AI_Z_DOTNET NAMES dotnet REQUIRED)
-add_library(ai-z-gui-core SHARED ../../src/aiz/winbridge/bridge.cpp ../../src/aiz/winbridge/benchmark.cpp)
+add_library(ai-z-gui-core SHARED ../../src/aiz/winbridge/bridge.cpp ../../src/aiz/winbridge/benchmark.cpp
+  ../../src/aiz/dmon.cpp)
 target_link_libraries(ai-z-gui-core PRIVATE aiz-core aiz-inference nlohmann_json::nlohmann_json)
 set(gui_output "${CMAKE_BINARY_DIR}/$<CONFIG>/gui")
 set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)

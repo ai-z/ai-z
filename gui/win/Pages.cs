@@ -15,15 +15,20 @@ public sealed partial class MainWindow
 
     private void Navigate(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (args.SelectedItemContainer?.Tag is not string page || PerformancePage is null) return;
+        var page = args.IsSettingsSelected ? "Settings" : args.SelectedItemContainer?.Tag as string;
+        if (page is null || PerformancePage is null) return;
         activePage = page;
         PageTitle.Text = Strings.Get(page);
         foreach (var (key, view) in new (string, FrameworkElement)[] {
-            ("Overview", OverviewPage), ("Performance", PerformancePage), ("Processes", ProcessesPage),
-            ("Inference", InferencePage), ("Hardware", HardwarePage), ("Benchmarks", BenchmarksPage) })
+            ("Overview", OverviewPage), ("Performance", PerformancePage), ("Timelines", TimelinesPage),
+            ("Dmon", DmonPage), ("Processes", ProcessesPage), ("Inference", InferencePage),
+            ("Hardware", HardwarePage), ("Benchmarks", BenchmarksPage), ("Settings", SettingsPage) })
             view.Visibility = page == key ? Visibility.Visible : Visibility.Collapsed;
-        Speed.Visibility = page is "Overview" or "Performance" or "Processes" ? Visibility.Visible : Visibility.Collapsed;
-        if (page == "Hardware" && HardwareInfo.Text.Length == 0) ReadHardware();
+        Speed.Visibility = page is "Overview" or "Performance" or "Timelines" or "Dmon" or "Processes"
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (page == "Timelines") TimelinesPage.ShowPage();
+        if (page == "Dmon") DmonPage.ShowPage();
+        if (page == "Hardware" && !HardwareView.HasContent) ReadHardware();
         if (page == "Benchmarks" && !checkedReports) LoadLastReport();
         if (page == "Performance") RefreshDetails();
         if (page == "Overview" && latest != null) UpdateOverview(latest);
@@ -114,13 +119,13 @@ public sealed partial class MainWindow
         if (readingHardware) return;
         RefreshHardware.IsEnabled = false;
         readingHardware = true;
-        HardwareInfo.Text = Strings.Get("Detecting");
+        HardwareView.ShowLoading();
         try
         {
             var lines = await Task.Run(Telemetry.Hardware);
-            if (!closed) HardwareInfo.Text = string.Join("\n", lines);
+            if (!closed) HardwareView.Show(lines);
         }
-        catch (Exception e) { if (!closed) HardwareInfo.Text = e.Message; }
+        catch (Exception e) { if (!closed) HardwareView.ShowError(e.Message); }
         finally { readingHardware = false; if (!closed) RefreshHardware.IsEnabled = true; }
     }
 

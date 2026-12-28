@@ -1,0 +1,65 @@
+<UserControl x:Class="Aiz.Gui.DmonView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <UserControl.Resources>
+    <DataTemplate x:Key="DmonRowTemplate">
+      <StackPanel Orientation="Horizontal" Height="30">
+        <TextBlock Text="{Binding Time}" Width="104" VerticalAlignment="Center" FontFamily="Consolas"/>
+        <TextBlock Text="{Binding Gpu}" Width="46" VerticalAlignment="Center" FontFamily="Consolas"/>
+        <ItemsControl ItemsSource="{Binding Cells}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate><DataTemplate>
+            <TextBlock Text="{Binding Text}" Width="{Binding Width}" VerticalAlignment="Center" FontFamily="Consolas"
+                IsTextSelectionEnabled="True"/>
+          </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
+  <Grid RowSpacing="12">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <Grid ColumnSpacing="10">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <ComboBox x:Name="DeviceFilter" MinWidth="210" SelectionChanged="ChangeDevice" AutomationProperties.Name="dmon GPU filter"/>
+      <DropDownButton x:Name="MetricsButton" Grid.Column="1" Content="Metrics" AutomationProperties.Name="Metric groups">
+        <DropDownButton.Flyout><MenuFlyout x:Name="GroupMenu">
+          <ToggleMenuFlyoutItem Text="Power / temperatures (p)" Tag="p" IsChecked="True" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Utilization (u)" Tag="u" IsChecked="True" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Clocks (c)" Tag="c" IsChecked="True" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Memory (m)" Tag="m" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="PCIe traffic (t)" Tag="t" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="ECC errors (e)" Tag="e" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Throttling (v)" Tag="v" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Fan (f)" Tag="f" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Power policy (b)" Tag="b" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Throttle durations (r)" Tag="r" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="PCIe link (l)" Tag="l" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Media (a)" Tag="a" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="AMD firmware (h)" Tag="h" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Board extras (x)" Tag="x" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Intel metrics (i)" Tag="i" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Intel RAS (q)" Tag="q" Click="ToggleGroup"/>
+          <MenuFlyoutSeparator/>
+          <MenuFlyoutItem Text="Select all groups" Click="SelectAllGroups"/>
+        </MenuFlyout></DropDownButton.Flyout>
+      </DropDownButton>
+      <Button x:Uid="LabelPause" x:Name="PauseButton" Grid.Column="2" Content="Pause" Click="TogglePause"/>
+      <Button x:Uid="LabelExportCsv" x:Name="ExportButton" Grid.Column="3" Content="Export CSV" Click="ExportCsv"/>
+      <TextBlock x:Name="DmonStatus" Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Center"
+          TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+    </Grid>
+    <Border Grid.Row="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
+      <Grid RowSpacing="10">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <TextBlock x:Name="DeviceSummary" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+        <StackPanel x:Name="Header" Grid.Row="1" Orientation="Horizontal"/>
+        <ScrollViewer Grid.Row="2" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+            VerticalScrollMode="Disabled" HorizontalContentAlignment="Left">
+          <ListView x:Name="Rows" ItemTemplate="{StaticResource DmonRowTemplate}" SelectionMode="None"
+              ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

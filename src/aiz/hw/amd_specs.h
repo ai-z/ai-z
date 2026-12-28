@@ -9,7 +9,7 @@ namespace aiz::hw {
 
 // One board at hardware probe time. A missing size, count or clock is zero.
 struct AmdSpecs {
-  std::string architecture, memoryType, memoryVendor, vbios, driverVersion;
+  std::string architecture, deviceType, memoryType, memoryVendor, vbios, driverVersion;
   std::string av1;
   double maxBandwidthGBps = 0;
   unsigned computeUnits = 0, memoryBusBits = 0, deviceId = 0;

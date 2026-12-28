@@ -9,11 +9,13 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
     <TitleBar x:Name="Chrome" Title="AI-Z"><TitleBar.IconSource><ImageIconSource ImageSource="ms-appx:///ai-z.png"/></TitleBar.IconSource></TitleBar>
   <NavigationView Grid.Row="1" x:Name="Nav" PaneDisplayMode="Auto" CompactModeThresholdWidth="660"
-      ExpandedModeThresholdWidth="1120" OpenPaneLength="200" IsSettingsVisible="False"
+      ExpandedModeThresholdWidth="1120" OpenPaneLength="200" IsSettingsVisible="True"
       PaneTitle="AI-Z" IsBackButtonVisible="Collapsed" SelectionChanged="Navigate">
     <NavigationView.MenuItems>
       <NavigationViewItem x:Uid="LabelNavOverview" x:Name="NavOverview" Content="Overview" Tag="Overview" Icon="Home"/>
       <NavigationViewItem x:Uid="LabelNavPerformance" x:Name="NavPerformance" Content="Performance" Tag="Performance" Icon="View"/>
+      <NavigationViewItem x:Uid="LabelNavTimelines" x:Name="NavTimelines" Content="Timelines" Tag="Timelines" Icon="Clock"/>
+      <NavigationViewItem x:Uid="LabelNavDmon" x:Name="NavDmon" Content="DMON" Tag="Dmon" Icon="List"/>
       <NavigationViewItem x:Uid="LabelNavProcesses" x:Name="NavProcesses" Content="Processes" Tag="Processes" Icon="AllApps"/>
       <NavigationViewItem x:Uid="LabelNavInference" x:Name="NavInference" Content="Inference" Tag="Inference" Icon="Switch"/>
       <NavigationViewItem x:Uid="LabelNavHardware" x:Name="NavHardware" Content="Hardware" Tag="Hardware" Icon="Library"/>
@@ -111,6 +113,8 @@
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource CaptionTextBlockStyle}"/>
       </StackPanel>
     </ScrollViewer>
+    <local:TimelineView x:Name="TimelinesPage" Grid.Row="1" Visibility="Collapsed"/>
+    <local:DmonView x:Name="DmonPage" Grid.Row="1" Visibility="Collapsed"/>
     <ScrollViewer x:Name="OverviewPage" Grid.Row="1" Visibility="Collapsed">
       <StackPanel x:Name="OverviewCards" Spacing="10"/>
     </ScrollViewer>
@@ -124,10 +128,20 @@
       </Grid>
       <ScrollViewer Grid.Row="1"><TextBlock x:Name="Servers" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></ScrollViewer>
     </Grid>
-    <Grid x:Name="HardwarePage" Grid.Row="1" RowSpacing="12" Visibility="Collapsed">
+    <Grid x:Name="HardwarePage" Grid.Row="1" RowSpacing="16" Visibility="Collapsed">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-      <Button x:Uid="LabelRefreshHardware" x:Name="RefreshHardware" Content="Refresh hardware" Click="ProbeHardware"/>
-      <ScrollViewer Grid.Row="1"><TextBlock x:Name="HardwareInfo" IsTextSelectionEnabled="True" TextWrapping="Wrap"/></ScrollViewer>
+      <Grid ColumnSpacing="16">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBlock x:Uid="LabelHardwareSubtitle" Text="Component inventory and driver details"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        <Button x:Name="RefreshHardware" Grid.Column="1" Click="ProbeHardware" AutomationProperties.Name="Refresh hardware">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE72C;" FontSize="14"/>
+            <TextBlock x:Uid="LabelRefreshHardware" Text="Refresh hardware"/>
+          </StackPanel>
+        </Button>
+      </Grid>
+      <local:HardwareView x:Name="HardwareView" Grid.Row="1"/>
     </Grid>
     <Grid x:Name="BenchmarksPage" Grid.Row="1" RowSpacing="12" Visibility="Collapsed">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
@@ -143,6 +157,29 @@
       </StackPanel>
       <local:BenchmarkResults x:Name="Results" Grid.Row="2"/>
     </Grid>
+    <ScrollViewer x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed">
+      <StackPanel MaxWidth="720" HorizontalAlignment="Left" Width="720">
+        <Border Style="{StaticResource Panel}">
+          <StackPanel Spacing="20">
+            <StackPanel Spacing="5">
+              <TextBlock x:Uid="LabelAppearance" Text="Appearance" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+              <TextBlock x:Uid="LabelAppearanceHelp" Text="Choose how AI-Z looks on this device."
+                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <RadioButtons x:Uid="LabelTheme" x:Name="ThemeChoices" Header="Theme" SelectedIndex="0"
+                SelectionChanged="ChangeTheme" AutomationProperties.Name="Theme">
+              <RadioButton x:Uid="LabelThemeSystem" Content="Use system setting" Tag="System"/>
+              <RadioButton x:Uid="LabelThemeLight" Content="Light" Tag="Light"/>
+              <RadioButton x:Uid="LabelThemeDark" Content="Dark" Tag="Dark"/>
+            </RadioButtons>
+            <TextBlock x:Uid="LabelThemeStatus" x:Name="ThemeStatus"
+                Text="Changes apply immediately and are saved for your next launch." TextWrapping="Wrap"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource CaptionTextBlockStyle}"
+                AutomationProperties.LiveSetting="Polite"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
   </Grid>
   </NavigationView>
   </Grid>
