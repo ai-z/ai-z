@@ -1,5 +1,5 @@
 #include "tui_widgets.h"
-#include "../dmon_columns.h"
+#include "tui_history.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,19 +8,8 @@
 
 namespace aiz {
 
-bool DmonView::available(std::string_view column, std::optional<std::size_t> focus) const {
-  if (focus) return *focus < reported.size() && reported[*focus].contains(column);
-  return std::any_of(reported.begin(), reported.end(), [&](const auto& gpu) { return gpu.contains(column); });
-}
-
-static void ensureTimelineCapacity(Timeline& tl, std::size_t desiredCapacity) {
-  if (tl.capacity() >= desiredCapacity) return;
-  Timeline resized(desiredCapacity);
-  for (double v : tl.values()) {
-    resized.push(v);
-  }
-  tl = std::move(resized);
-}
+using history::Window;
+using history::windowSeconds;
 
 bool showClientActivity(const GpuTelemetrySnapshot& gpu, const CustomGpuHistory* history) {
   if (gpu.utilPct) return false;
@@ -28,118 +17,6 @@ bool showClientActivity(const GpuTelemetrySnapshot& gpu, const CustomGpuHistory*
   // Keep a gap on the same chart when a client exits between polls.
   return history && history->clientBusy.size() && std::isfinite(history->clientBusy.max()) &&
          (!history->usage.size() || !std::isfinite(history->usage.max()));
-}
-
-void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::time_point now) {
-  auto& history = state.customHistory;
-  const auto& latest = state.latest;
-  // Keep enough history for every zoom level. Save the polling interval
-  // alongside each time so changing speed cannot rewrite earlier gaps.
-  const auto refresh = std::max(1u, cfg.refreshMs);
-  const auto samples = 1000ull * std::max(300u, cfg.peakWindowSec) / refresh;
-  // Retain the complete leftmost column across resizes. On a two-column
-  // chart it can extend a full window past the cutoff. Keep the prior poll
-  // as well, so wide charts can reconstruct the first visible interval.
-  const auto requested = 2 * std::max<std::uint64_t>(cfg.timelineSamples, samples) + 2;
-  const auto capacity = std::max<std::size_t>(history.cpu.capacity(), std::min<std::uint64_t>(Config::maxTimelineSamples, requested));
-  history.times.push_back({now, std::chrono::milliseconds(refresh)});
-  while (history.times.size() > capacity) history.times.pop_front();
-  const auto push = [&](DashboardSeries& series, std::optional<double> value) {
-    ensureTimelineCapacity(series, capacity);
-    if (value && std::isfinite(*value)) series.maximumSeen = std::max(series.maximumSeen, *value);
-    series.push(value.value_or(std::numeric_limits<double>::quiet_NaN()));
-  };
-  const auto pushSample = [&](DashboardSeries& series, const std::optional<Sample>& value) {
-    push(series, value ? std::optional{value->value} : std::nullopt);
-  };
-  pushSample(history.pcieRx, latest.pcieRx);
-  pushSample(history.pcieTx, latest.pcieTx);
-  pushSample(history.cpu, latest.cpu);
-  pushSample(history.hottestCore, latest.cpuMax);
-  pushSample(history.ram, latest.ramPct);
-  push(history.ramUsedGiB, latest.ram ? std::optional{latest.ram->usedGiB} : std::nullopt);
-  push(history.ramTotalGiB, latest.ram ? std::optional{latest.ram->totalGiB} : std::nullopt);
-  pushSample(history.diskRead, latest.diskRead);
-  pushSample(history.diskWrite, latest.diskWrite);
-  pushSample(history.networkRx, latest.netRx);
-  pushSample(history.networkTx, latest.netTx);
-  std::erase_if(history.inference, [&](const auto& entry) {
-    return std::none_of(latest.inference.begin(), latest.inference.end(),
-                        [&](const auto& server) { return server.id == entry.first; });
-  });
-  for (const auto& server : latest.inference) {
-    auto& series = history.inference[server.id];
-    push(series.generation, server.generation);
-    push(series.prompt, server.prompt);
-    push(series.queued, server.queued);
-    push(series.kv, server.kvPct);
-  }
-  const auto gpuCount = latest.gpus.size();
-  // Save the complete poll once, including integer counters that cannot be
-  // recovered from graph samples. Redrawing or changing columns never polls.
-  auto& table = state.dmon;
-  if (table.reported.size() != gpuCount) {
-    table.reported.assign(gpuCount, {});
-    table.samples.clear();
-    table.rowsBack = 0;
-    table.column = 0;
-  }
-  if (gpuCount) {
-    table.samples.push_back({dmon::sampleTime(), latest.gpus});
-    while (table.samples.size() > std::clamp(cfg.timelineSamples, 1u, Config::maxTimelineSamples)) table.samples.pop_front();
-    if (table.rowsBack) {
-      const int rows = state.dmonFocus() ? 1 : static_cast<int>(gpuCount);
-      table.rowsBack = std::min(table.rowsBack + rows, static_cast<int>(table.samples.size()) * rows - 1);
-    }
-  }
-  history.gpus.resize(gpuCount);
-  for (std::size_t i = 0; i < gpuCount; ++i) {
-    auto& series = history.gpus[i];
-    const auto& gpu = latest.gpus[i];
-    dmon::recordReportedColumns(gpu, table.reported[i]);
-    push(series.usage, gpu.utilPct);
-    push(series.clientBusy, gpu.clientBusyPct);
-    push(series.smActivity, gpu.smActivePct);
-    push(series.power, gpu.watts);
-    push(series.temperature, gpu.tempC);
-    push(series.clock, gpu.gpuClockMHz);
-    push(series.vram, gpu.vramPercent());
-    push(series.memoryActivity, gpu.memActivityPct);
-    push(series.encoderUsage, gpu.encoderUtilPct);
-    push(series.decoderUsage, gpu.decoderUtilPct);
-    push(series.memoryClock, gpu.memClockMHz);
-    push(series.throttled, gpu.throttled);
-    push(series.hotspotC, gpu.hotspotC);
-    push(series.memoryTempC, gpu.memoryTempC);
-    push(series.voltageMv, gpu.voltageMv);
-    push(series.fanRpm, gpu.fanRpm);
-    push(series.fanPct, gpu.fanPct);
-    push(series.gttUsedGiB, gpu.gttUsedGiB);
-    push(series.computeUtilPct, gpu.computeUtilPct);
-    push(series.renderUtilPct, gpu.renderUtilPct);
-    push(series.copyUtilPct, gpu.copyUtilPct);
-    push(series.mediaEnhancementUtilPct, gpu.mediaEnhancementUtilPct);
-    push(series.threeDUtilPct, gpu.threeDUtilPct);
-    push(series.euActivePct, gpu.euActivePct);
-    push(series.euStallPct, gpu.euStallPct);
-    push(series.euIdlePct, gpu.euIdlePct);
-    push(series.memoryReadMBps, gpu.memoryReadMBps);
-    push(series.memoryWriteMBps, gpu.memoryWriteMBps);
-    push(series.memoryBandwidthPct, gpu.memoryBandwidthPct);
-    push(series.xeLinkRxMBps, gpu.xeLinkRxMBps);
-    push(series.xeLinkTxMBps, gpu.xeLinkTxMBps);
-    push(series.packagePowerWatts, gpu.packagePowerWatts);
-    push(series.boardTempC, gpu.boardTempC);
-    push(series.regulatorTempC, gpu.regulatorTempC);
-    push(series.videoActivityPct, gpu.videoActivityPct);
-    push(series.pcieRx, gpu.pcieRxMBps);
-    push(series.pcieTx, gpu.pcieTxMBps);
-    push(series.pcieTotal, gpu.pcieTotalGBps());
-    push(series.pcieLoad, pcieLoadPct(gpu));
-    push(series.pcieGen, gpu.pcieLinkGen);
-    push(series.pcieWidth, gpu.pcieLinkWidth);
-    push(series.pcieEstimated, estimatedPcieLoad(gpu));
-  }
 }
 
 namespace {
@@ -364,11 +241,6 @@ struct Panel {
   const DashboardSeries* overlayEstimates = nullptr;
   bool overlayEstimated = false;
 };
-
-const DashboardSample& sampleFor(const TuiState& state) {
-  if (state.dashboard() == Screen::Timelines && state.frozen) return *state.frozen;
-  return state;
-}
 
 std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
   const bool bars = isBarsView(state, cfg);
@@ -615,78 +487,9 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
   return panels;
 }
 
-double windowSeconds(const Config& cfg, unsigned zoomSeconds = 0) {
-  if (zoomSeconds) return zoomSeconds;
-  return std::clamp(cfg.timelineSamples, 1u, Config::maxTimelineSamples) * static_cast<double>(std::max(1u, cfg.refreshMs)) / 1000;
-}
-
 std::string secondsText(double seconds) {
   return (seconds == std::floor(seconds) ? fmt0(seconds) : fmt1(seconds)) + "s";
 }
-
-struct Window {
-  struct Poll {
-    double age;
-    int first, last;  // Inclusive columns covered by the interval ending at this poll.
-  };
-  double seconds;
-  double peakSeconds;
-  int columns;
-  std::vector<Poll> polls;  // Newest first, shared by all charts.
-  std::size_t cursor = 0;
-
-  Window(const TuiState& state, const Config& cfg, int width)
-      : seconds(windowSeconds(cfg, state.zoomSeconds)), peakSeconds(cfg.peakWindowSec), columns(width) {
-    if (state.dashboard() == Screen::Timelines)
-      layout(sampleFor(state).customHistory, state.cursorAgo);
-  }
-
-  // Other dashboards follow their own live or frozen history, independently
-  // of zoom and cursor settings on Timelines.
-  Window(const CustomViewHistory& history, const Config& cfg, int width)
-      : seconds(windowSeconds(cfg)), peakSeconds(seconds), columns(width) {
-    layout(history, 0);
-  }
-
-  void layout(const CustomViewHistory& history, std::size_t cursorAgo) {
-    const auto& times = history.times;
-    if (times.empty()) return;
-
-    // Anchor column boundaries to the clock. Scrolling translates completed
-    // columns by whole cells, keeping the same samples together at any zoom.
-    const int right = std::max(0, columns - 1);
-    const auto windowMs = std::llround(seconds * 1000);
-    const auto tick = [&](SampleClock::time_point time) {
-      const auto ms = std::chrono::duration<long double, std::milli>(time.time_since_epoch()).count();
-      return static_cast<std::int64_t>(std::floor(ms * right / windowMs));
-    };
-    const auto edge = tick(times.back().time);
-    const auto column = [&](SampleClock::time_point time) {
-      return static_cast<int>(std::clamp<std::int64_t>(right - (edge - tick(time)), -1, right));
-    };
-
-    polls.reserve(times.size());
-    for (std::size_t n = times.size(); n > 0; --n) {
-      const auto& poll = times[n - 1];
-      const auto age = std::chrono::duration<double>(times.back().time - poll.time).count();
-      // Clip whole columns. The oldest column can straddle the exact time
-      // cutoff and must retain its polls until it moves off the left edge.
-      const int last = right == 0 && age > seconds ? -1 : column(poll.time);
-      if (last < 0 && age > peakSeconds) break;
-      int first = last;
-      if (last >= 0 && n > 1) {
-        // Share boundaries between consecutive polls. Allow scheduling jitter,
-        // but cover only one interval after a missed poll or a longer stall.
-        const auto previous = times[n - 2].time;
-        const auto start = poll.time - previous > poll.interval + poll.interval / 2
-                               ? poll.time - poll.interval : previous;
-        first = std::min(last, column(start) + 1);
-      }
-      if (last >= 0 && age <= seconds && polls.size() <= cursorAgo) cursor = polls.size();
-      polls.push_back({age, first, last});
-    }
-  }
-};
 
 struct TimelineDevice {
   DeviceLabel label;
@@ -924,8 +727,8 @@ void header(Frame& out, int width, const TuiState& state, const Config& cfg, con
   std::wstring title;
   if (!bars && state.frozen) {
     title = label(MsgId::ProcPaused);
-    if (!window.polls.empty()) {
-      const auto age = window.polls[window.cursor].age;
+    if (!window.ticks.empty()) {
+      const auto age = window.ticks[window.cursor].age;
       appendIfFits(title, (age > 0 ? L"-" : L"") + wideText(secondsText(age)), width);
     }
   } else {
@@ -965,8 +768,8 @@ void drawRuler(Frame& out, const Window& window, bool paused, const DevicePage& 
     const int len = static_cast<int>(tick.size());
     drawText(out, left + std::max(0, std::min(pos - len / 2, width - len)), 1, tick, Style::Section);
   }
-  if (paused && !window.polls.empty()) {
-    auto& tick = out.at(left + window.polls[window.cursor].last, 1);
+  if (paused && !window.ticks.empty()) {
+    auto& tick = out.at(left + window.ticks[window.cursor].last, 1);
     if (tick.ch == L'─') tick.ch = L'▼';
     tick.style = static_cast<std::uint16_t>(Style::FooterActive);
   }
@@ -1018,73 +821,31 @@ struct ChartStats {
   }
 };
 
-struct HistoryColumn {
-  double value = std::numeric_limits<double>::quiet_NaN();
-  int count = 0;
-};
-
-// A poll can cover several columns, but contributes to the aggregate only
-// at its endpoint. Both series use exactly the same interval.
-void projectPoll(std::vector<HistoryColumn>& columns, const Window::Poll& poll,
-                 double value, bool hasPrevious, TimelineAgg agg) {
-  if (hasPrevious)
-    for (int x = poll.first; x < poll.last; ++x) columns[x].value = value;
-  auto& dest = columns[poll.last];
-  if (dest.count++ == 0) dest.value = value;
-  else if (agg == TimelineAgg::Max) dest.value = std::max(dest.value, value);
-  else dest.value += (value - dest.value) / dest.count;
-}
-
 // Project the raw polls directly onto the final plot width. Resizing a
 // pre-rendered graph would change the width of a bar as it scrolls.
-ChartStats drawHistory(Frame& out, int top, int height, const Timeline& series, double maximum,
+ChartStats drawHistory(Frame& out, int top, int height, const DashboardSeries& series, double maximum,
                        const Window& window, const Config& cfg, TimelineGraphStyle style,
                        Style accent, bool paused = false, int left = 0, const Panel* panel = nullptr) {
   const auto* overlay = panel ? panel->overlay : nullptr;
   const int width = window.columns;
-  const auto values = series.values();
-  const auto overlayValues = overlay ? overlay->values() : std::vector<double>{};
+  auto projection = history::project(window, series, cfg.timelineAgg, overlay);
+  auto& columns = projection.columns;
+  auto& upper = projection.upper;
   const double gap = std::numeric_limits<double>::quiet_NaN();
   ChartStats stats;
-  std::vector<HistoryColumn> columns(width);
-  std::vector<HistoryColumn> upper(overlay ? width : 0);
-  const auto samples = std::min(window.polls.size(), values.size());
-  for (std::size_t i = 0; i < samples; ++i) {
-    const auto& poll = window.polls[i];
-    const double value = values[values.size() - i - 1];
-    if (!std::isfinite(value)) continue;
-    if (poll.age <= window.peakSeconds && (!std::isfinite(stats.peak) || stats.peak < value))
-      stats.peak = value;
-    if (poll.last < 0) continue;
-    // Numeric statistics keep their exact durations at every plot width.
-    if (poll.age <= window.seconds) {
-      stats.sum += value;
-      ++stats.count;
-    }
-    projectPoll(columns, poll, value, i + 1 < values.size(), cfg.timelineAgg);
-    if (i < overlayValues.size()) {
-      const auto tip = overlayValues[overlayValues.size() - i - 1];
-      if (std::isfinite(tip))
-        projectPoll(upper, poll, tip, i + 1 < overlayValues.size(), cfg.timelineAgg);
-    }
-  }
-
+  stats.count = projection.count;
+  stats.sum = projection.sum;
+  stats.peak = projection.peak;
   // A column may summarize many polls. At the cursor show the exact poll
   // (including gaps) so peaks from different instants never look simultaneous.
-  if (paused && !window.polls.empty()) {
-    const auto selected = [&](const std::vector<double>& samples) -> std::optional<double> {
-      if (window.cursor >= samples.size()) return std::nullopt;
-      const auto value = samples[samples.size() - window.cursor - 1];
-      if (!std::isfinite(value)) return std::nullopt;
-      return value;
-    };
-    const int x = window.polls[window.cursor].last;
-    stats.atCursor = selected(values);
+  if (paused && !window.ticks.empty()) {
+    const int x = window.ticks[window.cursor].last;
+    stats.atCursor = window.selected(series);
     columns[x].value = stats.atCursor.value_or(gap);
     if (overlay) {
-      stats.overlayValue = selected(overlayValues);
+      stats.overlayValue = window.selected(*overlay);
       if (panel->overlayEstimates)
-        stats.overlayEstimated = selected(panel->overlayEstimates->values()).value_or(0) > 0;
+        stats.overlayEstimated = window.selected(*panel->overlayEstimates).value_or(0) > 0;
       upper[x].value = stats.overlayValue.value_or(gap);
     }
   } else if (overlay) {
@@ -1122,8 +883,8 @@ ChartStats drawHistory(Frame& out, int top, int height, const Timeline& series, 
       }
     }
   }
-  if (paused && !window.polls.empty()) {
-    const int cursor = left + window.polls[window.cursor].last;
+  if (paused && !window.ticks.empty()) {
+    const int cursor = left + window.ticks[window.cursor].last;
     for (int r = 0; r < height; ++r) {
       auto& cell = out.at(cursor, top + r);
       if (overlay && cell.ch != L' ') continue;
@@ -1170,7 +931,7 @@ void drawChart(Frame& out, const DevicePage& page, int y, int height, const Pane
     return panel.unit == "F" ? displayTemperature(value, cfg) : value;
   };
   auto current = panel.value;
-  if (paused && !window.polls.empty() && (panel.series || window.cursor > 0))
+  if (paused && !window.ticks.empty() && (panel.series || window.cursor > 0))
     current = stats.atCursor;
 
   const bool pcie = panel.metric == ViewMetric::GpuUsage;
@@ -1337,13 +1098,6 @@ void drawIoHistory(Frame& out, const DevicePage& page, const TimelineDevice& dev
   }
 }
 
-std::optional<double> atCursor(const DashboardSeries& series, const Window& window) {
-  const auto values = series.values();
-  if (window.cursor >= values.size()) return std::nullopt;
-  const auto value = values[values.size() - 1 - window.cursor];
-  return std::isfinite(value) ? std::optional{value} : std::nullopt;
-}
-
 // When paused, link speed and traffic must come from the same poll as usage.
 struct GpuReadings {
   const GpuTelemetrySnapshot& live;
@@ -1352,9 +1106,9 @@ struct GpuReadings {
   bool paused;
 
   std::optional<double> sensor(std::optional<double> current, const DashboardSeries CustomGpuHistory::*member) const {
-    if (!paused || window.polls.empty()) return current;
+    if (!paused || window.ticks.empty()) return current;
     if (!history) return std::nullopt;
-    return atCursor(history->*member, window);
+    return window.selected(history->*member);
   }
 
   std::string linkText(int width) const {
@@ -1457,7 +1211,7 @@ void drawGpuActivity(Frame& out, const DevicePage& page, const TimelineDevice& d
       if (panel.series)
         stats = drawHistory(out, row, height, *panel.series, 100, window, cfg, cfg.timelineGraphStyle,
                             plotStyle, paused, page.chartX, &panel);
-      const auto current = paused && !window.polls.empty() ? stats.atCursor : panel.value;
+      const auto current = paused && !window.ticks.empty() ? stats.atCursor : panel.value;
       const auto usage = panel.metric == ViewMetric::GpuClientBusy ? L"Clients" : primary >= 10 ? L"Usage" : L"GPU";
       const auto color = plotStyle == Style::Default ? Style::Value : plotStyle;
       field(row, true, i == 0 ? usage : L"SM", reading(current, "%"), color);
@@ -1622,9 +1376,9 @@ void drawDevices(Frame& out, int top, const DevicePage& page, const Window& wind
     if (!page.bars && d.label.id == "CPU" && close) {
       const auto& sample = sampleFor(state);
       const int width = page.chartX - 9;  // Leave the label and box edges clear.
-      if (paused && !window.polls.empty()) {
-        const auto used = atCursor(sample.customHistory.ramUsedGiB, window);
-        const auto total = atCursor(sample.customHistory.ramTotalGiB, window);
+      if (paused && !window.ticks.empty()) {
+        const auto used = window.selected(sample.customHistory.ramUsedGiB);
+        const auto total = window.selected(sample.customHistory.ramTotalGiB);
         if (used && total) cpuRam = ramAmount(*used, *total, width);
       } else if (const auto& ram = sample.latest.ram) {
         cpuRam = ramAmount(ram->usedGiB, ram->totalGiB, width);
@@ -1690,17 +1444,17 @@ double dashboardRateScale(double peak) {
 }
 
 std::optional<double> drawDashboardHistory(HistoryPlot plot, const CustomViewHistory& history, const Config& cfg,
-                                           const Timeline& series, double maximum, TimelineGraphStyle style,
+                                           const DashboardSeries& series, double maximum, TimelineGraphStyle style,
                                            Style accent, std::optional<ViewMetric> overviewMetric, std::size_t gpu) {
   if (plot.width <= 0 || plot.height <= 0 || !series.size()) return {};
   Window window(history, cfg, plot.width);
   // Detached series without poll timestamps can still be displayed one
   // sample per cell. Never regroup them relative to a moving window edge.
-  if (history.times.empty()) {
+  if (history.times.empty() && history.gpuTimes.empty()) {
     const auto count = std::min<std::size_t>({series.size(), cfg.timelineSamples, static_cast<std::size_t>(plot.width)});
     for (int i = 0; i < static_cast<int>(count); ++i) {
       const int x = plot.width - i - 1;
-      window.polls.push_back({i * cfg.refreshMs / 1000.0, x, x});
+      (series.gpuClock ? window.gpu : window.host).push_back({i * cfg.refreshMs / 1000.0, x, x});
     }
   }
   Panel panel{};

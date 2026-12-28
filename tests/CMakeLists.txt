@@ -91,6 +91,10 @@ if (AI_Z_BUILD_CLI)
     test_dmon.cpp
     test_cpu_bars.cpp
     test_monitoring.cpp
+    test_overview.cpp
+    test_llm_view.cpp
+    test_timeline_view.cpp
+    test_tui_history.cpp
     test_benchmarks.cpp
     test_hardware.cpp
     test_processes.cpp
@@ -102,6 +106,7 @@ if (AI_Z_BUILD_CLI)
     ../src/aiz/tui/tui_help.cpp
     ../src/aiz/tui/tui_llm.cpp
     ../src/aiz/tui/tui_monitoring.cpp
+    ../src/aiz/tui/tui_history.cpp
     ../src/aiz/tui/tui_settings.cpp
     ../src/aiz/tui/tui_benchmarks.cpp
     ../src/aiz/tui/tui_hardware.cpp

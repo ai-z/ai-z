@@ -117,7 +117,8 @@ struct KeyEvent {
 // Keep an independent scale per device/server even when an old peak
 // leaves the visible window or the ring buffer wraps.
 struct DashboardSeries final : Timeline {
-  DashboardSeries() : Timeline(240) {}
+  explicit DashboardSeries(std::size_t capacity = 240) : Timeline(capacity) {}
+  bool gpuClock = false;
   double maximumSeen = 0;
 };
 
@@ -183,6 +184,7 @@ struct PollTime {
 struct CustomViewHistory {
   // One timestamp per poll. Shorter histories (e.g. new servers) align at the right.
   std::deque<PollTime> times;
+  std::deque<PollTime> gpuTimes;
   std::map<std::string, InferenceHistory> inference;
   DashboardSeries cpu;
   DashboardSeries hottestCore;

@@ -224,7 +224,7 @@ struct CustomCanvas {
 
   bool showScale(int w, int height) const { return overview && w >= 36 && height >= 4; }
 
-  void graph(int x, int y, int w, int height, const Timeline& history, double maxValue,
+  void graph(int x, int y, int w, int height, const DashboardSeries& history, double maxValue,
              const Config& cfg, TimelineGraphStyle style, Style accent, bool percent = false,
              ViewMetric metric = ViewMetric::LlmGeneration, std::size_t gpu = 0) const {
     if (!visible(y, height) || w <= 0) return;
@@ -394,15 +394,16 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   }
 
   const auto* series = timelineFor(state, metric, binding);
-  const Timeline* history = series;
-  std::optional<Timeline> converted;
+  const DashboardSeries* history = series;
+  std::optional<DashboardSeries> converted;
   if (history && convert) {
     converted.emplace(history->capacity());
+    converted->gpuClock = history->gpuClock;
     for (const auto sample : history->values()) converted->push(displayTemperature(sample, cfg));
     history = &*converted;
   }
   const bool percent = isPercentViewMetric(node.metric);
-  const auto sampleWindow = std::clamp(cfg.timelineSamples, 1u, 4096u);
+  const auto sampleWindow = std::clamp(cfg.timelineSamples, 1u, Config::maxTimelineSamples);
   const double peak = history && !percent ? history->maxLast(sampleWindow) : 0;
   double maxValue = percent ? 100.0 : std::max(1.0, peak);
   if (series && !percent && !canvas.samples.times.empty()) {

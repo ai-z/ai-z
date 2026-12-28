@@ -408,6 +408,7 @@ if (AI_Z_BUILD_CLI AND AI_Z_PLATFORM_LINUX)
     src/aiz/tui/tui_help.cpp
     src/aiz/tui/tui_llm.cpp
     src/aiz/tui/tui_monitoring.cpp
+    src/aiz/tui/tui_history.cpp
     src/aiz/tui/tui_settings.cpp
     src/aiz/tui/tui_hardware.cpp
     src/aiz/tui/tui_processes.cpp

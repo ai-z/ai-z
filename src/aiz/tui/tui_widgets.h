@@ -32,7 +32,7 @@ struct HistoryPlot {
 
 // Returns the peak inside the exact time window, independent of the chart scale.
 std::optional<double> drawDashboardHistory(HistoryPlot plot, const CustomViewHistory& history, const Config& cfg,
-                                           const Timeline& series, double maximum, TimelineGraphStyle style,
+                                           const DashboardSeries& series, double maximum, TimelineGraphStyle style,
                                            Style accent, std::optional<ViewMetric> overviewMetric = {},
                                            std::size_t gpu = 0);
 void renderLlm(Frame& frame, const TuiState& state, const Config& cfg);
