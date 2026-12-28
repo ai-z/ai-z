@@ -79,7 +79,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends ../ai-z_*_amd64.deb
           ai-z --version | grep -Fx "AI-Z ${tag#v}"
           ai-z --snapshot | jq -e 'has("devices")'
-          if readelf -d /usr/bin/ai-z | grep -E 'NEEDED.*lib(ze_loader|sycl|mkl|OpenCL|vulkan|cuda|cublas|rocblas|amdhip64)'; then
+          test -x /usr/bin/ai-z-probe
+          if readelf -d /usr/bin/ai-z /usr/bin/ai-z-probe | grep -E 'NEEDED.*lib(ze_loader|sycl|mkl|OpenCL|vulkan|cuda|cublas|rocblas|amdhip64)'; then
             echo "Unexpected required GPU runtime"
             exit 1
           fi

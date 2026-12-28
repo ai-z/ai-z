@@ -217,8 +217,9 @@ def test_hardware_and_vendor_fields():
         assert getattr(nvml, attr) is None
 
 
-def test_wheel_contains_type_stubs():
+def test_wheel_contains_type_stubs_and_executable_probe():
     package = Path(aiz.__file__).parent
+    assert os.access(package / "ai-z-probe", os.X_OK)
     assert (package / "py.typed").is_file()
     assert (package / "_aiz_core.pyi").is_file()
     assert all(hasattr(aiz, name) for name in aiz.__all__)

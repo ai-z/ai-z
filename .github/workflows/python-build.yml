@@ -1,0 +1,89 @@
+name: Build Python distributions
+
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+      tag:
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Linux ${{ matrix.dist }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        dist: [wheels, sdist]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set the distribution and module versions from the same tag
+        if: inputs.tag || github.ref_type == 'tag'
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+
+          tag = os.environ["TAG"]
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+              raise ValueError("Expected a vX.Y.Z tag")
+          for path, key in [(Path("python/pyproject.toml"), "version"), (Path("python/aiz/__init__.py"), "__version__")]:
+              text, count = re.subn(rf'(?m)^{key} *= *"[^"]+" *$', f'{key} = "{tag[1:]}"', path.read_text())
+              if count != 1:
+                  raise ValueError(f"Expected one {key} in {path}")
+              path.write_text(text)
+          PY
+
+      - name: Build and test manylinux wheels
+        if: matrix.dist == 'wheels'
+        env:
+          CIBW_ENVIRONMENT: CMAKE_BUILD_PARALLEL_LEVEL=4
+          CIBW_BUILD_VERBOSITY: "3"
+        run: |
+          python -m pip install cibuildwheel==3.2.1
+          python -m cibuildwheel python/ --output-dir dist
+
+      - name: Check type stubs against the installed CPython 3.11 wheel
+        if: matrix.dist == 'wheels' && hashFiles('python/aiz/_aiz_core.pyi') != ''
+        run: |
+          python -m pip install mypy==2.5.0 dist/ai_z-*-cp311-cp311-*.whl
+          python -m mypy.stubtest aiz
+
+      - name: Build a wheel from the source archive and test a clean installation
+        if: matrix.dist == 'sdist'
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: "4"
+        run: |
+          python -m pip install build
+          python -m build --sdist python --outdir dist
+          python -m pip wheel --no-deps --wheel-dir wheels dist/*.tar.gz
+          python -m venv "$RUNNER_TEMP/from-sdist"
+          source "$RUNNER_TEMP/from-sdist/bin/activate"
+          python -m pip install "pytest>=7" wheels/*.whl
+          python -I -c 'from pathlib import Path; import aiz; assert Path(aiz.__file__).with_name("py.typed").is_file()'
+          python -I -m pytest --import-mode=importlib -q python/tests
+
+      - name: Upload tested distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-${{ matrix.dist }}
+          path: dist/*
+          if-no-files-found: error
