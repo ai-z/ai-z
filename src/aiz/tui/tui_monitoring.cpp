@@ -41,7 +41,7 @@ void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::tim
   // chart it can extend a full window past the cutoff. Keep the prior poll
   // as well, so wide charts can reconstruct the first visible interval.
   const auto requested = 2 * std::max<std::uint64_t>(cfg.timelineSamples, samples) + 2;
-  const auto capacity = std::max<std::size_t>(history.cpu.capacity(), std::min<std::uint64_t>(4096, requested));
+  const auto capacity = std::max<std::size_t>(history.cpu.capacity(), std::min<std::uint64_t>(Config::maxTimelineSamples, requested));
   history.times.push_back({now, std::chrono::milliseconds(refresh)});
   while (history.times.size() > capacity) history.times.pop_front();
   const auto push = [&](DashboardSeries& series, std::optional<double> value) {
@@ -86,7 +86,7 @@ void updateDashboardHistory(TuiState& state, const Config& cfg, SampleClock::tim
   }
   if (gpuCount) {
     table.samples.push_back({dmon::sampleTime(), latest.gpus});
-    while (table.samples.size() > std::clamp(cfg.timelineSamples, 1u, 4096u)) table.samples.pop_front();
+    while (table.samples.size() > std::clamp(cfg.timelineSamples, 1u, Config::maxTimelineSamples)) table.samples.pop_front();
     if (table.rowsBack) {
       const int rows = state.dmonFocus() ? 1 : static_cast<int>(gpuCount);
       table.rowsBack = std::min(table.rowsBack + rows, static_cast<int>(table.samples.size()) * rows - 1);
@@ -617,7 +617,7 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
 
 double windowSeconds(const Config& cfg, unsigned zoomSeconds = 0) {
   if (zoomSeconds) return zoomSeconds;
-  return std::clamp(cfg.timelineSamples, 1u, 4096u) * static_cast<double>(std::max(1u, cfg.refreshMs)) / 1000;
+  return std::clamp(cfg.timelineSamples, 1u, Config::maxTimelineSamples) * static_cast<double>(std::max(1u, cfg.refreshMs)) / 1000;
 }
 
 std::string secondsText(double seconds) {

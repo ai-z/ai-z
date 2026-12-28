@@ -2,11 +2,15 @@
 
 #include <aiz/platform/config_paths.h>
 
+#include "../platform/atomic_file.h"
+
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <sstream>
 #include <string>
 
@@ -103,10 +107,52 @@ static const char* timelineGraphStyleToString(TimelineGraphStyle v) {
   }
 }
 
+struct DisplayField {
+  const char* name;
+  bool Config::*value;
+};
+
+// Keep key order stable for --agent defaults and previously saved profiles.
+static constexpr DisplayField displayFields[] = {
+    {"showCpu", &Config::showCpu},
+    {"showCpuHot", &Config::showCpuHot},
+    {"showGpu", &Config::showGpu},
+    {"showGpuMem", &Config::showGpuMem},
+    {"showGpuClock", &Config::showGpuClock},
+    {"showGpuMemClock", &Config::showGpuMemClock},
+    {"showGpuEnc", &Config::showGpuEnc},
+    {"showGpuDec", &Config::showGpuDec},
+    {"showDiskRead", &Config::showDiskRead},
+    {"showDiskWrite", &Config::showDiskWrite},
+    {"showNetRx", &Config::showNetRx},
+    {"showNetTx", &Config::showNetTx},
+    {"showPcieRx", &Config::showPcieRx},
+    {"showPcieTx", &Config::showPcieTx},
+    {"showRam", &Config::showRam},
+    {"showVram", &Config::showVram},
+    {"showGpuPower", &Config::showGpuPower},
+    {"showGpuTemp", &Config::showGpuTemp},
+    {"showCpuBars", &Config::showCpuBars},
+    {"showCpuHotBars", &Config::showCpuHotBars},
+    {"showGpuBars", &Config::showGpuBars},
+    {"showGpuMemBars", &Config::showGpuMemBars},
+    {"showGpuClockBars", &Config::showGpuClockBars},
+    {"showGpuMemClockBars", &Config::showGpuMemClockBars},
+    {"showGpuEncBars", &Config::showGpuEncBars},
+    {"showGpuDecBars", &Config::showGpuDecBars},
+    {"showDiskReadBars", &Config::showDiskReadBars},
+    {"showDiskWriteBars", &Config::showDiskWriteBars},
+    {"showNetRxBars", &Config::showNetRxBars},
+    {"showNetTxBars", &Config::showNetTxBars},
+    {"showPcieRxBars", &Config::showPcieRxBars},
+    {"showPcieTxBars", &Config::showPcieTxBars},
+    {"showRamBars", &Config::showRamBars},
+    {"showVramBars", &Config::showVramBars},
+};
+
 Config Config::load() {
   Config cfg;
   bool sawCpuHot = false;
-
   bool sawCpuHotBars = false;
 
   std::ifstream in(configPath());
@@ -121,21 +167,19 @@ Config Config::load() {
     if (eq == std::string::npos) continue;
     std::string key = line.substr(0, eq);
     std::string val = line.substr(eq + 1);
+    if (!val.empty() && val.back() == '\r') val.pop_back();
 
-    if (key == "showCpu") {
-      cfg.showCpu = parseBool(val, cfg.showCpu);
-      if (!sawCpuHot) cfg.showCpuHot = cfg.showCpu;
+    const auto field = std::find_if(std::begin(displayFields), std::end(displayFields),
+                                    [&](const auto& entry) { return key == entry.name; });
+    if (field != std::end(displayFields)) {
+      auto& toggle = cfg.*field->value;
+      toggle = parseBool(val, toggle);
+      // Old configs did not have independent hottest-core toggles.
+      if (key == "showCpuHot") sawCpuHot = true;
+      if (key == "showCpuHotBars") sawCpuHotBars = true;
+      if (key == "showCpu" && !sawCpuHot) cfg.showCpuHot = toggle;
+      if (key == "showCpuBars" && !sawCpuHotBars) cfg.showCpuHotBars = toggle;
     }
-    else if (key == "showCpuHot") {
-      cfg.showCpuHot = parseBool(val, cfg.showCpuHot);
-      sawCpuHot = true;
-    }
-    else if (key == "showGpu") cfg.showGpu = parseBool(val, cfg.showGpu);
-    else if (key == "showGpuMem") cfg.showGpuMem = parseBool(val, cfg.showGpuMem);
-    else if (key == "showGpuClock") cfg.showGpuClock = parseBool(val, cfg.showGpuClock);
-    else if (key == "showGpuMemClock") cfg.showGpuMemClock = parseBool(val, cfg.showGpuMemClock);
-    else if (key == "showGpuEnc") cfg.showGpuEnc = parseBool(val, cfg.showGpuEnc);
-    else if (key == "showGpuDec") cfg.showGpuDec = parseBool(val, cfg.showGpuDec);
     else if (key == "showDisk") {
       // Backward compat: old single toggle controls both.
       const bool v = parseBool(val, cfg.showDisk);
@@ -143,54 +187,22 @@ Config Config::load() {
       cfg.showDiskRead = v;
       cfg.showDiskWrite = v;
     }
-    else if (key == "showDiskRead") cfg.showDiskRead = parseBool(val, cfg.showDiskRead);
-    else if (key == "showDiskWrite") cfg.showDiskWrite = parseBool(val, cfg.showDiskWrite);
     else if (key == "showNet") {
       // Backward compat: single toggle controls both.
       const bool v = parseBool(val, true);
       cfg.showNetRx = v;
       cfg.showNetTx = v;
     }
-    else if (key == "showNetRx") cfg.showNetRx = parseBool(val, cfg.showNetRx);
-    else if (key == "showNetTx") cfg.showNetTx = parseBool(val, cfg.showNetTx);
     else if (key == "showPcie") {
       // Backward compat: old single toggle controls both.
       const bool v = parseBool(val, true);
       cfg.showPcieRx = v;
       cfg.showPcieTx = v;
     }
-    else if (key == "showPcieRx") cfg.showPcieRx = parseBool(val, cfg.showPcieRx);
-    else if (key == "showPcieTx") cfg.showPcieTx = parseBool(val, cfg.showPcieTx);
-    else if (key == "showRam") cfg.showRam = parseBool(val, cfg.showRam);
-    else if (key == "showVram") cfg.showVram = parseBool(val, cfg.showVram);
-    else if (key == "showGpuPower") cfg.showGpuPower = parseBool(val, cfg.showGpuPower);
-    else if (key == "showGpuTemp") cfg.showGpuTemp = parseBool(val, cfg.showGpuTemp);
-
-    // Bars view toggles (independent from Timelines)
-    else if (key == "showCpuBars") {
-      cfg.showCpuBars = parseBool(val, cfg.showCpuBars);
-      if (!sawCpuHotBars) cfg.showCpuHotBars = cfg.showCpuBars;
-    }
-    else if (key == "showCpuHotBars") {
-      cfg.showCpuHotBars = parseBool(val, cfg.showCpuHotBars);
-      sawCpuHotBars = true;
-    }
-    else if (key == "showGpuBars") { cfg.showGpuBars = parseBool(val, cfg.showGpuBars); }
-    else if (key == "showGpuMemBars") { cfg.showGpuMemBars = parseBool(val, cfg.showGpuMemBars); }
-    else if (key == "showGpuClockBars") { cfg.showGpuClockBars = parseBool(val, cfg.showGpuClockBars); }
-    else if (key == "showGpuMemClockBars") { cfg.showGpuMemClockBars = parseBool(val, cfg.showGpuMemClockBars); }
-    else if (key == "showGpuEncBars") { cfg.showGpuEncBars = parseBool(val, cfg.showGpuEncBars); }
-    else if (key == "showGpuDecBars") { cfg.showGpuDecBars = parseBool(val, cfg.showGpuDecBars); }
-    else if (key == "showDiskReadBars") { cfg.showDiskReadBars = parseBool(val, cfg.showDiskReadBars); }
-    else if (key == "showDiskWriteBars") { cfg.showDiskWriteBars = parseBool(val, cfg.showDiskWriteBars); }
-    else if (key == "showNetRxBars") { cfg.showNetRxBars = parseBool(val, cfg.showNetRxBars); }
-    else if (key == "showNetTxBars") { cfg.showNetTxBars = parseBool(val, cfg.showNetTxBars); }
-    else if (key == "showPcieRxBars") { cfg.showPcieRxBars = parseBool(val, cfg.showPcieRxBars); }
-    else if (key == "showPcieTxBars") { cfg.showPcieTxBars = parseBool(val, cfg.showPcieTxBars); }
-    else if (key == "showRamBars") { cfg.showRamBars = parseBool(val, cfg.showRamBars); }
-    else if (key == "showVramBars") { cfg.showVramBars = parseBool(val, cfg.showVramBars); }
-    else if (key == "refreshMs") cfg.refreshMs = parseUnsigned(val, cfg.refreshMs);
-    else if (key == "timelineSamples") cfg.timelineSamples = parseUnsigned(val, cfg.timelineSamples);
+    else if (key == "refreshMs")
+      cfg.refreshMs = std::clamp(parseUnsigned(val, cfg.refreshMs), minRefreshMs, maxRefreshMs);
+    else if (key == "timelineSamples")
+      cfg.timelineSamples = std::clamp(parseUnsigned(val, cfg.timelineSamples), 1u, maxTimelineSamples);
     else if (key == "intelEuProfiling") cfg.intelEuProfiling = parseBool(val, cfg.intelEuProfiling);
     else if (key == "showPeakValues") cfg.showPeakValues = parseBool(val, cfg.showPeakValues);
     else if (key == "peakWindowSec") cfg.peakWindowSec = parseUnsigned(val, cfg.peakWindowSec);
@@ -238,51 +250,15 @@ bool Config::save() const {
   fs::create_directories(path.parent_path(), ec);
   if (ec) return false;
 
-  std::ofstream out(path);
+  std::ostringstream out;
   write(out);
-  out.close();
-  return !out.fail();
+  return out && platform::writeFileAtomically(path, out.str());
 }
 
 void Config::write(std::ostream& out) const {
   out << "# ai-z config\n";
-  out << "showCpu=" << (showCpu ? "true" : "false") << "\n";
-  out << "showCpuHot=" << (showCpuHot ? "true" : "false") << "\n";
-  out << "showGpu=" << (showGpu ? "true" : "false") << "\n";
-  out << "showGpuMem=" << (showGpuMem ? "true" : "false") << "\n";
-  out << "showGpuClock=" << (showGpuClock ? "true" : "false") << "\n";
-  out << "showGpuMemClock=" << (showGpuMemClock ? "true" : "false") << "\n";
-  out << "showGpuEnc=" << (showGpuEnc ? "true" : "false") << "\n";
-  out << "showGpuDec=" << (showGpuDec ? "true" : "false") << "\n";
-  // Prefer explicit per-direction toggles.
-  out << "showDiskRead=" << (showDiskRead ? "true" : "false") << "\n";
-  out << "showDiskWrite=" << (showDiskWrite ? "true" : "false") << "\n";
-  out << "showNetRx=" << (showNetRx ? "true" : "false") << "\n";
-  out << "showNetTx=" << (showNetTx ? "true" : "false") << "\n";
-  out << "showPcieRx=" << (showPcieRx ? "true" : "false") << "\n";
-  out << "showPcieTx=" << (showPcieTx ? "true" : "false") << "\n";
-  out << "showRam=" << (showRam ? "true" : "false") << "\n";
-  out << "showVram=" << (showVram ? "true" : "false") << "\n";
-  out << "showGpuPower=" << (showGpuPower ? "true" : "false") << "\n";
-  out << "showGpuTemp=" << (showGpuTemp ? "true" : "false") << "\n";
-
-  // Bars view toggles
-  out << "showCpuBars=" << (showCpuBars ? "true" : "false") << "\n";
-  out << "showCpuHotBars=" << (showCpuHotBars ? "true" : "false") << "\n";
-  out << "showGpuBars=" << (showGpuBars ? "true" : "false") << "\n";
-  out << "showGpuMemBars=" << (showGpuMemBars ? "true" : "false") << "\n";
-  out << "showGpuClockBars=" << (showGpuClockBars ? "true" : "false") << "\n";
-  out << "showGpuMemClockBars=" << (showGpuMemClockBars ? "true" : "false") << "\n";
-  out << "showGpuEncBars=" << (showGpuEncBars ? "true" : "false") << "\n";
-  out << "showGpuDecBars=" << (showGpuDecBars ? "true" : "false") << "\n";
-  out << "showDiskReadBars=" << (showDiskReadBars ? "true" : "false") << "\n";
-  out << "showDiskWriteBars=" << (showDiskWriteBars ? "true" : "false") << "\n";
-  out << "showNetRxBars=" << (showNetRxBars ? "true" : "false") << "\n";
-  out << "showNetTxBars=" << (showNetTxBars ? "true" : "false") << "\n";
-  out << "showPcieRxBars=" << (showPcieRxBars ? "true" : "false") << "\n";
-  out << "showPcieTxBars=" << (showPcieTxBars ? "true" : "false") << "\n";
-  out << "showRamBars=" << (showRamBars ? "true" : "false") << "\n";
-  out << "showVramBars=" << (showVramBars ? "true" : "false") << "\n";
+  for (const auto& field : displayFields)
+    out << field.name << '=' << (this->*field.value ? "true" : "false") << '\n';
   out << "refreshMs=" << refreshMs << "\n";
   out << "timelineSamples=" << timelineSamples << "\n";
   out << "intelEuProfiling=" << (intelEuProfiling ? "true" : "false") << "\n";

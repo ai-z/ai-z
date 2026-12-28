@@ -114,6 +114,7 @@ include(CTest)
 set(AI_Z_CORE_SOURCES
   src/aiz/i18n.cpp
   src/aiz/config/config.cpp
+  src/aiz/platform/atomic_file.cpp
   src/aiz/dyn/cuda.cpp
   src/aiz/dyn/onnxruntime.cpp
   src/aiz/hw/amd_specs.cpp

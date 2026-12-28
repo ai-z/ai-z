@@ -1,11 +1,12 @@
 #include "bridge.h"
 #include "../bench/benchmark_runner.h"
 #include "../bench/benchmark_metric.h"
+#include "../platform/atomic_file.h"
 #include <nlohmann/json.hpp>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
+#include <stdexcept>
 
 namespace {
 using json = nlohmann::json;
@@ -34,14 +35,8 @@ void saveMeasurements(const aiz::BenchReport& report) {
   json data = {{"schemaVersion", 1}, {"generatedMs", duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count()},
                {"devices", std::move(devices)}};
   auto path = std::filesystem::path(report.path).replace_extension(".json");
-  auto pending = path;
-  pending += ".tmp";
-  std::ofstream file;
-  file.exceptions(std::ios::badbit | std::ios::failbit);
-  file.open(pending, std::ios::binary);
-  file << data.dump(-1, ' ', false, json::error_handler_t::replace);
-  file.close();
-  std::filesystem::rename(pending, path);
+  if (!aiz::platform::writeFileAtomically(path, data.dump(-1, ' ', false, json::error_handler_t::replace)))
+    throw std::runtime_error("Could not save benchmark measurements");
 }
 }  // namespace
 

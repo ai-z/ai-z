@@ -728,9 +728,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   }
   const auto smokeStart = std::chrono::steady_clock::now();
 
-  constexpr std::uint32_t kRefreshMinMs = 200;
-  constexpr std::uint32_t kRefreshMaxMs = 5000;
-
   auto adjustRefreshMs = [&](bool faster) {
     const std::uint32_t cur = cfg.refreshMs;
     const std::uint32_t step = std::max<std::uint32_t>(10u, cur / 10u);
@@ -740,7 +737,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     } else {
       next = static_cast<std::uint64_t>(cur) + step;
     }
-    next = std::clamp<std::uint64_t>(next, kRefreshMinMs, kRefreshMaxMs);
+    next = std::clamp<std::uint64_t>(next, Config::minRefreshMs, Config::maxRefreshMs);
     cfg.refreshMs = static_cast<std::uint32_t>(next);
   };
 
