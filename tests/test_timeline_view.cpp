@@ -38,6 +38,23 @@ TEST_CASE("Activity follows the selected GPU and poll for PCIe generation, lanes
   REQUIRE(ui.screen().find(L"Gen4 x8") != std::wstring::npos);
 }
 
+TEST_CASE("Paused activity ignores invalid PCIe history without falling back to the live link") {
+  Monitor ui;
+  ui.devices(1);
+  ui.size = {80, 24};
+  auto& gpu = ui.state.latest.gpus[0];
+  gpu.pcieLinkGen = 4;
+  gpu.pcieLinkWidth = 8;
+  ui.sample(0);
+  auto& history = ui.state.customHistory.gpus[0];
+  history.pcieGen.push(-1);
+  history.pcieWidth.push(8.5);
+  ui.key(Command::ViewTimelines);
+  REQUIRE(sameRow(ui.screen(), L"PCIe", L"Gen4 x8"));
+  ui.key(Command::Toggle);
+  REQUIRE(sameRow(ui.screen(), L"PCIe", L"N/A"));
+}
+
 TEST_CASE("Activity keeps PCIe totals distinct from unavailable and narrow directional readings") {
   Monitor ui;
   ui.devices(1);

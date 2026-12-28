@@ -233,7 +233,7 @@ TEST_CASE("dmon exposes extra board counters only in selected groups and preserv
     gpu.pcieLinkGen = 4;
     gpu.pcieLinkWidth = 8;
     gpu.pcieReplayCount = 42;
-    gpu.bar1UsedBytes = 1048576;
+    gpu.bar1UsedBytes = 1572864;
     gpu.bar1TotalBytes = 1ULL << 34;
     return gpu;
   };
@@ -241,7 +241,7 @@ TEST_CASE("dmon exposes extra board counters only in selected groups and preserv
   REQUIRE(out.str() == "gpu,pstate,limit[W],avgpwr[W],instpwr[W],energy[mJ],pwrcap[ns],thermal[ns],"
                        "swtherm[ns],hwtherm[ns],hwbrake[ns],jpeg[%],ofa[%],vclk[MHz],gen,lanes,"
                        "replays[count],bar1[MiB],bar1total[MiB]\n"
-                       "0,P2,165.000,34.123,40.250,9007199254740993,123456789000,0,0,-,0,0,10,2100,4,8,42,1.00,16384.00\n"
+                       "0,P2,165.000,34.123,40.250,9007199254740993,123456789000,0,0,-,0,0,10,2100,4,8,42,1.50,16384.00\n"
                        "1,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-\n");
 }
 

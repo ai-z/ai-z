@@ -6,6 +6,7 @@
 #include "metrics/gpu_reader.h"
 
 #include <aiz/config/config.h>
+#include <aiz/metrics/units.h>
 
 #include <algorithm>
 #include <charconv>
@@ -92,6 +93,10 @@ std::string decimal(std::optional<double> value, int precision = 0, double scale
   std::ostringstream out;
   out << std::fixed << std::setprecision(precision) << *value * scale;
   return out.str();
+}
+
+std::string mebibytes(std::optional<std::uint64_t> bytes) {
+  return bytes ? decimal(static_cast<double>(*bytes) / units::bytesPerMiB, 2) : "-";
 }
 
 std::string gpuDescription(const GpuInventory& inventory, unsigned index) {
@@ -206,8 +211,8 @@ void metricFields(std::string_view selected, const GpuTelemetrySnapshot& gpu, co
         field(3, "gen", "-", integer(gpu.pcieLinkGen));
         field(5, "lanes", "-", integer(gpu.pcieLinkWidth));
         field(10, "replays", "count", integer(gpu.pcieReplayCount));
-        field(10, "bar1", "MiB", decimal(gpu.bar1UsedBytes, 2, 1.0 / (1 << 20)));
-        field(10, "bar1total", "MiB", decimal(gpu.bar1TotalBytes, 2, 1.0 / (1 << 20)));
+        field(10, "bar1", "MiB", mebibytes(gpu.bar1UsedBytes));
+        field(10, "bar1total", "MiB", mebibytes(gpu.bar1TotalBytes));
         break;
       case 'a':
         field(4, "jpeg", "%", decimal(gpu.jpegUtilPct));

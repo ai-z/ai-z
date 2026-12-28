@@ -1112,9 +1112,16 @@ struct GpuReadings {
   }
 
   std::string linkText(int width) const {
+    const auto linkField = [&](std::optional<unsigned> current,
+                               const DashboardSeries CustomGpuHistory::*member) -> std::optional<unsigned> {
+      const auto value = sensor(current, member);
+      if (!value || *value < 0 || *value > std::numeric_limits<unsigned>::max() || std::trunc(*value) != *value)
+        return {};
+      return static_cast<unsigned>(*value);
+    };
     GpuTelemetrySnapshot link;
-    link.pcieLinkGen = sensor(live.pcieLinkGen, &CustomGpuHistory::pcieGen);
-    link.pcieLinkWidth = sensor(live.pcieLinkWidth, &CustomGpuHistory::pcieWidth);
+    link.pcieLinkGen = linkField(live.pcieLinkGen, &CustomGpuHistory::pcieGen);
+    link.pcieLinkWidth = linkField(live.pcieLinkWidth, &CustomGpuHistory::pcieWidth);
     if (!link.pcieLinkGen && !link.pcieLinkWidth) return {};
     if (!link.pcieLinkGen) return "x" + std::to_string(*link.pcieLinkWidth);
     if (!link.pcieLinkWidth) return "Gen" + std::to_string(*link.pcieLinkGen);
