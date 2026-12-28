@@ -34,6 +34,7 @@ find_package(pybind11 CONFIG REQUIRED)
 # Build the Python extension module - links against aiz-core from parent
 pybind11_add_module(_aiz_core
   ${CMAKE_CURRENT_SOURCE_DIR}/src/bindings.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/benchmarks.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/samplers.cpp
   ${AI_Z_CORE_DIR}/src/aiz/metrics/inference_parsers.cpp
 )

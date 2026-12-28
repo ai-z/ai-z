@@ -13,7 +13,7 @@ python -m pip install --upgrade ai-z
 python -c "import aiz; print(aiz.__version__)"
 ```
 
-If you used the command installed by the older 0.3.1 package, install the [standalone app](installation.md) separately before upgrading. Use the app for dashboards, process inspection and benchmarks.
+If you used the command installed by the older 0.3.1 package, install the [standalone app](installation.md) separately before upgrading to keep using the terminal dashboards.
 
 ## Take your first sample
 
@@ -121,6 +121,23 @@ for _ in range(10):
 ```
 
 Use measured elapsed time because the collectors themselves take time. For a training loop, prime once before the loop and sample every few steps, recording the step number alongside the readings.
+
+## Run benchmarks
+
+Install the development checkout with `python -m pip install ./python` to use the benchmark API. The 0.5.1 release predates these functions. You can check which GPU backends support FP32 without starting any workloads, then run just the CPU memory copy test.
+
+```python
+import json
+import aiz
+
+for test in aiz.list_benchmarks(device="gpu", metrics=["fp32"]):
+    print(test["device"], test["backend"], test["error"] or "ready")
+
+results = aiz.benchmark(device="cpu", metrics=["memory"])
+print(json.dumps(results, indent=2, allow_nan=False))
+```
+
+If GPU 0 is an AMD device, try `aiz.benchmark(gpu=0, backend="hip", metrics=["fp32", "vram_read"])`. Check `success` before using a result. See the [benchmark API](python-api.md#benchmarks) for progress callbacks, HTML reports and units.
 
 ## Choose a collector
 
