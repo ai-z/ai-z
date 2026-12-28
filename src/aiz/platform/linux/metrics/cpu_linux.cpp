@@ -1,4 +1,5 @@
 #include "cpu_linux.h"
+#include "proc_counters.h"
 
 #include <charconv>
 #include <fstream>
@@ -11,17 +12,14 @@ namespace aiz::platform {
 // Aggregate and per-core rows share the first eight fields. The following
 // guest counters are already included in user and nice.
 static std::optional<CpuTimes> readTicks(std::istream& row) {
+  std::array<std::uint64_t, 8> ticks;
+  if (!readProcCounters(row, ticks)) return {};
   CpuTimes times;
-  std::string field;
-  for (int i = 0; i < 8; ++i) {
-    if (!(row >> field)) return {};
-    std::uint64_t value{};
-    const auto* end = field.data() + field.size();
-    const auto [ptr, ec] = std::from_chars(field.data(), end, value);
-    if (ec != std::errc{} || ptr != end || value > std::numeric_limits<std::uint64_t>::max() - times.total) return {};
+  for (const auto value : ticks) {
+    if (value > std::numeric_limits<std::uint64_t>::max() - times.total) return {};
     times.total += value;
-    if (i == 3 || i == 4) times.idle += value;  // idle and iowait
   }
+  times.idle = ticks[3] + ticks[4];  // idle and iowait
   return times;
 }
 

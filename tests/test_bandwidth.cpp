@@ -90,4 +90,27 @@ TEST_CASE("Network sampling keeps per-interface data and rejects incomplete rows
   data.seekg(0);
   REQUIRE(!aiz::platform::parseNetworkStats(data, "absent"));
 }
+
+TEST_CASE("Linux I/O counters reject signs, overflow and trailing junk without losing good devices") {
+  std::istringstream network("eth0: 100 0 0 0 0 0 0 0 200 1 2\n"
+                             "eth1: -1 0 0 0 0 0 0 0 200\n"
+                             "eth2: 100 0 0 0 0 0 0 0 200junk\n"
+                             "eth3: 18446744073709551616 0 0 0 0 0 0 0 200\n");
+  const auto interfaces = aiz::platform::parseNetworkStats(network);
+  REQUIRE(interfaces.has_value());
+  REQUIRE(interfaces->devices.size() == 1);
+  REQUIRE(interfaces->rxBytes == 100);
+  REQUIRE(interfaces->txBytes == 200);
+
+  std::istringstream disks("8 0 sda 1 2 3 4 5 6 7 8 9\n"
+                           "8 1 sdb 1 2 3 4 5 6 7junk\n"
+                           "8 -1 sdc 1 2 3 4 5 6 7\n"
+                           "8 3 sdd 1 2 +3 4 5 6 7\n"
+                           "8 4 sde 1 2 3 4 5 6 36028797018963968\n");
+  const auto devices = aiz::platform::parseDiskStats(disks, {});
+  REQUIRE(devices.has_value());
+  REQUIRE(devices->devices.size() == 1);
+  REQUIRE(devices->readBytes == 3 * 512);
+  REQUIRE(devices->writeBytes == 7 * 512);
+}
 #endif

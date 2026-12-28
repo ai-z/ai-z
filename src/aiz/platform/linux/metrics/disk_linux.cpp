@@ -1,4 +1,5 @@
 #include "io_linux.h"
+#include "proc_counters.h"
 
 #include <cctype>
 #include <fstream>
@@ -15,11 +16,12 @@ std::optional<DiskCounters> parseDiskStats(std::istream& in, const fs::path& blo
   for (std::string line; std::getline(in, line);) {
     std::istringstream fields(line);
     std::string device;
-    unsigned major, minor;
-    std::uint64_t ignored, read, written;
-    if (!(fields >> major >> minor >> device >> ignored >> ignored >> read >> ignored
-                 >> ignored >> ignored >> written)) continue;
+    std::array<unsigned, 2> id;
+    if (!readProcCounters(fields, id) || !(fields >> device)) continue;
     if (!device.starts_with(prefix) || device.find('/') != std::string::npos) continue;
+    std::array<std::uint64_t, 7> counters;
+    if (!readProcCounters(fields, counters)) continue;
+    const auto read = counters[2], written = counters[6];
     constexpr auto maxSectors = std::numeric_limits<std::uint64_t>::max() / 512;
     if (read > maxSectors || written > maxSectors) continue;
 
@@ -39,7 +41,7 @@ std::optional<DiskCounters> parseDiskStats(std::istream& in, const fs::path& blo
           continue;
       }
     }
-    result.add(std::to_string(major) + ":" + std::to_string(minor) + ":" + device, {read * 512, written * 512});
+    result.add(std::to_string(id[0]) + ":" + std::to_string(id[1]) + ":" + device, {read * 512, written * 512});
   }
   if (in.bad() || result.devices.empty()) return {};
   return result;

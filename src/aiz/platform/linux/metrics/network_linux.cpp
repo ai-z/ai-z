@@ -1,4 +1,5 @@
 #include "io_linux.h"
+#include "proc_counters.h"
 
 #include <fstream>
 #include <sstream>
@@ -14,9 +15,8 @@ std::optional<NetworkCounters> parseNetworkStats(std::istream& in, const std::st
     const auto name = line.substr(begin, colon - begin);
     if (prefix.empty() ? name == "lo" : !name.starts_with(prefix)) continue;
     std::istringstream fields(line.substr(colon + 1));
-    std::uint64_t rx, tx, ignored;
-    if (fields >> rx >> ignored >> ignored >> ignored >> ignored >> ignored >> ignored >> ignored >> tx)
-      result.add(name, {rx, tx});
+    std::array<std::uint64_t, 9> counters;
+    if (readProcCounters(fields, counters)) result.add(name, {counters[0], counters[8]});
   }
   if (in.bad() || result.devices.empty()) return {};
   return result;
