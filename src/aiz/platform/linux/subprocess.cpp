@@ -5,6 +5,9 @@
 #include <array>
 #include <cerrno>
 #include <csignal>
+#include <cstdlib>
+#include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <mutex>
 #include <poll.h>
@@ -18,6 +21,33 @@ namespace aiz::platform {
 namespace {
 using namespace std::chrono_literals;
 using Clock = Subprocess::Clock;
+
+bool closeInheritedFiles(posix_spawn_file_actions_t& actions, int first) {
+  // A manylinux wheel may run on a newer libc than the one it was built with.
+  using CloseFrom = int (*)(posix_spawn_file_actions_t*, int);
+  static const auto closeFrom = reinterpret_cast<CloseFrom>(
+      dlsym(RTLD_DEFAULT, "posix_spawn_file_actions_addclosefrom_np"));
+  if (closeFrom) return closeFrom(&actions, first) == 0;
+
+  // Older libc has only individual close actions. Leave the parent's flags
+  // untouched and skip files already marked close-on-exec.
+  auto* files = opendir("/proc/self/fd");
+  if (!files) return false;
+  bool ok = true;
+  while (ok) {
+    errno = 0;
+    const auto* entry = readdir(files);
+    if (!entry) {
+      ok = errno == 0;
+      break;
+    }
+    const int fd = std::atoi(entry->d_name);
+    if (fd >= first && fcntl(fd, F_GETFD) == 0)
+      ok = posix_spawn_file_actions_addclose(&actions, fd) == 0;
+  }
+  closedir(files);
+  return ok;
+}
 
 bool ready(int fd, short events, Clock::time_point deadline) {
   pollfd item{fd, events, 0};
@@ -69,11 +99,7 @@ bool Subprocess::start(std::vector<std::string> args, bool probe) {
             posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0;
   if (ok && probe)
     ok = posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDOUT_FILENO) == 0;
-#if defined(__GLIBC_PREREQ)
-#if __GLIBC_PREREQ(2, 34)
-  if (ok) ok = posix_spawn_file_actions_addclosefrom_np(&actions, probe ? probeFd + 1 : 3) == 0;
-#endif
-#endif
+  if (ok) ok = closeInheritedFiles(actions, probe ? probeFd + 1 : 3);
   pid_t pid = -1;
   if (ok) ok = posix_spawnp(&pid, argv[0], &actions, &attrs, argv.data(), environ) == 0;
   if (haveAttrs) posix_spawnattr_destroy(&attrs);

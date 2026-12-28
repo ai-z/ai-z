@@ -1,6 +1,7 @@
 """Exercise the installed Python package with or without a visible GPU."""
 
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -79,6 +80,24 @@ counts = (aiz.nvml_gpu_count(), aiz.rocm_gpu_count())
 files = [os.open(os.devnull, os.O_RDONLY) for _ in range(1030)]
 assert (aiz.nvml_gpu_count(), aiz.rocm_gpu_count()) == counts
 """], check=True, timeout=15)
+
+
+def test_probe_closes_unrelated_inheritable_files(tmp_path, monkeypatch):
+    # Exercise the installed wheel's spawn code even on a machine without GPUs.
+    # A retained pipe writer would prevent a server's readers from seeing EOF.
+    probe = tmp_path / "probe"
+    with open(os.devnull, "rb") as source:
+        fd = fcntl.fcntl(source, fcntl.F_DUPFD, 16)
+    try:
+        assert os.get_inheritable(fd)
+        probe.write_text(f'#!/bin/sh\nexec > "$0.result"\n[ -e /proc/self/fd/{fd} ] && echo open || echo closed\n')
+        probe.chmod(0o700)
+        monkeypatch.setenv("AI_Z_PROBE_PATH", str(probe))
+        assert aiz.rocm_gpu_count() is None
+        assert probe.with_suffix(".result").read_text().strip() == "closed"
+        os.fstat(fd)
+    finally:
+        os.close(fd)
 
 
 def test_gpu_session_and_one_shot_share_identity():
