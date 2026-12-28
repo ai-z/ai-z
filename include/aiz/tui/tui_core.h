@@ -204,10 +204,10 @@ struct BenchEntry {
   BenchSpec spec;
   std::string title;
   bool available;
+  std::string unavailableReason;
   std::optional<BenchResult> result;
 
-  explicit BenchEntry(BenchSpec test)
-      : spec(std::move(test)), title(spec.title()), available(spec.benchmark->isAvailable()) {}
+  explicit BenchEntry(BenchSpec test);
 };
 
 struct BenchDevice {

@@ -1,4 +1,5 @@
 #include "tui_widgets.h"
+#include "../bench/benchmark_metric.h"
 
 #include <aiz/i18n.h>
 
@@ -88,23 +89,19 @@ struct Measurement {
 };
 
 Measurement measurement(BenchMetric metric, bool tx, bool narrow) {
-  switch (metric) {
-    case BenchMetric::Pcie: return {tx ? L"PCIe TX" : L"PCIe RX", L"GB/s"};
-    case BenchMetric::VramRead: return {narrow ? L"VRAM R" : L"VRAM Read", L"GB/s"};
-    case BenchMetric::VramWrite: return {narrow ? L"VRAM W" : L"VRAM Write", L"GB/s"};
-    case BenchMetric::VramCopy: return {narrow ? L"VRAM C" : L"VRAM Copy", L"GB/s"};
-    case BenchMetric::Fp16: return {L"FP16", L"TFLOPS", 1000};
-    case BenchMetric::Fp32: return {L"FP32", L"TFLOPS", 1000};
-    case BenchMetric::Fp64: return {L"FP64", L"GFLOPS"};
-    case BenchMetric::Int8: return {L"INT8", L"TOPS", 1000};
-    case BenchMetric::Int4: return {L"INT4", L"TOPS", 1000};
-    case BenchMetric::GemmFp16: return {narrow ? L"FP16 \u00d7" : L"FP16 GEMM", L"TFLOPS", 1000};
-    case BenchMetric::GemmBf16: return {narrow ? L"BF16 \u00d7" : L"BF16 GEMM", L"TFLOPS", 1000};
-    case BenchMetric::GemmInt8: return {narrow ? L"INT8 \u00d7" : L"INT8 GEMM", L"TOPS", 1000};
-    case BenchMetric::MatMul: return {narrow ? L"MatMul" : label(MsgId::BenchMatMul), L"GFLOPS"};
-    case BenchMetric::Memory: return {narrow ? L"Memory" : label(MsgId::BenchMemory), L"GB/s"};
-  }
-  return {};
+  const auto descriptor = bench::describe(metric);
+  auto name = wideText(descriptor.name);
+  if (descriptor.bidirectional()) name = tx ? L"PCIe TX" : L"PCIe RX";
+  else if (metric == BenchMetric::Memory) name = narrow ? L"Memory" : label(MsgId::BenchMemory);
+  else if (metric == BenchMetric::MatMul) name = narrow ? L"MatMul" : label(MsgId::BenchMatMul);
+  else if (narrow && name.starts_with(L"VRAM ")) name.resize(6);
+  else if (narrow && name.ends_with(L" GEMM")) name.replace(name.size() - 4, 4, L"\u00d7");
+
+  // Keep the established terminal scale for FP64 and CPU MatMul.
+  const bool scale = !descriptor.memory() && metric != BenchMetric::Fp64 && metric != BenchMetric::MatMul;
+  auto unit = wideText(descriptor.unit());
+  if (scale) unit.front() = L'T';
+  return {name, unit, scale ? 1000.0 : 1.0};
 }
 
 std::wstring valueText(const BenchEntry& test, double divisor, bool tx) {
@@ -413,7 +410,7 @@ void status(Frame& out, const BenchmarkView& view, const Table& table) {
     info = wideText(test.title);
     std::wstring detail;
     if (!test.available) {
-      detail = wideText(test.spec.benchmark->unavailableReason());
+      detail = wideText(test.unavailableReason);
       if (detail.empty()) detail = label(MsgId::BenchUnavailable);
     } else if (test.result) {
       if (view.details || !test.result->ok) detail = wideText(test.result->summary);
@@ -422,7 +419,7 @@ void status(Frame& out, const BenchmarkView& view, const Table& table) {
         showLegend = false;
       }
       if (!test.result->ok) style = Style::Warning;
-    } else if (test.spec.metric == BenchMetric::Pcie) detail = label(MsgId::BenchBoth);
+    } else if (bench::describe(test.spec.metric).bidirectional()) detail = label(MsgId::BenchBoth);
     else if (view.details) detail = label(MsgId::BenchNotRun);
 
     if (!detail.empty()) {
@@ -473,7 +470,7 @@ Layout layoutTable(const BenchmarkView& view, const Table& table, int width, boo
       if (versions) lines.push_back({i, LineKind::Versions});
     } else {
       lines.push_back({i});
-      if (device.tests[row.cells.front()].spec.metric == BenchMetric::Pcie) lines.push_back({i, LineKind::Tx});
+      if (bench::describe(device.tests[row.cells.front()].spec.metric).bidirectional()) lines.push_back({i, LineKind::Tx});
     }
   }
   return layout;

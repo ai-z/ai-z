@@ -2,6 +2,7 @@
 #include "../src/aiz/tui/ncurses_bench.h"
 #include "../src/aiz/tui/tui_widgets.h"
 #include "../src/aiz/bench/benchmark_runner.h"
+#include "../src/aiz/winbridge/benchmark_json.h"
 
 #include <chrono>
 #include <filesystem>
@@ -21,11 +22,18 @@ struct TestBench final : IBenchmark {
   bool available = true;
   int calls = 0;
   std::string reason;
+  bool failProbe = false, failReason = false;
   std::function<BenchResult()> perform = [] { return BenchResult{true, "12340 GFLOPS", 12340.0}; };
 
   std::string name() const override { return title; }
-  bool isAvailable() const override { return available; }
-  std::string unavailableReason() const override { return reason; }
+  bool isAvailable() const override {
+    if (failProbe) throw std::runtime_error("probe failed");
+    return available;
+  }
+  std::string unavailableReason() const override {
+    if (failReason) throw std::runtime_error("provider failed");
+    return reason;
+  }
   BenchResult run() override {
     ++calls;
     return perform();
@@ -33,11 +41,12 @@ struct TestBench final : IBenchmark {
 };
 
 TestBench& add(BenchDevice& device, BenchMetric metric, const std::string& backend, bool available = true,
-               const std::string& version = {}) {
+               const std::string& version = {}, const std::string& reason = {}) {
   auto test = std::make_unique<TestBench>();
   auto& ref = *test;
   ref.title = backend + " test";
   ref.available = available;
+  ref.reason = reason;
   device.tests.emplace_back(BenchSpec{metric, backend, std::move(test), version});
   return ref;
 }
@@ -129,8 +138,7 @@ TEST_CASE("ROCm remains identifiable when the compiler is unavailable") {
   auto& gpu = ui.view.devices.front();
   add(gpu, BenchMetric::Pcie, "ROCm");
   add(gpu, BenchMetric::Pcie, "Vulkan");
-  auto& compute = add(gpu, BenchMetric::Fp32, "ROCm", false);
-  compute.reason = "HIP compiler (libhiprtc) missing";
+  auto& compute = add(gpu, BenchMetric::Fp32, "ROCm", false, {}, "HIP compiler (libhiprtc) missing");
   REQUIRE(ui.screen().find(L"ROCm") != std::wstring::npos);
   ui.key(Command::BenchDetails);
   ui.key(Command::Down);
@@ -453,3 +461,54 @@ TEST_CASE("Benchmark selection stays visible across devices, small windows and f
 }
 
 }  // namespace
+
+TEST_CASE("Throwing availability and failure diagnostics cannot stop later measurements") {
+  ScreenTest ui;
+  auto& gpu = ui.view.devices.front();
+  for (bool failProbe : {true, false}) {
+    auto test = std::make_unique<TestBench>();
+    test->available = false;
+    test->failProbe = failProbe;
+    test->failReason = !failProbe;
+    auto& entry = gpu.tests.emplace_back(BenchSpec{BenchMetric::Fp32, "Broken", std::move(test)});
+    REQUIRE(!entry.available);
+    REQUIRE(entry.unavailableReason == (failProbe ? "probe failed" : "provider failed"));
+    const auto row = bench::measure(entry.spec);
+    REQUIRE(!row.available);
+    REQUIRE(row.outcome.summary == entry.unavailableReason);
+  }
+  auto& working = add(gpu, BenchMetric::Memory, "CPU");
+  ncurses::benchRun(ui.worker, ui.view, true);
+  ui.worker.join();
+  REQUIRE(working.calls == 1);
+  REQUIRE(gpu.tests.back().result->ok);
+}
+
+TEST_CASE("Windows measurement JSON preserves native units, both directions and distinct results") {
+  BenchReport report;
+  report.rows.push_back({"GPU0 - Example", true, {}});
+  for (const BenchMeasurement& measurement : {
+           BenchMeasurement{BenchMetric::Pcie, "CUDA", "12", true, {true, "both", 12, 15}},
+           BenchMeasurement{BenchMetric::GemmInt8, "CUDA", "", true, {true, "emulated", 3450, {}, true}},
+           BenchMeasurement{BenchMetric::Fp32, "OpenCL", "", true, {false, "reset"}},
+           BenchMeasurement{BenchMetric::Memory, "CPU", "", false, {false, "offline"}}}) {
+    report.rows.push_back({"title", false, measurement.displayText(), measurement});
+  }
+  auto json = winbridge::benchmarkJson(report, 123);
+  REQUIRE(json["schemaVersion"] == 1);
+  REQUIRE(json["generatedMs"] == 123);
+  const auto& tests = json["devices"][0]["tests"];
+  REQUIRE(tests[0]["rate"] == 12);
+  REQUIRE(tests[0]["tx"] == 15);
+  REQUIRE(tests[0]["family"] == "MemoryTransfers");
+  REQUIRE(tests[0]["unit"] == "GB/s");
+  REQUIRE(tests[1]["family"] == "ComputeTests");
+  REQUIRE(tests[1]["unit"] == "GOPS");
+  REQUIRE(tests[1]["rate"] == 3450);
+  REQUIRE(tests[1]["emulated"] == true);
+  REQUIRE(tests[1]["status"] == "measured");
+  REQUIRE(tests[2]["status"] == "failed");
+  REQUIRE(tests[2]["unit"] == "GFLOPS");
+  REQUIRE(tests[3]["status"] == "unavailable");
+  REQUIRE(!tests[3].contains("rate"));
+}

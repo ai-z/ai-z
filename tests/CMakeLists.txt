@@ -84,6 +84,14 @@ endif()
 if (AI_Z_PLATFORM_LINUX)
   target_sources(ai-z-tests PRIVATE test_subprocess.cpp test_cpu_usage.cpp test_intel_pcie.cpp test_intel_telemetry.cpp test_amd_pcie.cpp test_amd_telemetry.cpp)
 endif()
+if (AI_Z_BUILD_CLI AND AI_Z_PLATFORM_LINUX)
+  target_sources(ai-z-tests PRIVATE
+    test_tui_sampling.cpp
+    ../src/aiz/tui/ncurses_sampler.cpp
+    ../src/aiz/tui/dashboard_sampling.cpp
+    ../src/aiz/tui/demo_sampler.cpp
+  )
+endif()
 if (AI_Z_BUILD_CLI)
   target_link_libraries(ai-z-tests PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
   target_sources(ai-z-tests PRIVATE
@@ -96,10 +104,6 @@ if (AI_Z_BUILD_CLI)
     test_llm_view.cpp
     test_timeline_view.cpp
     test_tui_history.cpp
-    test_tui_sampling.cpp
-    ../src/aiz/tui/ncurses_sampler.cpp
-    ../src/aiz/tui/dashboard_sampling.cpp
-    ../src/aiz/tui/demo_sampler.cpp
     test_benchmarks.cpp
     test_hardware.cpp
     test_processes.cpp
