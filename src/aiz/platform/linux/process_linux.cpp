@@ -1,4 +1,5 @@
 #include <aiz/platform/process.h>
+#include <aiz/platform/metrics/cpu.h>
 
 #include <algorithm>
 #include <cctype>
@@ -15,24 +16,6 @@
 
 namespace aiz::platform {
 namespace {
-
-static bool readTotalJiffies(std::uint64_t& totalOut) {
-  std::ifstream in("/proc/stat");
-  if (!in.is_open()) return false;
-
-  std::string line;
-  if (!std::getline(in, line)) return false;
-
-  std::istringstream iss(line);
-  std::string cpu;
-  iss >> cpu;
-  if (cpu != "cpu") return false;
-
-  std::uint64_t user = 0, nice = 0, system = 0, idle = 0, iowait = 0, irq = 0, softirq = 0, steal = 0;
-  iss >> user >> nice >> system >> idle >> iowait >> irq >> softirq >> steal;
-  totalOut = user + nice + system + idle + iowait + irq + softirq + steal;
-  return totalOut != 0;
-}
 
 static bool readProcStatTimes(int pid, ProcessInfo& info) {
   std::string path = "/proc/" + std::to_string(pid) + "/stat";
@@ -154,9 +137,8 @@ std::vector<ProcessInfo> enumerateUserProcesses() {
 }
 
 std::optional<std::uint64_t> readTotalCpuJiffies() {
-  std::uint64_t total = 0;
-  if (!readTotalJiffies(total)) return std::nullopt;
-  return total;
+  if (const auto times = readCpuTimes()) return times->total;
+  return std::nullopt;
 }
 
 bool isUserProcess(ProcessId pid) {
