@@ -31,7 +31,7 @@ public:
 
 private:
   std::map<std::string, unsigned int> adapters_;
-  using Key = std::tuple<int, unsigned int, std::uint64_t>;
+  using Key = std::tuple<int, std::uint64_t, unsigned int, std::uint64_t>;
   struct Counters {
     std::optional<std::uint64_t> gfx, compute;
   };

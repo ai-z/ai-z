@@ -75,7 +75,7 @@ std::vector<AmdProcessInfo> AmdProcessSampler::sample(const std::vector<CpuProce
       const auto c = readClient(dir / "fdinfo" / it->path().filename());
       const auto gpu = adapters_.find(c.pci);
       if (c.driver != "amdgpu" || gpu == adapters_.end() || !c.id) continue;
-      const Key key{process.pid, gpu->second, *c.id};
+      const Key key{process.pid, process.startTicks, gpu->second, *c.id};
       if (!next.emplace(key, Counters{c.gfx, c.compute}).second) continue;
       auto& u = perGpu[gpu->second];
       if (c.vram) u.vram = u.vram.value_or(0) + *c.vram;

@@ -1,4 +1,5 @@
 #include "test_framework.h"
+#include "../src/aiz/metrics/process_usage.h"
 #include "../src/aiz/bench/gpu_benchmarks.h"
 #include "../src/aiz/dyn/rocm_library.h"
 #include "../src/aiz/hw/amd_specs.h"
@@ -299,6 +300,10 @@ TEST_CASE("Mixed GPU inventory and AMD process samples use PCI addresses and dis
   REQUIRE(!sampler.sample(processes, now + 2s, proc.root).at(1).gpuUtilPct);
   REQUIRE(sampler.sample({}, now + 3s, proc.root).empty());
   REQUIRE(!sampler.sample(processes, now + 4s, proc.root).at(1).gpuUtilPct);
+  auto reused = processes;
+  reused.front().startTicks = 99;
+  update(600000000);
+  REQUIRE(!sampler.sample(reused, now + 5s, proc.root).at(1).gpuUtilPct);
 }
 
 TEST_CASE("ROCm version comes from the selected distribution and excludes package suffixes") {
@@ -369,4 +374,20 @@ TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable
     }
   }
   REQUIRE(checked > 0);
+}
+
+TEST_CASE("User process enrichment keeps only selected PIDs, per-adapter zeros and missing memory") {
+  const std::vector<aiz::AmdProcessInfo> amd{{123, 2, 18, 2, 0}, {999, 2, 10, 4, 0}};
+  const std::vector<aiz::NvmlProcessInfo> nvml{
+      {123, 0, 0, 40, true}, {123, 1, 0, 0, false}, {999, 0, 4, 10, true}};
+  const auto rows = aiz::metrics::joinProcesses(
+      {{123, "task", "", 2, 100, 50}, {321, "shell", "", 0, 100, 60}}, amd, nvml);
+  REQUIRE(rows.size() == 2);
+  REQUIRE(rows[0].cpu.startTicks == 50);
+  REQUIRE(rows[0].gpus.size() == 3);
+  REQUIRE(rows[0].gpus[0].index == 2);
+  REQUIRE(rows[0].gpus[0].gttUsedGiB == 0);
+  REQUIRE(rows[0].gpus[1].vramUsedGiB == 0);
+  REQUIRE(!rows[0].gpus[2].vramUsedGiB);
+  REQUIRE(rows[1].gpus.empty());
 }

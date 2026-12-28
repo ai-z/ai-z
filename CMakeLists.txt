@@ -164,6 +164,7 @@ if (AI_Z_PLATFORM_LINUX)
     src/aiz/metrics/amd_pcie.cpp
     src/aiz/metrics/amd_smi.cpp
     src/aiz/metrics/amd_process.cpp
+    src/aiz/metrics/process_usage.cpp
     src/aiz/metrics/intel_drm.cpp
     src/aiz/metrics/linux_gpu_sysfs.cpp
     src/aiz/metrics/npu_intel_linux.cpp

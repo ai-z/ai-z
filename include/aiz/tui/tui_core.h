@@ -260,7 +260,8 @@ struct HardwareView {
   bool refreshing = false;
 };
 
-using ProcessKey = std::pair<int, std::optional<int>>;
+using ProcessLifetime = std::pair<int, std::uint64_t>;  // PID and start ticks
+using ProcessKey = std::pair<ProcessLifetime, std::optional<int>>;
 
 struct ProcessEntry {
   int pid = 0;
@@ -272,7 +273,9 @@ struct ProcessEntry {
   std::optional<double> vramUsedGiB;
   std::optional<double> gttUsedGiB;
   std::optional<int> gpuIndex;
-  ProcessKey key() const { return {pid, gpuIndex}; }
+  std::uint64_t startTicks = 0;
+  ProcessLifetime lifetime() const { return {pid, startTicks}; }
+  ProcessKey key() const { return {lifetime(), gpuIndex}; }
 };
 
 struct ProcessHistory {
@@ -300,7 +303,7 @@ struct ProcessView {
   bool gpuOnly = true;
   std::optional<int> device;
   bool onlyGpuProcesses() const { return gpuOnly || device.has_value(); }
-  std::optional<int> pinnedPid;
+  std::optional<ProcessLifetime> pinned;
   int selected = 0;
   bool followSelection = false;
   bool details = false;

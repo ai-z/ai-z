@@ -33,7 +33,6 @@
 #include <future>
 #include <iomanip>
 #include <iostream>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -41,7 +40,6 @@
 #include <sstream>
 #include <string>
 #include <thread>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -67,9 +65,7 @@
 #include "ncurses_bench.h"
 #include "ncurses_sampler.h"
 #include "../metrics/gpu_inventory.h"
-#if defined(AI_Z_PLATFORM_LINUX)
-#include "../metrics/amd_process.h"
-#endif
+#include "../metrics/process_usage.h"
 #include "ncurses_bootprobe.h"
 #include "ncurses_bench_rows.h"
 #include "tui_widgets.h"
@@ -81,12 +77,22 @@ namespace aiz {
 
 namespace {
 
-static std::vector<CpuProcessInfo> demoProcesses() {
-  std::vector<CpuProcessInfo> processes;
+static std::vector<metrics::UserProcess> demoProcesses(
+    const std::vector<std::optional<metrics::GpuTelemetry>>& gpus) {
+  std::vector<metrics::UserProcess> processes;
   const char* names[] = {"inference", "renderer", "terminal", "editor", "worker", "indexer",
                          "compositor", "file-manager", "audio", "sync", "agent", "shell"};
   for (int i = 0; i < 12; ++i) {
-    processes.push_back({1000 + i, names[i], {}, 83.0 / (i + 1), 1024ull * 1024 * (64 + i * 36)});
+    auto& row = processes.emplace_back();
+    row.cpu = {1000 + i, names[i], {}, 83.0 / (i + 1), 1024ull * 1024 * (64 + i * 36)};
+    if (!i) row.cpu.cmdline = "llama-server --model demo-8b.gguf --ctx-size 32768 --port 8080";
+    if (i < 8 && !gpus.empty()) {
+      const auto index = static_cast<unsigned>(i % gpus.size());
+      const auto& gpu = gpus[index];
+      const double share = static_cast<unsigned>(i) < gpus.size() ? 0.75 : 0.1;
+      if (gpu && gpu->utilPct && gpu->vramUsedGiB)
+        row.gpus.push_back({index, *gpu->utilPct * share, *gpu->vramUsedGiB * share, {}});
+    }
   }
   return processes;
 }
@@ -573,7 +579,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   CpuCoreUsageCollector cpuCoreCol;
   DiskBandwidthCollector diskCol;
   NetworkBandwidthCollector netCol(NetworkBandwidthMode::Rx);
-  ProcessSampler procSampler;
 
   // Debug generators
   RandomWalk dbgCpu(0.0, 100.0, 10.0);
@@ -637,9 +642,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   }
   if (detectedGpu || ncurses::hasRealDeviceNames(state.gpuDeviceNames)) state.customGpuCount = gpuCount;
 
-#if defined(AI_Z_PLATFORM_LINUX)
-  AmdProcessSampler amdProcesses(linuxGpus, nvmlCount);
-#endif
+  metrics::UserProcessSampler procSampler(inventory);
   ncurses::GpuTelemetrySampler gpuSampler(gpuCount, nvmlCount, linuxGpus);
   const bool disableGpuSampler = windowsEnvFlagSet("AI_Z_DISABLE_GPU_SAMPLER");
   if (!debugMode && !disableGpuSampler) {
@@ -1220,78 +1223,30 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       
       // Share one CPU process snapshot across the GPU, CPU and RAM tables.
       const bool readGpuProcesses = showProcesses || gpuProcessTable;
-      std::vector<CpuProcessInfo> processes, cpuProcesses, ramProcesses;
-      if (cpuProcessRows || ramProcessRows || readGpuProcesses) {
-        const auto limit = ramProcessRows || readGpuProcesses ? std::numeric_limits<std::size_t>::max()
-                                                              : static_cast<std::size_t>(cpuProcessRows);
-        processes = debugMode ? demoProcesses() : procSampler.sampleTop(limit);
-      }
-
-      // Read /proc outside the render lock. Keep a separate row per (PID, GPU).
+      std::vector<CpuProcessInfo> cpuProcesses, ramProcesses;
       std::vector<ProcessEntry> procRows;
-#if defined(AI_Z_PLATFORM_LINUX)
-      if (!readGpuProcesses) amdProcesses.reset();
-#endif
-      if (readGpuProcesses) {
-        std::unordered_map<int, std::size_t> cpuRows;
-        for (const auto& p : processes) {
-          cpuRows.emplace(p.pid, procRows.size());
-          ProcessEntry entry;
-          entry.pid = p.pid;
-          entry.name = p.name;
-          entry.cmdline = p.cmdline;
-          entry.cpuPct = p.cpuPct;
-          entry.ramBytes = p.ramBytes;
-          procRows.push_back(std::move(entry));
+      if (cpuProcessRows || ramProcessRows || readGpuProcesses) {
+        auto processes = debugMode ? demoProcesses(gpuTel) : procSampler.sample(readGpuProcesses);
+        for (const auto& process : processes) {
+          const auto& p = process.cpu;
+          if (cpuProcesses.size() < static_cast<std::size_t>(cpuProcessRows)) cpuProcesses.push_back(p);
+          if (!readGpuProcesses) continue;
+          if (process.gpus.empty() && !gpuProcessTable)
+            procRows.push_back({p.pid, p.name, p.cmdline, p.cpuPct, p.ramBytes, {}, {}, {}, {}, p.startTicks});
+          for (const auto& gpu : process.gpus) {
+            procRows.push_back({p.pid, p.name, p.cmdline, p.cpuPct, p.ramBytes, gpu.utilPct,
+                                gpu.vramUsedGiB, gpu.gttUsedGiB, static_cast<int>(gpu.index), p.startTicks});
+          }
         }
-        const auto attach = [&](int pid, unsigned int gpu, std::optional<double> load,
-                                std::optional<double> vram, std::optional<double> gtt) {
-          auto it = cpuRows.find(pid);
-          if (it == cpuRows.end()) return;
-          auto index = it->second;
-          if (procRows[index].gpuIndex) {
-            procRows.push_back(procRows[index]);
-            index = procRows.size() - 1;
-          }
-          auto& entry = procRows[index];
-          entry.gpuIndex = static_cast<int>(gpu);
-          entry.gpuUtilPct = load;
-          entry.vramUsedGiB = vram;
-          entry.gttUsedGiB = gtt;
-        };
-        if (debugMode) {
-          procRows.front().cmdline = "llama-server --model demo-8b.gguf --ctx-size 32768 --port 8080";
-          for (unsigned int i = 0; i < 8; ++i) {
-            const auto& device = *gpuTel[i % gpuCount];
-            const double share = i < gpuCount ? 0.75 : 0.1;
-            attach(1000 + i, i % gpuCount, *device.utilPct * share, *device.vramUsedGiB * share, std::nullopt);
-          }
-        } else {
-          for (const auto& gp : readNvmlProcessInfo()) {
-            attach(static_cast<int>(gp.pid), gp.gpuIndex, gp.gpuUtilPct,
-                   gp.vramUsedGiB > 0 ? std::optional{gp.vramUsedGiB} : std::nullopt, std::nullopt);
-          }
-#if defined(AI_Z_PLATFORM_LINUX)
-          for (const auto& gp : amdProcesses.sample(processes))
-            attach(gp.pid, gp.gpuIndex, gp.gpuUtilPct, gp.vramGiB, gp.gttGiB);
-#endif
-        }
-      }
-
-      if (gpuProcessTable) {
-        std::erase_if(procRows, [](const auto& row) { return !row.gpuIndex; });
-      }
-      if (cpuProcessRows || ramProcessRows) {
-        const auto cpuCount = std::min(processes.size(), static_cast<std::size_t>(cpuProcessRows));
-        cpuProcesses.assign(processes.begin(), processes.begin() + cpuCount);
         if (ramProcessRows) {
-          const auto ramCount = std::min(processes.size(), static_cast<std::size_t>(ramProcessRows));
-          const auto end = processes.begin() + ramCount;
-          std::partial_sort(processes.begin(), end, processes.end(), [](const auto& a, const auto& b) {
-            return a.ramBytes == b.ramBytes ? a.pid < b.pid : a.ramBytes > b.ramBytes;
+          const auto count = std::min(processes.size(), static_cast<std::size_t>(ramProcessRows));
+          std::partial_sort(processes.begin(), processes.begin() + count, processes.end(), [](const auto& a, const auto& b) {
+            return a.cpu.ramBytes == b.cpu.ramBytes ? a.cpu.pid < b.cpu.pid : a.cpu.ramBytes > b.cpu.ramBytes;
           });
-          ramProcesses.assign(processes.begin(), end);
+          for (std::size_t i = 0; i < count; ++i) ramProcesses.push_back(std::move(processes[i].cpu));
         }
+      } else {
+        procSampler.resetGpu();
       }
 
       // Publish telemetry and histories together so rendering sees one sample.

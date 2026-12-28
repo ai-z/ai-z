@@ -14,6 +14,7 @@ struct CpuProcessInfo {
   std::string cmdline;
   double cpuPct = 0.0;
   std::uint64_t ramBytes = 0;
+  std::uint64_t startTicks = 0;
 };
 
 struct ProcessIdentity {
