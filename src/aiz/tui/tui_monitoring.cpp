@@ -426,8 +426,8 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
     if (tx) host(ViewMetric::GpuPcieTx, "System PCIe TX", live.pcieTx, units::mebibytesPerSecond, history.pcieTx, {});
   } else if (rx || tx) {
     bool directional = false;
-    std::size_t reporting = 0;
-    bool estimated = false;
+    std::size_t reportingRx = 0, reportingTx = 0;
+    bool estimatedRx = false, estimatedTx = false;
     adapters([&](const auto& gpu, const CustomGpuHistory* h) {
       if (gpu.pcieCombinedGBps || !gpu.pcieTrafficNote.empty()) {
         add(ViewMetric::GpuPcieTotal, (gpu.pcieCombinedGBps ? "PCIe RX+TX" : "PCIe RX/TX"),
@@ -435,8 +435,14 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
         panels.back().note = gpu.pcieTrafficNote;
       } else if (fleet) {
         directional = true;
-        if (gpu.pcieRxMBps || gpu.pcieTxMBps) ++reporting;
-        estimated |= gpu.pcieEstimated;
+        if (gpu.pcieRxMBps) {
+          ++reportingRx;
+          estimatedRx |= gpu.pcieEstimated;
+        }
+        if (gpu.pcieTxMBps) {
+          ++reportingTx;
+          estimatedTx |= gpu.pcieEstimated;
+        }
       } else {
         const std::string title = gpu.pcieEstimated ? "PCIe est. " : "PCIe ";
         if (rx) add(ViewMetric::GpuPcieRx, title + "RX", gpu.pcieRxMBps, units::mebibytesPerSecond, h ? &h->pcieRx : nullptr);
@@ -444,10 +450,13 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
       }
     });
     if (directional) {
-      const std::string title = estimated ? "Total PCIe est. " : "Total PCIe ";
-      const auto scope = std::to_string(reporting) + "/" + std::to_string(gpus.size()) + " GPUs";
-      if (rx) host(ViewMetric::GpuPcieRx, title + "RX", live.pcieRx, units::mebibytesPerSecond, history.pcieRx, scope);
-      if (tx) host(ViewMetric::GpuPcieTx, title + "TX", live.pcieTx, units::mebibytesPerSecond, history.pcieTx, scope);
+      const auto scope = [&](std::size_t reporting) {
+        return std::to_string(reporting) + "/" + std::to_string(gpus.size()) + " GPUs";
+      };
+      if (rx) host(ViewMetric::GpuPcieRx, estimatedRx ? "Total PCIe est. RX" : "Total PCIe RX",
+                   live.pcieRx, units::mebibytesPerSecond, history.pcieRx, scope(reportingRx));
+      if (tx) host(ViewMetric::GpuPcieTx, estimatedTx ? "Total PCIe est. TX" : "Total PCIe TX",
+                   live.pcieTx, units::mebibytesPerSecond, history.pcieTx, scope(reportingTx));
     }
   }
 

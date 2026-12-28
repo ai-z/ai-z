@@ -92,17 +92,15 @@ void publishGpu(TuiState& state, const Config& cfg, ncurses::GpuPoll poll, std::
       if (state.gpuDeviceNames.size() <= i) state.gpuDeviceNames.resize(i + 1);
       state.gpuDeviceNames[i] = std::move(gpu->name);
     }
-    if (gpu->pcieRxMBps && gpu->pcieTxMBps) {
+    const auto addTraffic = [&](std::optional<Sample>& total, std::optional<double> rate) {
+      if (!rate) return;
       const auto source = gpu->source == "nvml" ? "nvml" : gpu->pcieEstimated ? "pcie_bw" : "level-zero";
-      if (!latest.pcieRx) {
-        latest.pcieRx = Sample{0, units::mebibytesPerSecond, source};
-        latest.pcieTx = Sample{0, units::mebibytesPerSecond, source};
-      } else if (latest.pcieRx->label != source) {
-        latest.pcieRx->label = latest.pcieTx->label = "mixed";
-      }
-      latest.pcieRx->value += *gpu->pcieRxMBps;
-      latest.pcieTx->value += *gpu->pcieTxMBps;
-    }
+      if (!total) total = Sample{0, units::mebibytesPerSecond, source};
+      else if (total->label != source) total->label = "mixed";
+      total->value += *rate;
+    };
+    addTraffic(latest.pcieRx, gpu->pcieRxMBps);
+    addTraffic(latest.pcieTx, gpu->pcieTxMBps);
     latest.gpus[i] = std::move(*gpu);
   }
   if (!state.customGpuCount) latest.gpus.clear();

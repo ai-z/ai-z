@@ -373,7 +373,7 @@ struct NvmlReading : GpuDeviceCounters {
   std::optional<double> gpuUtilPct, memUtilPct, memUsedGiB, memTotalGiB, powerWatts, tempC;
   std::optional<double> encoderUtilPct, decoderUtilPct, smActivePct;
   std::optional<unsigned> pstate, gpuClockMHz, memClockMHz;
-  std::optional<NvmlPcieThroughput> traffic;
+  std::optional<double> pcieRxMBps, pcieTxMBps;
   unsigned memTransferRateMHz = 0, smMajor = 0, smMinor = 0, multiprocessorCount = 0;
   double maxPowerLimitWatts = 0, maxMemBandwidthGBps = 0;
   unsigned memBusWidthBits = 0;
@@ -477,9 +477,26 @@ static NvmlReading readNvmlTelemetryWithSession(nvmlDevice_t dev, NvmlApi& a, bo
   return t;
 }
 
-// Forward declarations for helpers defined later in this file.
-static std::optional<NvmlPcieThroughput> readNvmlPcieThroughputWithSession(nvmlDevice_t dev, NvmlApi& a);
-static std::optional<NvmlPcieLink> readNvmlPcieLinkWithSession(nvmlDevice_t dev, NvmlApi& a);
+static std::optional<double> readPcieRate(nvmlDevice_t dev, NvmlApi& a, unsigned counter) {
+  unsigned kbps = 0;
+  if (!a.nvmlDeviceGetPcieThroughput || a.nvmlDeviceGetPcieThroughput(dev, counter, &kbps) != NVML_SUCCESS)
+    return {};
+  return kbps / 1024.0;
+}
+
+static std::optional<unsigned> readLinkValue(nvmlDevice_t dev, nvmlReturn_t (*get)(nvmlDevice_t, unsigned*)) {
+  unsigned value = 0;
+  if (!get || get(dev, &value) != NVML_SUCCESS || !value) return {};
+  return value;
+}
+
+// These compatibility calls return non-optional fields, so require both sides.
+static std::optional<NvmlPcieThroughput> readNvmlPcieThroughputWithSession(nvmlDevice_t dev, NvmlApi& a) {
+  const auto rx = readPcieRate(dev, a, NVML_PCIE_UTIL_RX_BYTES);
+  const auto tx = readPcieRate(dev, a, NVML_PCIE_UTIL_TX_BYTES);
+  if (!rx || !tx) return {};
+  return NvmlPcieThroughput{*rx, *tx};
+}
 
 // ---- Unsafe (in-process) implementations ----
 static std::optional<unsigned int> nvmlGpuCountUnsafe() {
@@ -511,12 +528,13 @@ static OptReading readNvmlTelemetryForGpuUnsafe(unsigned index, nvml::CounterSel
   auto telemetry = readNvmlTelemetryWithSession(dev, a, specs);
   static_cast<GpuDeviceCounters&>(telemetry) = nvml::readCounters(dev, a.counters, selected);
   if (selected.pcieLink) {
-    if (const auto link = readNvmlPcieLinkWithSession(dev, a)) {
-      telemetry.pcieLinkGen = link->generation;
-      telemetry.pcieLinkWidth = link->width;
-    }
+    telemetry.pcieLinkGen = readLinkValue(dev, a.nvmlDeviceGetCurrPcieLinkGeneration);
+    telemetry.pcieLinkWidth = readLinkValue(dev, a.nvmlDeviceGetCurrPcieLinkWidth);
   }
-  if (traffic) telemetry.traffic = readNvmlPcieThroughputWithSession(dev, a);
+  if (traffic) {
+    telemetry.pcieRxMBps = readPcieRate(dev, a, NVML_PCIE_UTIL_RX_BYTES);
+    telemetry.pcieTxMBps = readPcieRate(dev, a, NVML_PCIE_UTIL_TX_BYTES);
+  }
   return telemetry;
 }
 
@@ -588,7 +606,10 @@ static std::optional<NvmlPcieLink> readNvmlPcieLinkForGpuUnsafe(unsigned int ind
 
   nvmlDevice_t dev{};
   if (a.nvmlDeviceGetHandleByIndex_v2(index, &dev) != NVML_SUCCESS) return std::nullopt;
-  return readNvmlPcieLinkWithSession(dev, a);
+  const auto width = readLinkValue(dev, a.nvmlDeviceGetCurrPcieLinkWidth);
+  const auto generation = readLinkValue(dev, a.nvmlDeviceGetCurrPcieLinkGeneration);
+  if (!width || !generation) return {};
+  return NvmlPcieLink{*width, *generation};
 }
 
 static std::optional<NvmlPcieThroughput> readNvmlPcieThroughputUnsafe() {
@@ -633,38 +654,6 @@ static std::optional<std::string> readNvmlSystemStringUnsafe(nvmlReturn_t (*fn)(
   const std::string s(buf.data());
   if (s.empty()) return std::nullopt;
   return s;
-}
-
-static std::optional<NvmlPcieThroughput> readNvmlPcieThroughputWithSession(nvmlDevice_t dev, NvmlApi& a) {
-  if (!a.nvmlDeviceGetPcieThroughput) return std::nullopt;
-
-  unsigned int rxKBps = 0;
-  unsigned int txKBps = 0;
-
-  if (a.nvmlDeviceGetPcieThroughput(dev, NVML_PCIE_UTIL_RX_BYTES, &rxKBps) != NVML_SUCCESS) return std::nullopt;
-  if (a.nvmlDeviceGetPcieThroughput(dev, NVML_PCIE_UTIL_TX_BYTES, &txKBps) != NVML_SUCCESS) return std::nullopt;
-
-  NvmlPcieThroughput t;
-  t.rxMBps = static_cast<double>(rxKBps) / 1024.0;
-  t.txMBps = static_cast<double>(txKBps) / 1024.0;
-  return t;
-}
-
-static std::optional<NvmlPcieLink> readNvmlPcieLinkWithSession(nvmlDevice_t dev, NvmlApi& a) {
-  if (!a.nvmlDeviceGetCurrPcieLinkGeneration || !a.nvmlDeviceGetCurrPcieLinkWidth) return std::nullopt;
-
-  unsigned int gen = 0;
-  unsigned int width = 0;
-
-  if (a.nvmlDeviceGetCurrPcieLinkGeneration(dev, &gen) != NVML_SUCCESS) return std::nullopt;
-  if (a.nvmlDeviceGetCurrPcieLinkWidth(dev, &width) != NVML_SUCCESS) return std::nullopt;
-
-  if (gen == 0 || width == 0) return std::nullopt;
-
-  NvmlPcieLink l;
-  l.generation = gen;
-  l.width = width;
-  return l;
 }
 
 // NVML GPM v1 ABI. SM utilization measures busy streaming multiprocessors,
@@ -805,10 +794,8 @@ static std::optional<hw::NvidiaSpecs> readSpecs(unsigned index) {
   s.powerLimitMw = scalar("nvmlDeviceGetPowerManagementLimit");
   s.maxLinkGen = scalar("nvmlDeviceGetMaxPcieLinkGeneration");
   s.maxLinkWidth = scalar("nvmlDeviceGetMaxPcieLinkWidth");
-  if (const auto link = readNvmlPcieLinkWithSession(device, a)) {
-    s.linkWidth = link->width;
-    s.linkGen = link->generation;
-  }
+  s.linkWidth = readLinkValue(device, a.nvmlDeviceGetCurrPcieLinkWidth).value_or(0);
+  s.linkGen = readLinkValue(device, a.nvmlDeviceGetCurrPcieLinkGeneration).value_or(0);
   int major = 0, minor = 0;
   if (a.nvmlDeviceGetCudaComputeCapability &&
       a.nvmlDeviceGetCudaComputeCapability(device, &major, &minor) == NVML_SUCCESS && major > 0 && minor >= 0) {
@@ -870,10 +857,8 @@ static std::optional<metrics::GpuTelemetry> gpuReading(const OptReading& nv) {
   t.memClockMHz = nv->memClockMHz;
   t.encoderUtilPct = nv->encoderUtilPct;
   t.decoderUtilPct = nv->decoderUtilPct;
-  if (nv->traffic) {
-    t.pcieRxMBps = nv->traffic->rxMBps;
-    t.pcieTxMBps = nv->traffic->txMBps;
-  }
+  t.pcieRxMBps = nv->pcieRxMBps;
+  t.pcieTxMBps = nv->pcieTxMBps;
   return t;
 }
 

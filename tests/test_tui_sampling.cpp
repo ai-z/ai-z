@@ -60,6 +60,35 @@ TEST_CASE("Replaying a GPU poll never refreshes its age or appends a DMON row") 
   REQUIRE(state.customHistory.gpuTimes.size() == 1);
 }
 
+TEST_CASE("Dashboard totals count available PCIe directions independently and retain a reported zero") {
+  TuiState state;
+  Config cfg;
+  ncurses::GpuPoll poll;
+  poll.sequence = 1;
+  auto& first = poll.devices.emplace_back().emplace();
+  first.source = "nvml";
+  first.pcieRxMBps = 15;
+  auto& second = poll.devices.emplace_back().emplace();
+  second.source = "nvml";
+  second.pcieTxMBps = 0;
+  publishGpu(state, cfg, poll);
+  REQUIRE(state.latest.pcieRx.has_value());
+  REQUIRE(state.latest.pcieTx.has_value());
+  REQUIRE(state.latest.pcieRx->value == 15);
+  REQUIRE(state.latest.pcieTx->value == 0);
+  REQUIRE(state.customHistory.pcieRx.values().back() == 15);
+  REQUIRE(state.customHistory.pcieTx.values().back() == 0);
+  ++poll.sequence;
+  second.pcieTxMBps.reset();
+  second.pcieRxMBps = 2;
+  second.pcieEstimated = true;
+  second.source = "amdgpu-sysfs";
+  publishGpu(state, cfg, poll);
+  REQUIRE(state.latest.pcieRx->value == 17);
+  REQUIRE(state.latest.pcieRx->label == "mixed");
+  REQUIRE(!state.latest.pcieTx);
+}
+
 TEST_CASE("Demo and live samples share host, GPU and process publication") {
   Config cfg;
   TuiState state;

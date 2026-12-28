@@ -11,7 +11,7 @@ namespace aiz::platform::probe {
 
 // Private protocol between two executables from the same build. Reject
 // mismatched versions and payload sizes before copying any driver data.
-inline constexpr std::uint32_t version = 1;
+inline constexpr std::uint32_t version = 2;
 enum class Operation : std::uint32_t {
   Count, Identity, Device, Aggregate, Pcie, Link, AggregatePcie,
   LibraryVersion, DriverVersion, Specs, Processes, RocmCount, RocmDevice

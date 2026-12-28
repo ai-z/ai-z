@@ -49,6 +49,12 @@ gpu = next((d for d in devices if d["device_name"] == "AI-Z fixture"), None)
 if nvml == "ON":
     assert gpu and "power_draw" not in gpu
     assert gpu["gpu_util"] == "37%" and gpu["pcie_rx"] == "1024.0 MiB/s"
+    os.environ["AI_Z_FIXTURE_FAIL"] = "rx"
+    devices = json.loads(run().stdout)["devices"]
+    gpu = next(d for d in devices if d["device_name"] == "AI-Z fixture")
+    assert gpu["pcie_tx"] == "0.0 MiB/s"
+    assert "pcie_rx" not in gpu and "pcie_total" not in gpu
+    del os.environ["AI_Z_FIXTURE_FAIL"]
 else:
     assert gpu is None
 

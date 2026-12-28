@@ -91,7 +91,12 @@ int nvmlDeviceGetTemperature(void*, unsigned, unsigned* value) {
 }
 #endif
 int nvmlDeviceGetFanSpeed(void*, unsigned* value) { *value = 15; return 0; }
-int nvmlDeviceGetPcieThroughput(void*, unsigned, unsigned* value) { *value = 1048576; return 0; }
+int nvmlDeviceGetPcieThroughput(void*, unsigned counter, unsigned* value) {
+  *value = counter == 1 ? 1048576 : 0;
+  return status(counter == 1 ? "rx" : "tx");
+}
+int nvmlDeviceGetCurrPcieLinkGeneration(void*, unsigned* gen) { *gen = 4; return status("gen"); }
+int nvmlDeviceGetCurrPcieLinkWidth(void*, unsigned* width) { *width = 8; return status("width"); }
 
 #if PROCESS_ABI == 1
 #define ENTRY(name) name

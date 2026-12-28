@@ -34,7 +34,7 @@ TEST_CASE("NVML device counters fail independently in one-shot and streaming rea
   std::ofstream(path) << "none";
   REQUIRE(nvmlGpuCount() == 1);
   metrics::GpuSamplingSession session(GpuInventory{detectNvmlAdapters(), {}});
-  for (const char* fail : {"none", "util", "memory", "power", "temp", "zero", "none"}) {
+  for (const char* fail : {"none", "util", "memory", "power", "temp", "zero", "rx", "tx", "gen", "width", "none"}) {
     std::ofstream(path) << fail;
     auto missing = [&](std::string_view field) { return field == fail || field == omitted; };
     auto check = [&](const GpuTelemetry& gpu) {
@@ -46,12 +46,18 @@ TEST_CASE("NVML device counters fail independently in one-shot and streaming rea
       REQUIRE(gpu.tempC == (missing("temp") ? std::nullopt : std::optional{60.0}));
       REQUIRE(gpu.powerWatts == (missing("power") ? std::nullopt : std::optional{missing("zero") ? 0.0 : 75.0}));
       REQUIRE(gpu.fanPct == 15);
-      REQUIRE(gpu.pcieRxMBps == 1024);
+      REQUIRE(gpu.pcieRxMBps == (missing("rx") ? std::nullopt : std::optional{1024.0}));
+      REQUIRE(gpu.pcieTxMBps == (missing("tx") ? std::nullopt : std::optional{0.0}));
+      REQUIRE(gpu.pcieLinkGen == (missing("gen") ? std::nullopt : std::optional{4u}));
+      REQUIRE(gpu.pcieLinkWidth == (missing("width") ? std::nullopt : std::optional{8u}));
     };
     const auto once = sampleGpuTelemetry(0);
     REQUIRE(once);
     check(*once);
     check(session.sample().at(0));
+    // Pair-only compatibility APIs must never substitute zero for a missing side.
+    REQUIRE(readNvmlPcieThroughputForGpu(0).has_value() == !(missing("rx") || missing("tx")));
+    REQUIRE(readNvmlPcieLinkForGpu(0).has_value() == !(missing("gen") || missing("width")));
     if (!missing("util")) {
       auto active = GpuUsageCollector{}.sample();
       auto memory = GpuMemoryUtilCollector{}.sample();
