@@ -64,7 +64,7 @@ struct GpuIdentity {
   GpuVendor vendor = GpuVendor::Unknown;
   std::optional<PciAddress> pci;
   bool hasDomain = true;
-  std::optional<std::uint64_t> luid;
+  std::optional<std::uint64_t> luid{};
 };
 
 // All backend factories treat an out-of-range ordinal as unavailable.

@@ -37,11 +37,11 @@ enum class ViewMetric {
 
 struct ViewNode {
   ViewWidget type = ViewWidget::Text;
-  std::string label;
-  std::vector<ViewNode> children;
+  std::string label{};
+  std::vector<ViewNode> children{};
   ViewMetric metric = ViewMetric::CpuUsage;
   ViewRepeat repeat = ViewRepeat::None;
-  std::optional<TimelineGraphStyle> graphStyle;
+  std::optional<TimelineGraphStyle> graphStyle{};
   int height = 5;
   int stackBelow = 60;
   int maxColumns = 1;
@@ -49,8 +49,8 @@ struct ViewNode {
   int processRows = 8;
   bool segmented = false;
   bool sortByRam = false;
-  std::string dmonGroups;
-  std::vector<bool> dmonVisible;  // Empty enables every column in the selected groups.
+  std::string dmonGroups{};
+  std::vector<bool> dmonVisible{};  // Empty enables every column in the selected groups.
 };
 
 struct ViewDefinition {
@@ -65,7 +65,7 @@ struct ViewEntry {
   std::string id;
   std::string title;
   std::optional<ViewDefinition> definition;
-  std::string error;
+  std::string error{};
   bool bundled = false;
 
   // H. Bars uses the native monitoring renderer and has no JSON layout.

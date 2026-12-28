@@ -187,7 +187,6 @@ NpuAvailability probeAmdNpu() {
     if (dir) {
       struct dirent* entry;
       bool foundNpuHardware = false;
-      std::uint32_t foundDeviceId = 0;
       
       // Known AMD XDNA device IDs
       const std::vector<std::uint32_t> knownXdnaIds = {
@@ -211,7 +210,6 @@ NpuAvailability probeAmdNpu() {
           if (std::find(knownXdnaIds.begin(), knownXdnaIds.end(), deviceId) != knownXdnaIds.end() ||
               (deviceClass >> 8) == 0x0b40) {
             foundNpuHardware = true;
-            foundDeviceId = deviceId;
             break;
           }
         }

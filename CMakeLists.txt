@@ -540,7 +540,8 @@ if (AI_Z_ENABLE_OPENCL)
       set(AI_Z_ENABLE_OPENCL OFF CACHE BOOL "Enable OpenCL benchmarks/backends" FORCE)
     endif()
   else()
-    target_compile_definitions(aiz-core PUBLIC AI_Z_ENABLE_OPENCL)
+    # Retain the queue creation entry point for OpenCL 1.2 drivers.
+    target_compile_definitions(aiz-core PUBLIC AI_Z_ENABLE_OPENCL CL_USE_DEPRECATED_OPENCL_1_2_APIS)
     target_sources(aiz-core PRIVATE
       src/aiz/dyn/opencl.cpp
       src/aiz/bench/pcie_bandwidth_opencl.cpp

@@ -19,7 +19,9 @@ inline bool sameRow(const std::wstring& text, const std::wstring& label, const s
 }
 
 struct Monitor {
-  Config cfg{.customView = kBarsView};
+  Monitor() { cfg.customView = kBarsView; }
+
+  Config cfg;
   TuiState state;
   Viewport size{100, 36};
   Frame frame;

@@ -63,7 +63,7 @@ void readAttributes(Bytes data, AmdPcieReading& result, LinuxGpuTelemetry* senso
   data = data.subspan(8);
   std::uint64_t width = 0, speed = 0;
   std::optional<double> bandwidth;
-  LinuxGpuTelemetry t;
+  LinuxGpuTelemetry t{};
   for (std::uint32_t i = 0; i < count; ++i) {
     if (data.size() < 8) return;
     const auto encoding = field<std::uint64_t>(data, 0);

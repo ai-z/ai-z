@@ -10,8 +10,8 @@ namespace aiz {
 
 struct CpuProcessInfo {
   int pid = 0;
-  std::string name;
-  std::string cmdline;
+  std::string name{};
+  std::string cmdline{};
   double cpuPct = 0.0;
   std::uint64_t ramBytes = 0;
   std::uint64_t startTicks = 0;

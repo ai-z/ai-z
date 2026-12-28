@@ -159,7 +159,7 @@ static bool envFlagSet(const char* name) {
 // Convert Frame/Cell-based rendering to FTXUI Element
 struct FtxuiStyle {
   std::optional<ftxui::Color> fg;
-  std::optional<ftxui::Color> bg;
+  std::optional<ftxui::Color> bg{};
   bool bold = false;
 };
 

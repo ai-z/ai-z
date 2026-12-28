@@ -1265,7 +1265,7 @@ TEST_CASE("Config places examples left of settings and stacks the assistant on n
   REQUIRE(row(L"S Save config") == frame.height - 1);
   REQUIRE(row(L"Esc Cancel") == frame.height - 1);
 
-  state.latest.inference.push_back({.engine = "Test engine"});
+  state.latest.inference.emplace_back().engine = "Test engine";
   aiz::renderFrame(frame, {120, 36}, state, cfg, true);
   REQUIRE(row(L"Test engine") > row(L"Prompt counter"));
   REQUIRE(row(L"╭") == 0);

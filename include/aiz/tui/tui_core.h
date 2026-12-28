@@ -215,7 +215,7 @@ struct BenchDevice {
   std::string name;
   std::vector<BenchEntry> tests;
   bool collapsed = false;
-  std::string selectedBackend;  // Retain the column when moving to a header or another device.
+  std::string selectedBackend{};  // Retain the column when moving to a header or another device.
 };
 
 struct BenchCursor {

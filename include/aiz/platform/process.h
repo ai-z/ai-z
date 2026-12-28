@@ -12,7 +12,7 @@ using ProcessId = std::uint32_t;
 struct ProcessInfo {
   ProcessId pid = 0;
   std::string name;
-  std::string cmdline;
+  std::string cmdline{};
   std::uint64_t cpuJiffies = 0;
   std::uint64_t memoryBytes = 0;
   std::uint64_t startTicks = 0;  // OS creation time, used only to detect PID reuse.
