@@ -107,7 +107,8 @@ struct FileTail {
 };
 
 struct Server {
-  Samples slots, metrics;
+  Samples metrics;
+  SlotHistory slots;
   FileTail file;
   std::unique_ptr<Journal> journal;
   Timings last;
@@ -116,7 +117,7 @@ struct Server {
   std::string detected;
   Clock::time_point refreshModel{}, retryMetrics{}, retrySlots{};
 
-  InferenceTelemetry poll(const Target& t, const InferenceConfig& cfg, std::stop_token stop) {
+  InferenceTelemetry poll(const Target& t, const InferenceConfig& cfg, std::stop_token stop, const Monitor::Fetch& fetch) {
     InferenceTelemetry row;
     row.engine = t.engine.empty() ? detected : t.engine;
     row.pid = t.pid;
@@ -124,15 +125,22 @@ struct Server {
     if (t.pid && !t.endpoint.empty()) row.address = t.endpoint.substr(t.endpoint.rfind(':'));
     const auto now = [] { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); };
     if (!t.endpoint.empty()) {
-      const auto request = [&](const char* path) { return get(t.endpoint + path, stop); };
+      const auto request = [&](const char* path) { return fetch(t.endpoint + path, stop); };
       if (t.metrics && row.engine != "Ollama" && Clock::now() >= retryMetrics) {
         auto body = request("/metrics");
-        if (readMetrics(body, now(), metrics, row, cfg)) row.source = "metrics";
+        const bool recognized = readMetrics(body, now(), metrics, row, cfg);
+        if (slots.observeStart(metrics.start)) {
+          model.clear();
+          modelLimit.reset();
+          last = {};
+          refreshModel = retryMetrics = retrySlots = {};
+        }
+        if (recognized) row.source = "metrics";
         else if (row.engine == "llama.cpp") retryMetrics = Clock::now() + std::chrono::seconds(30);
       }
       if (t.slots && (row.engine.empty() || row.engine == "llama.cpp") && Clock::now() >= retrySlots) {
         auto body = request("/slots");
-        if (readSlots(body, now(), slots, row))
+        if (readSlots(body, now(), slots.samples, row))
           row.source = row.source.empty() ? "slots" : "slots + metrics";
         else if (!row.source.empty()) retrySlots = Clock::now() + std::chrono::seconds(10);
       }
@@ -216,7 +224,7 @@ struct Monitor::Impl {
   }
 };
 
-Monitor::Monitor() : impl_(std::make_unique<Impl>()) {}
+Monitor::Monitor(Fetch fetch) : fetch_(fetch ? std::move(fetch) : Fetch(get)), impl_(std::make_unique<Impl>()) {}
 Monitor::~Monitor() = default;
 
 std::vector<InferenceTelemetry> Monitor::sample(const InferenceConfig& cfg, std::stop_token stop) {
@@ -244,7 +252,7 @@ std::vector<InferenceTelemetry> Monitor::sample(const InferenceConfig& cfg, std:
 #if defined(AI_Z_PLATFORM_LINUX)
     if (added && target.journal) it->second.journal = openJournal(target);
 #endif
-    auto row = it->second.poll(target, target.pid ? InferenceConfig{} : cfg, stop);
+    auto row = it->second.poll(target, target.pid ? InferenceConfig{} : cfg, stop, fetch_);
     row.id = key;
     result.push_back(std::move(row));
   }

@@ -109,7 +109,8 @@ public:
 // One server per instance. Empty or malformed responses break the corresponding
 // baseline, so a later scrape cannot attribute work across a gap.
 class InferenceSampler {
-    aiz::inference::Samples metrics_, slots_;
+    aiz::inference::Samples metrics_;
+    aiz::inference::SlotHistory slots_;
     std::optional<double> lastTimestamp_;
 
 public:
@@ -123,7 +124,6 @@ public:
 
         // readMetrics replaces its baseline. Stage a combined scrape until we
         // know that both bodies can come from the same server.
-        const auto previousStart = metrics_.start;
         aiz::inference::Samples next;
         if (!changedClock) {
             if (slots.empty()) next = std::move(metrics_);
@@ -135,11 +135,11 @@ public:
                 throw py::value_error("slots can only be combined with llama.cpp metrics");
             row.source = "metrics";
         }
-        const bool restarted = previousStart && next.start && previousStart != next.start;
+        slots_.observeStart(next.start);
         metrics_ = std::move(next);
         lastTimestamp_ = timestamp;
-        if (slots.empty() || changedClock || restarted) slots_ = {};
-        if (!slots.empty() && aiz::inference::readSlots(slots, now, slots_, row)) {
+        if (slots.empty() || changedClock) slots_.samples = {};
+        if (!slots.empty() && aiz::inference::readSlots(slots, now, slots_.samples, row)) {
             row.source = row.source.empty() ? "slots" : "slots + metrics";
         }
         if (row.source.empty()) return {};

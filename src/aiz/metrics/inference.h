@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <stop_token>
@@ -39,6 +40,21 @@ struct Samples {
   std::optional<double> start;
 };
 
+// A restarted server can reuse the same slot and task numbers. Keep its last
+// known identity across a missing metrics scrape, even with /slots still live.
+struct SlotHistory {
+  Samples samples;
+  std::optional<double> start;
+
+  bool observeStart(std::optional<double> current) {
+    if (!current) return false;
+    const bool restarted = start && current != start;
+    start = current;
+    if (restarted) samples = {};
+    return restarted;
+  }
+};
+
 bool readSlots(std::string_view body, double now, Samples& previous, InferenceTelemetry& out);
 bool readMetrics(std::string_view body, double now, Samples& previous, InferenceTelemetry& out,
                  const InferenceConfig& cfg = {});
@@ -61,10 +77,12 @@ std::unique_ptr<Journal> openJournal(const Target& target);
 // A single worker owns the sources, offsets, journal cursors and counter baselines.
 class Monitor {
 public:
-  Monitor();
+  using Fetch = std::function<std::string(const std::string&, std::stop_token)>;
+  explicit Monitor(Fetch fetch = {});
   ~Monitor();
   std::vector<InferenceTelemetry> sample(const InferenceConfig& cfg, std::stop_token stop = {});
 private:
+  Fetch fetch_;
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
