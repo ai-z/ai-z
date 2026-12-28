@@ -7,7 +7,6 @@
 #include "../metrics/gpu_inventory.h"
 #include "../metrics/intel_gpu.h"
 
-#include <aiz/dyn/cuda.h>
 #include <aiz/metrics/amd_adlx.h>
 #include <aiz/metrics/intel_igcl.h>
 #include <aiz/metrics/windows_d3dkmt.h>
@@ -248,25 +247,6 @@ static std::string vendorNameFromId(std::uint32_t vendorId) {
   }
 }
 
-static std::string probeCudaVersion() {
-  std::string err;
-  const auto* cu = dyn::cuda::api(&err);
-  if (!cu) return kUnknown;
-  if (!cu->cuInit || !cu->cuDriverGetVersion) return kUnknown;
-  if (cu->cuInit(0) != dyn::cuda::CUDA_SUCCESS) return kUnknown;
-
-  int v = 0;
-  if (cu->cuDriverGetVersion(&v) != dyn::cuda::CUDA_SUCCESS || v <= 0) return kUnknown;
-  const int major = v / 1000;
-  const int minor = (v % 1000) / 10;
-  return std::to_string(major) + "." + std::to_string(minor);
-}
-
-static std::string probeNvmlVersion() {
-  if (auto v = readNvmlLibraryVersion()) return *v;
-  return kUnknown;
-}
-
 static std::string probeGpuName() {
   if (auto n = readNvmlGpuNameForGpu(0)) return *n;
   return kUnknown;
@@ -376,8 +356,7 @@ HardwareInfo HardwareInfo::probe() {
   const auto inventory = inventoryFor(dxgiGpus);
   info.perGpuLines = hw::probeNvidiaGpus(inventory.nvmlCount());
   info.vramSummary = hw::nvmlVramSummary();
-  info.cudaVersion = probeCudaVersion();
-  info.nvmlVersion = probeNvmlVersion();
+  hw::populateNvidiaVersions(info);
   info.driverDetails = driverStatus();
   info.rocmVersion = kUnknown;
   info.openclVersion = kUnknown;

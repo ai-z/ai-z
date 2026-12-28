@@ -24,7 +24,6 @@
 
 #include <dlfcn.h>
 
-#include <aiz/dyn/cuda.h>
 #include <aiz/metrics/nvidia_nvml.h>
 #include "../metrics/amd_smi.h"
 #include "../dyn/opencl_library.h"
@@ -42,29 +41,6 @@ static std::string trim(std::string s) {
   while (!s.empty() && isSpace(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
   while (!s.empty() && isSpace(static_cast<unsigned char>(s.back()))) s.pop_back();
   return s;
-}
-
-static std::string normalizeOpenCLPlatformVersion(std::string s) {
-  s = trim(std::move(s));
-  if (s.rfind("OpenCL ", 0) == 0) s = trim(s.substr(std::string("OpenCL ").size()));
-  if (s.empty()) return std::string(kUnknown);
-
-  std::istringstream iss(s);
-  std::vector<std::string> parts;
-  std::string tok;
-  while (iss >> tok) parts.push_back(tok);
-
-  if (parts.empty()) return std::string(kUnknown);
-  if (parts.size() == 1) return parts[0];
-
-  std::ostringstream oss;
-  oss << parts[0] << " (";
-  for (std::size_t i = 1; i < parts.size(); ++i) {
-    if (i != 1) oss << ' ';
-    oss << parts[i];
-  }
-  oss << ')';
-  return oss.str();
 }
 
 static std::optional<std::string> readFirstMatch(const char* path, const std::string& prefix) {
@@ -203,25 +179,6 @@ static std::string probeKernelVersion() {
   return runCommand("uname -r 2>/dev/null").value_or(kUnknown);
 }
 
-static std::string probeCudaVersion() {
-  std::string err;
-  const auto* cu = dyn::cuda::api(&err);
-  if (!cu) return kUnknown;
-  if (!cu->cuInit || !cu->cuDriverGetVersion) return kUnknown;
-  if (cu->cuInit(0) != dyn::cuda::CUDA_SUCCESS) return kUnknown;
-
-  int v = 0;
-  if (cu->cuDriverGetVersion(&v) != dyn::cuda::CUDA_SUCCESS || v <= 0) return kUnknown;
-  const int major = v / 1000;
-  const int minor = (v % 1000) / 10;
-  return std::to_string(major) + "." + std::to_string(minor);
-}
-
-static std::string probeNvmlVersion() {
-  if (auto v = readNvmlLibraryVersion()) return *v;
-  return kUnknown;
-}
-
 static std::string probeRocmVersion() {
   if (const char* root = std::getenv("ROCM_PATH"); root && *root == '/') {
     auto version = dyn::rocmVersionAt(std::filesystem::path(root) / "lib");
@@ -231,17 +188,31 @@ static std::string probeRocmVersion() {
   return version.empty() ? kUnknown : version;
 }
 
-static std::string probeOpenCLVersion() {
-  // Prefer OpenCL ICD loader if present (no external tools needed).
-  // The hardware probe also builds without OpenCL headers.
-#ifndef AI_Z_ENABLE_OPENCL
-  using cl_int = int;
-  using cl_uint = unsigned int;
-  using cl_platform_id = void*;
-  constexpr cl_int CL_SUCCESS = 0;
-  constexpr cl_uint CL_PLATFORM_VERSION = 0x0901;
-#endif
+#if defined(AI_Z_ENABLE_OPENCL)
+static std::string normalizeOpenCLPlatformVersion(std::string s) {
+  s = trim(std::move(s));
+  if (s.rfind("OpenCL ", 0) == 0) s = trim(s.substr(std::string("OpenCL ").size()));
+  if (s.empty()) return std::string(kUnknown);
 
+  std::istringstream iss(s);
+  std::vector<std::string> parts;
+  std::string tok;
+  while (iss >> tok) parts.push_back(tok);
+
+  if (parts.empty()) return std::string(kUnknown);
+  if (parts.size() == 1) return parts[0];
+
+  std::ostringstream oss;
+  oss << parts[0] << " (";
+  for (std::size_t i = 1; i < parts.size(); ++i) {
+    if (i != 1) oss << ' ';
+    oss << parts[i];
+  }
+  oss << ')';
+  return oss.str();
+}
+
+static std::string probeOpenCLVersion() {
   using clGetPlatformIDs_t = cl_int (*)(cl_uint, cl_platform_id*, cl_uint*);
   using clGetPlatformInfo_t = cl_int (*)(cl_platform_id, cl_uint, std::size_t, void*, std::size_t*);
 
@@ -299,7 +270,11 @@ static std::string probeOpenCLVersion() {
   }
   return kUnknown;
 }
+#else
+static std::string probeOpenCLVersion() { return kUnknown; }
+#endif
 
+#if defined(AI_Z_ENABLE_VULKAN)
 static std::string fmtVulkanVersion(std::uint32_t v) {
   const std::uint32_t major = (v >> 22) & 0x3ff;
   const std::uint32_t minor = (v >> 12) & 0x3ff;
@@ -339,6 +314,9 @@ static std::string probeVulkanVersion() {
   }
   return kUnknown;
 }
+#else
+static std::string probeVulkanVersion() { return kUnknown; }
+#endif
 
 static std::string probeCpuName() {
   auto v = readFirstMatch("/proc/cpuinfo", "model name\t: ");
@@ -931,8 +909,7 @@ HardwareInfo HardwareInfo::probe() {
   info.perDiskLines = probePerDiskLinesLinux();
   info.vramSummary = hw::nvmlVramSummary();
   appendDrmGpuDetails(info, inventory);
-  info.cudaVersion = probeCudaVersion();
-  info.nvmlVersion = probeNvmlVersion();
+  hw::populateNvidiaVersions(info);
   info.rocmVersion = probeRocmVersion();
   info.openclVersion = probeOpenCLVersion();
   info.vulkanVersion = probeVulkanVersion();

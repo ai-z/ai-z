@@ -2,7 +2,9 @@
 #include "../src/aiz/metrics/npu_windows.h"
 
 #include <aiz/bench/factory.h>
+#include <aiz/dyn/cuda.h>
 #include <aiz/dyn/onnxruntime.h>
+#include <aiz/hw/hardware_info.h>
 #include <aiz/metrics/cpu_random.h>
 
 TEST_CASE("The public random CPU collector links from the core library") {
@@ -30,6 +32,19 @@ TEST_CASE("Unsupported benchmark factories never report a successful measurement
 #endif
   REQUIRE(aiz::makeOrtCpuMemoryBandwidthBenchmark()->isAvailable());
 }
+
+#if !defined(AI_Z_ENABLE_CUDA) && !defined(AI_Z_ENABLE_NVML) && !defined(AI_Z_ENABLE_OPENCL) && !defined(AI_Z_ENABLE_VULKAN)
+TEST_CASE("Minimal builds keep disabled drivers out of hardware reports") {
+  std::string reason;
+  REQUIRE(!aiz::dyn::cuda::api(&reason));
+  REQUIRE(reason.find("disabled") != std::string::npos);
+  const auto info = aiz::HardwareInfo::probe();
+  REQUIRE(info.cudaVersion == "--");
+  REQUIRE(info.nvmlVersion == "--");
+  REQUIRE(info.openclVersion == "--");
+  REQUIRE(info.vulkanVersion == "--");
+}
+#endif
 
 TEST_CASE("Windows NPU names and capability hints stay scoped to the PCI vendor") {
   using namespace aiz;

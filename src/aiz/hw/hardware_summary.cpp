@@ -1,11 +1,23 @@
 #include "hardware_summary.h"
 #include "../metrics/nvidia_counters.h"
 
+#include <aiz/dyn/cuda.h>
 #include <aiz/metrics/npu_info.h>
+#include <aiz/metrics/nvidia_nvml.h>
 #include <iomanip>
 #include <sstream>
 
 namespace aiz {
+
+void hw::populateNvidiaVersions(HardwareInfo& info) {
+  info.nvmlVersion = readNvmlLibraryVersion().value_or("--");
+  info.cudaVersion = "--";
+  // The loader initializes the driver and requires cuDriverGetVersion.
+  const auto* cu = dyn::cuda::api(nullptr);
+  int version = 0;
+  if (cu && cu->cuDriverGetVersion(&version) == dyn::cuda::CUDA_SUCCESS && version > 0)
+    info.cudaVersion = std::to_string(version / 1000) + "." + std::to_string((version % 1000) / 10);
+}
 
 std::string hw::nvmlVramSummary() {
   const auto totals = nvml::summary();
