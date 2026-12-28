@@ -1,12 +1,11 @@
 #include "ncurses_bench_rows.h"
 
-#include <aiz/bench/factory.h>
+#include "../hw/cpu_identity.h"
 #include <aiz/i18n.h>
 #include <ftxui/screen/string.hpp>
 #include <ftxui/screen/terminal.hpp>
 #include "../bench/gpu_benchmarks.h"
 #include "ncurses_bench.h"
-#include "ncurses_probe.h"
 #include "tui_widgets.h"
 
 #include <algorithm>
@@ -22,28 +21,17 @@
 
 namespace aiz::ncurses {
 
-void buildBenchRows(BenchmarkView& view, const HardwareInfo& hw, unsigned int gpuCount,
-                    const GpuInventory& inventory, const std::vector<std::string>& fallbackNames) {
-  const auto names = parseGpuNames(hw, gpuCount);
-  for (unsigned int i = 0; i < gpuCount; ++i) {
-    const auto* device = inventory.device(i);
-    std::string name = device && !device->name.empty() ? device->name : names[i];
-    if (name == "GPU" + std::to_string(i)) {
-      name = i < fallbackNames.size() ? fallbackNames[i] : "";
-    }
-    BenchDevice gpu{"GPU " + std::to_string(i), name, {}};
-    for (auto& spec : makeGpuBenchmarks(i, inventory, gpuCount)) gpu.tests.emplace_back(std::move(spec));
+void buildBenchRows(BenchmarkView& view, const GpuInventory& inventory, const std::string& cpuName) {
+  for (auto& device : bench::catalog(inventory, cpuName)) {
+    auto label = device.kind == bench::DevicePlan::Kind::Gpu ? "GPU " + std::to_string(device.index) : "CPU";
+    BenchDevice row{std::move(label), std::move(device.name), {}};
     // Preserve the factory's backend order within each measurement.
-    std::stable_sort(gpu.tests.begin(), gpu.tests.end(), [](const auto& a, const auto& b) {
-      return a.spec.metric < b.spec.metric;
+    std::stable_sort(device.tests.begin(), device.tests.end(), [](const auto& a, const auto& b) {
+      return a.metric < b.metric;
     });
-    view.devices.push_back(std::move(gpu));
+    for (auto& spec : device.tests) row.tests.emplace_back(std::move(spec));
+    view.devices.push_back(std::move(row));
   }
-
-  BenchDevice cpu{"CPU", hw.cpuName, {}};
-  cpu.tests.emplace_back(BenchSpec{BenchMetric::MatMul, "CPU", makeOrtCpuMatMulBenchmark()});
-  cpu.tests.emplace_back(BenchSpec{BenchMetric::Memory, "CPU", makeOrtCpuMemoryBandwidthBenchmark()});
-  view.devices.push_back(std::move(cpu));
   for (int d = 0; d < static_cast<int>(view.devices.size()); ++d) {
     const auto& tests = view.devices[d].tests;
     for (int i = 0; i < static_cast<int>(tests.size()); ++i) {
@@ -80,7 +68,7 @@ std::string runBenchmarkTable() {
   showProgress(std::wstring(i18n::tr(i18n::MsgId::BenchDetecting)));
   const auto inventory = detectBenchmarkGpus();
   BenchmarkView view;
-  buildBenchRows(view, HardwareInfo::probe(), inventory.size(), inventory, {});
+  buildBenchRows(view, inventory, hw::cpuIdentity().name);
   std::jthread worker;
   benchRun(worker, view, true, [&] { showProgress(benchmarkProgressText(view)); });
   if (worker.joinable()) worker.join();

@@ -1,6 +1,8 @@
 #include "gpu_benchmarks.h"
 #include "gpu_devices.h"
 
+#include <aiz/metrics/gpu_sampler.h>
+
 namespace aiz {
 #ifdef AI_Z_HAS_LEVEL_ZERO_BENCH
 GpuBenchmarks makeLevelZeroBenchmarks(const bench::GpuIdentity& target, bool singleGpu);
@@ -9,7 +11,8 @@ GpuBenchmarks makeLevelZeroBenchmarks(const bench::GpuIdentity& target, bool sin
 GpuBenchmarks makeHipBenchmarks(const std::string& pciSlot);
 #endif
 
-GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, unsigned gpuCount) {
+static GpuBenchmarks testsFor(unsigned index, const GpuInventory& inventory, unsigned gpuCount,
+                              std::string_view nvmlPci) {
   GpuBenchmarks tests;
   const auto* device = inventory.device(index);
   bench::GpuIdentity target;
@@ -18,7 +21,7 @@ GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, u
     target.luid = device->luid;
   } else if (index < inventory.nvmlCount) {
     target.vendor = GpuVendor::Nvidia;
-    if (auto slot = readNvmlPciBusIdForGpu(index)) target.pci = bench::parsePciAddress(*slot);
+    target.pci = bench::parsePciAddress(nvmlPci);
   }
   const bool amd = target.vendor == GpuVendor::Amd;
   const bool useCuda = target.vendor == GpuVendor::Nvidia || target.vendor == GpuVendor::Unknown;
@@ -58,6 +61,31 @@ GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, u
       tests.push_back({metric, "CUDA", makeCudaCompute(cuda, metric)});
   }
   return tests;
+}
+
+GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, unsigned gpuCount) {
+  const auto pci = index < inventory.nvmlCount ? readNvmlPciBusIdForGpu(index) : std::nullopt;
+  return testsFor(index, inventory, gpuCount, pci.value_or(""));
+}
+
+std::vector<bench::DevicePlan> bench::catalog(const GpuInventory& inventory, std::string cpuName) {
+  std::vector<DevicePlan> devices;
+  for (unsigned i = 0; i < inventory.size(); ++i) {
+    auto gpu = gpuMetadata(inventory, i);
+#if defined(AI_Z_PLATFORM_LINUX)
+    if (const auto* device = inventory.device(i); device && device->name.empty()) {
+      auto details = readDrmGpuDetails(inventory, i);
+      if (!details.name.empty()) gpu.name = std::move(details.name);
+    }
+#endif
+    devices.push_back({DevicePlan::Kind::Gpu, i, std::move(gpu.name),
+                       testsFor(i, inventory, inventory.size(), gpu.pciSlotName)});
+  }
+  if (cpuName.empty()) cpuName = "unknown";
+  auto& cpu = devices.emplace_back(DevicePlan{DevicePlan::Kind::Cpu, 0, std::move(cpuName), {}});
+  cpu.tests.push_back({BenchMetric::MatMul, "CPU", makeOrtCpuMatMulBenchmark()});
+  cpu.tests.push_back({BenchMetric::Memory, "CPU", makeOrtCpuMemoryBandwidthBenchmark()});
+  return devices;
 }
 
 }  // namespace aiz

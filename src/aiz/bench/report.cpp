@@ -1,7 +1,7 @@
 #include <aiz/bench/report.h>
 
 #include <aiz/bench/bench.h>
-#include <aiz/bench/factory.h>
+#include "benchmark_metric.h"
 #include "benchmark_runner.h"
 #include "gpu_benchmarks.h"
 #include "../metrics/gpu_inventory.h"
@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -24,11 +23,6 @@
 
 namespace aiz {
 namespace {
-struct BenchRowInternal {
-  std::string title;
-  std::optional<BenchSpec> test;
-};
-
 std::string escapeHtml(std::string_view in) {
   std::string out;
   out.reserve(in.size());
@@ -57,13 +51,6 @@ std::string formatTimestamp(std::time_t t, const char* fmt) {
   return oss.str();
 }
 
-std::string resultPlaceholder(const std::string& name) {
-  if (name.find("PCIe") != std::string::npos || name.find("PCI") != std::string::npos) return "-- GB/s";
-  if (name.find("FP") != std::string::npos || name.find("FLOPS") != std::string::npos) return "-- GFLOPS";
-  if (name.find("INT") != std::string::npos) return "-- GOPS";
-  return "--";
-}
-
 std::string htmlFromResult(const std::string& text) {
   std::string esc = escapeHtml(text);
   std::string out;
@@ -76,72 +63,6 @@ std::string htmlFromResult(const std::string& text) {
     }
   }
   return out;
-}
-
-static bool startsWithAscii(const std::string& s, const std::string& prefix) {
-  return s.size() >= prefix.size() && s.compare(0, prefix.size(), prefix) == 0;
-}
-
-std::vector<std::string> parseGpuNamesFromHw(const HardwareInfo& hw, unsigned int gpuCount) {
-  std::vector<std::string> names;
-  names.resize(gpuCount, std::string("unknown"));
-
-  for (const auto& line : hw.perGpuLines) {
-    if (line.empty() || std::isspace(static_cast<unsigned char>(line.front()))) continue;
-    if (!startsWithAscii(line, "GPU")) continue;
-    const std::size_t colon = line.find(':');
-    if (colon == std::string::npos) continue;
-    const std::string idxStr = line.substr(3, colon - 3);
-    unsigned int idx = 0;
-    bool ok = !idxStr.empty();
-    for (char ch : idxStr) {
-      if (!std::isdigit(static_cast<unsigned char>(ch))) { ok = false; break; }
-      idx = idx * 10 + static_cast<unsigned int>(ch - '0');
-    }
-    if (!ok || idx >= gpuCount) continue;
-    std::string name = line.substr(colon + 1);
-    while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front()))) name.erase(name.begin());
-    if (!name.empty()) names[idx] = std::move(name);
-  }
-
-  if (gpuCount == 1 && !hw.gpuName.empty()) {
-    names[0] = hw.gpuName;
-  }
-
-  return names;
-}
-
-std::vector<BenchRowInternal> buildBenchRows(const HardwareInfo& hw, const GpuInventory& inventory) {
-  const auto gpuCount = inventory.size();
-  std::vector<BenchRowInternal> rows;
-
-  auto addHeader = [&](const std::string& title) {
-    rows.push_back(BenchRowInternal{title, std::nullopt});
-  };
-
-  auto addBench = [&](BenchSpec test) {
-    rows.push_back(BenchRowInternal{test.title(), std::move(test)});
-  };
-
-  const std::vector<std::string> gpuNames = parseGpuNamesFromHw(hw, gpuCount);
-
-  for (unsigned int gi = 0; gi < gpuCount; ++gi) {
-    std::string gpuName = (gi < gpuNames.size()) ? gpuNames[gi] : std::string("unknown");
-    const auto* device = inventory.device(gi);
-    if (device && !device->name.empty()) gpuName = device->name;
-    addHeader("GPU" + std::to_string(gi) + " - " + gpuName);
-    for (auto& test : makeGpuBenchmarks(gi, inventory, gpuCount)) addBench(std::move(test));
-  }
-
-  if (gpuCount == 0) {
-    addHeader("GPU0 - (no GPU detected)");
-  }
-
-  addHeader("CPU0 - " + (hw.cpuName.empty() ? std::string("unknown") : hw.cpuName));
-  addBench({BenchMetric::MatMul, "CPU", makeOrtCpuMatMulBenchmark()});
-  addBench({BenchMetric::Memory, "CPU", makeOrtCpuMemoryBandwidthBenchmark()});
-
-  return rows;
 }
 
 }  // namespace
@@ -185,7 +106,11 @@ static std::optional<std::string> writeReportIn(const std::string& directory,
       continue;
     }
 
-    std::string result = row.result.empty() ? resultPlaceholder(row.title) : row.result;
+    std::string result = row.result;
+    if (result.empty()) {
+      result = "--";
+      if (row.measurement) result += std::string(" ") + bench::describe(row.measurement->metric).unit();
+    }
     out << "<tr><td>" << escapeHtml(row.title) << "</td><td class=\"result\">" << htmlFromResult(result)
         << "</td></tr>\n";
   }
@@ -234,23 +159,25 @@ std::optional<std::string> bench::saveReport(const std::string& prefix, const st
 
 std::optional<BenchReport> bench::runReportIn(const std::string& directory, ProgressCallback progress) {
   const HardwareInfo hw = HardwareInfo::probe();
-  std::vector<BenchRowInternal> rows = buildBenchRows(hw, detectBenchmarkGpus());
-
-  const auto total = std::count_if(rows.begin(), rows.end(), [](const auto& row) { return row.test.has_value(); });
+  const auto inventory = detectBenchmarkGpus();
+  const auto devices = catalog(inventory, hw.cpuName);
+  std::size_t total = 0;
+  for (const auto& device : devices) total += device.tests.size();
   std::size_t current = 0;
-  std::string device;
   BenchReport report;
   report.hardwareLines = hw.toLines();
-  for (const auto& row : rows) {
-    if (!row.test) {
-      device = row.title;
-      report.rows.push_back({row.title, true, {}});
-      continue;
+  if (!inventory.size()) report.rows.push_back({"GPU0 - (no GPU detected)", true, {}});
+  for (const auto& device : devices) {
+    const auto kind = device.kind == DevicePlan::Kind::Gpu ? "GPU" : "CPU";
+    const auto heading = kind + std::to_string(device.index) + " - " + device.name;
+    report.rows.push_back({heading, true, {}});
+    for (const auto& test : device.tests) {
+      auto title = test.title();
+      ++current;
+      if (progress) progress(current, total, heading, title);
+      auto measurement = measure(test);
+      report.rows.push_back({std::move(title), false, measurement.displayText(), std::move(measurement)});
     }
-    ++current;
-    if (progress) progress(current, total, device, row.title);
-    auto measurement = bench::measure(*row.test);
-    report.rows.push_back({row.title, false, measurement.displayText(), std::move(measurement)});
   }
 
   const auto path = writeReportIn(directory, report.rows, report.hardwareLines);

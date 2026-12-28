@@ -426,7 +426,6 @@ if (AI_Z_BUILD_CLI)
     src/aiz/benchmark_cli.cpp
     src/aiz/tui/tui_frame.cpp
     src/aiz/tui/tui_benchmarks.cpp
-    src/aiz/tui/ncurses_probe.cpp
     src/aiz/tui/ncurses_bench.cpp
     src/aiz/tui/ncurses_bench_rows.cpp
   )

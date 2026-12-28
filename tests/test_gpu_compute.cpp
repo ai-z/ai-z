@@ -387,3 +387,22 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
       requireMatrix && std::string_view(requireMatrix) == "1") REQUIRE(matrices == 3);
 }
 }  // namespace
+
+TEST_CASE("The benchmark catalog uses typed adapter identities and a single CPU suite") {
+  aiz::LinuxGpuDevice device;
+  device.vendor = aiz::GpuVendor::Intel;
+  device.name = "GPU4: Example (A:B) - Model";
+  device.pciSlotName = "0000:ab:00.0";
+  const auto catalog = aiz::bench::catalog({0, {device}}, "CPU0: Example");
+  REQUIRE(catalog.size() == 2);
+  REQUIRE(catalog[0].kind == aiz::bench::DevicePlan::Kind::Gpu);
+  REQUIRE(catalog[0].index == 0);
+  REQUIRE(catalog[0].name == device.name);
+  REQUIRE(!catalog[0].tests.empty());
+  REQUIRE(catalog[1].kind == aiz::bench::DevicePlan::Kind::Cpu);
+  REQUIRE(catalog[1].name == "CPU0: Example");
+  REQUIRE(catalog[1].tests.size() == 2);
+  REQUIRE(catalog[1].tests[0].metric == aiz::BenchMetric::MatMul);
+  REQUIRE(catalog[1].tests[1].metric == aiz::BenchMetric::Memory);
+  REQUIRE(aiz::bench::catalog({0, {}}, "").size() == 1);
+}

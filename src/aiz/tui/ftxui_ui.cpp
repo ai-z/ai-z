@@ -35,7 +35,7 @@
 #include <vector>
 
 // Reuse the existing helpers from the ncurses implementation.
-#include "ncurses_probe.h"
+#include "../hw/cpu_identity.h"
 #include "demo_sampler.h"
 #include "../metrics/polling.h"
 #include "ncurses_bench.h"
@@ -472,36 +472,12 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   }
 
   const auto inventory = debugMode ? GpuInventory{0, {}} : detectGpus();
-  const auto nvmlCount = inventory.nvmlCount;
-  const auto& linuxGpus = inventory.drm;
-  const unsigned gpuCount = debugMode ? DemoSampler::gpuCount : std::max(1u, inventory.size());
-  const bool detectedGpu = debugMode || inventory.size() != 0;
-
-  // Device names
-  const std::string cpuNameFast = ncurses::probeCpuNameFast();
-  const unsigned int probeGpuCount = nvmlCount > 0 ? nvmlCount : gpuCount;
-  std::vector<std::string> gpuNamesInit = ncurses::probeGpuNamesFast(probeGpuCount, nvmlCount > 0);
-  if (!ncurses::hasRealDeviceNames(gpuNamesInit)) {
-    std::vector<std::string> cudaNames = ncurses::probeGpuNamesCudaFast(probeGpuCount);
-    if (ncurses::hasRealDeviceNames(cudaNames)) gpuNamesInit = std::move(cudaNames);
+  const unsigned gpuCount = debugMode ? DemoSampler::gpuCount : inventory.size();
+  state.cpuDevice = debugMode ? "Demo CPU" : hw::cpuIdentity().name;
+  state.customGpuCount = gpuCount;
+  for (unsigned i = 0; i < gpuCount; ++i) {
+    state.gpuDeviceNames.push_back(debugMode ? "Demo GPU " + std::to_string(i) : gpuMetadata(inventory, i).name);
   }
-  if (nvmlCount > 0) {
-    for (const auto& device : linuxGpus) {
-      std::string name = device.name;
-      if (name.empty()) name = device.vendor == GpuVendor::Amd ? "AMD GPU" : "Intel GPU";
-      if (!device.pciSlotName.empty()) name += " (" + device.pciSlotName + ")";
-      gpuNamesInit.push_back(std::move(name));
-    }
-  }
-
-  if (!cpuNameFast.empty()) state.cpuDevice = cpuNameFast;
-  if (ncurses::hasRealDeviceNames(gpuNamesInit)) state.gpuDeviceNames = std::move(gpuNamesInit);
-  if (debugMode) {
-    state.cpuDevice = "Demo CPU";
-    state.gpuDeviceNames.clear();
-    for (unsigned int i = 0; i < gpuCount; ++i) state.gpuDeviceNames.push_back("Demo GPU " + std::to_string(i));
-  }
-  if (detectedGpu || ncurses::hasRealDeviceNames(state.gpuDeviceNames)) state.customGpuCount = gpuCount;
 
   auto screen = ftxui::ScreenInteractive::Fullscreen();
   std::atomic<bool> running{true};
@@ -511,7 +487,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     if (running) screen.PostEvent(ftxui::Event::Custom);
   };
   ncurses::GpuTelemetrySampler gpuSampler(gpuCount, inventory);
-  if (!debugMode && !envFlagSet("AI_Z_DISABLE_GPU_SAMPLER")) {
+  if (gpuCount && !debugMode && !envFlagSet("AI_Z_DISABLE_GPU_SAMPLER")) {
     gpuSampler.start([&](ncurses::GpuPoll poll) {
       std::lock_guard lock(stateMutex);
       publishGpu(state, cfg, std::move(poll));
@@ -530,11 +506,12 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       waitingForHardware = true;
       return;
     }
-    const auto count = detectedGpu || ncurses::hasRealDeviceNames(state.gpuDeviceNames) ? gpuCount : 0;
-    catalogThread = std::jthread([&, count, hw = hwCache, names = state.gpuDeviceNames] {
+    catalogThread = std::jthread([&, cpu = hwCache.cpuName] {
       BenchmarkView catalog;
       try {
-        ncurses::buildBenchRows(catalog, hw, count, inventory, names);
+        // Demo telemetry must never route a real benchmark to a synthetic adapter.
+        if (debugMode) ncurses::buildBenchRows(catalog, detectBenchmarkGpus(), cpu);
+        else ncurses::buildBenchRows(catalog, inventory, cpu);
       } catch (...) {
         catalog.devices.clear();
       }
@@ -554,11 +531,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     if (!hwCache.cpuName.empty() && hwCache.cpuName != "--" && hwCache.cpuName != "unknown") {
       state.cpuDevice = hwCache.cpuName;
     }
-    if (!ncurses::hasRealDeviceNames(state.gpuDeviceNames)) {
-      auto names = ncurses::parseGpuNames(hwCache, gpuCount);
-      if (ncurses::hasRealDeviceNames(names)) state.gpuDeviceNames = std::move(names);
-    }
-    if (ncurses::hasRealDeviceNames(state.gpuDeviceNames)) state.customGpuCount = gpuCount;
   };
   auto refreshHardware = [&]() {
     if (state.hardware.refreshing) return;
