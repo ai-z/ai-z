@@ -65,6 +65,8 @@ jobs:
         run: |
           cd build-ci
           cpack -G DEB
+          dpkg-deb --extract ./*.deb "$RUNNER_TEMP/ai-z-deb"
+          cmp ../LICENSE "$RUNNER_TEMP/ai-z-deb/usr/share/doc/ai-z/LICENSE"
 
       - name: Package and test portable Linux binary
         run: ./packaging/linux/portable.sh build-ci dist
