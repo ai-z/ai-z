@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.16)
+project(aiz_consumer_test LANGUAGES CXX)
+find_package(aiz CONFIG REQUIRED)
+add_executable(consumer consumer.cpp)
+target_link_libraries(consumer PRIVATE aiz::sdk)
+enable_testing()
+add_test(NAME installed-consumer COMMAND consumer)
+if (TARGET aiz::ai-z-probe)
+  add_custom_command(TARGET consumer POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    $<TARGET_FILE:aiz::ai-z-probe> $<TARGET_FILE_DIR:consumer> VERBATIM)
+endif()

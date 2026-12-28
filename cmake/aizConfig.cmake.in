@@ -1,0 +1,18 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+if ("@AI_Z_SDK_FIND_SHADERC_CONFIG@")
+  find_dependency(shaderc CONFIG)
+endif()
+if ("@AI_Z_SDK_FIND_SHADERC_LIBRARY@" AND NOT TARGET aiz_shaderc_library)
+  find_library(aiz_shaderc_location NAMES shaderc_shared shaderc_combined shaderc)
+  if (NOT aiz_shaderc_location)
+    set(aiz_FOUND FALSE)
+    set(aiz_NOT_FOUND_MESSAGE "This build of AI-Z requires shaderc")
+    return()
+  endif()
+  add_library(aiz_shaderc_library UNKNOWN IMPORTED)
+  set_target_properties(aiz_shaderc_library PROPERTIES IMPORTED_LOCATION "${aiz_shaderc_location}")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/aizTargets.cmake")
+check_required_components(aiz)

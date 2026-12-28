@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+from pathlib import Path
 from typing import Callable, ClassVar, Literal, NoReturn, overload
 from ._benchmarks import BenchmarkInfo, BenchmarkResult
 
@@ -437,11 +438,11 @@ def sample_ram() -> RamUsage | None: ...
 
 @overload
 def _benchmarks(
-    device: str, gpu: int | None, backend: str, metrics: list[str],
-    run: Literal[False], progress: None, report: Literal[False],
-) -> tuple[list[BenchmarkInfo], str]: ...
+    device: str, gpu: int | None, backend: str, metrics: list[str] | None,
+    run: Literal[False], progress: None, report: None,
+) -> list[BenchmarkInfo]: ...
 @overload
 def _benchmarks(
-    device: str, gpu: int | None, backend: str, metrics: list[str],
-    run: Literal[True], progress: Callable[[int, int, str, str, str], None] | None, report: bool,
-) -> tuple[list[BenchmarkResult], str]: ...
+    device: str, gpu: int | None, backend: str, metrics: list[str] | None,
+    run: Literal[True], progress: Callable[[int, int, str, str, str], None] | None, report: Path | None,
+) -> list[BenchmarkResult]: ...

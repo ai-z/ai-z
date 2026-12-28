@@ -6,6 +6,7 @@
 #include <cmath>
 #include <ctime>
 #include <exception>
+#include <filesystem>
 #include <new>
 #include <utility>
 
@@ -56,6 +57,8 @@ inline BenchMeasurement measure(const BenchSpec& spec) {
   if (available) outcome = run(*spec.benchmark);
   return {spec.metric, spec.backend, spec.version, available, std::move(outcome)};
 }
+
+void writeNewReport(const std::filesystem::path& path, const std::string& contents);
 
 // Create a distinct HTML file even if another export uses the same prefix.
 std::optional<std::string> saveReport(const std::string& prefix, const std::string& contents);

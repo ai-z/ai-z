@@ -33,33 +33,21 @@ class BenchmarkResult(BenchmarkInfo):
     summary: str
 
 
-_BACKENDS = {name.lower(): name for name in ("CPU", "CUDA", "ROCm", "OpenCL", "Vulkan", "oneAPI")}
-_BACKENDS["hip"] = "ROCm"
-
-
 def _filters(
     device: Optional[str], gpu: Optional[int], backend: Optional[str], metrics: Optional[Sequence[str]],
-) -> tuple[str, Optional[int], str, list[str]]:
-    if device is not None and (not isinstance(device, str) or device.lower() not in ("gpu", "cpu")):
+) -> tuple[str, Optional[int], str, Optional[list[str]]]:
+    if device is not None and (not isinstance(device, str) or not device):
         raise ValueError("device must be 'cpu' or 'gpu'")
-    kind = device.lower() if device else ""
-    if gpu is not None:
-        if type(gpu) is not int or not 0 <= gpu <= 0xFFFFFFFF:
-            raise ValueError("gpu must be a non-negative 32-bit integer")
-        if kind == "cpu":
-            raise ValueError("gpu cannot be combined with device='cpu'")
-        kind = "gpu"
-    if backend is not None and (not isinstance(backend, str) or backend.lower() not in _BACKENDS):
-        raise ValueError("backend must be one of " + ", ".join(_BACKENDS))
-    keys = []
+    if gpu is not None and (type(gpu) is not int or not 0 <= gpu <= 0xFFFFFFFF):
+        raise ValueError("gpu must be a non-negative 32-bit integer")
+    if backend is not None and (not isinstance(backend, str) or not backend):
+        raise ValueError("backend must be a backend name")
     if metrics is not None:
-        if isinstance(metrics, str) or not isinstance(metrics, Sequence) or not metrics:
+        if isinstance(metrics, str) or not isinstance(metrics, Sequence):
             raise ValueError("metrics must be a non-empty sequence of metric names")
-        for key in metrics:
-            if not isinstance(key, str):
-                raise ValueError("each metric must be a string")
-            keys.append(key.lower())
-    return kind, gpu, _BACKENDS[backend.lower()] if backend else "", keys
+        if any(not isinstance(key, str) for key in metrics):
+            raise ValueError("each metric must be a string")
+    return device or "", gpu, backend or "", list(metrics) if metrics is not None else None
 
 
 def list_benchmarks(
@@ -74,8 +62,7 @@ def list_benchmarks(
     Accepts the same filters as benchmark(). Unavailable entries include a reason
     in error. A valid selection with no matching catalog entries returns [].
     """
-    entries, _ = _benchmarks(*_filters(device, gpu, backend, metrics), False, None, False)
-    return entries
+    return _benchmarks(*_filters(device, gpu, backend, metrics), False, None, None)
 
 
 def benchmark(
@@ -101,10 +88,4 @@ def benchmark(
     if progress is not None and not callable(progress):
         raise TypeError("progress must be callable")
     path = Path(report_path) if report_path is not None else None
-    if path is not None and path.exists():
-        raise FileExistsError(path)
-    results, html = _benchmarks(*filters, True, progress, path is not None)
-    if path is not None:
-        with path.open("x", encoding="utf-8") as output:
-            output.write(html)
-    return results
+    return _benchmarks(*filters, True, progress, path)

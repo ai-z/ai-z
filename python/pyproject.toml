@@ -49,6 +49,7 @@ wheel.packages = ["aiz"]
 [tool.scikit-build.sdist.force-include]
 "../CMakeLists.txt" = "core/CMakeLists.txt"
 "../include" = "core/include"
+"../cmake" = "core/cmake"
 "../src" = "core/src"
 "../third_party/level_zero" = "core/third_party/level_zero"
 "../third_party/onnxruntime" = "core/third_party/onnxruntime"

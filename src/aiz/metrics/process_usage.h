@@ -1,20 +1,14 @@
 #pragma once
 
+#include <aiz/metrics/process_list.h>
 #include "amd_process.h"
 #include "gpu_inventory.h"
 #include <span>
 
 namespace aiz::metrics {
 
-struct ProcessGpuUsage {
-  unsigned index;
-  std::optional<double> utilPct, vramUsedGiB, gttUsedGiB;
-};
-
-struct UserProcess {
-  CpuProcessInfo cpu;
-  std::vector<ProcessGpuUsage> gpus;
-};
+using aiz::ProcessGpuUsage;
+using aiz::UserProcess;
 
 std::vector<UserProcess> joinProcesses(std::vector<CpuProcessInfo> processes,
                                        std::span<const AmdProcessInfo> amd,

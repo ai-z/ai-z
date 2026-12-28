@@ -217,3 +217,13 @@ if (AI_Z_PLATFORM_LINUX AND AI_Z_ONNXRUNTIME_INCLUDE_DIR)
       "AI_Z_TEST_ORT=$<TARGET_FILE:ort-fixture>;AI_Z_ONNXRUNTIME_PATH=$<TARGET_FILE:${library}>")
   endforeach()
 endif()
+
+if (TARGET aiz-sdk)
+  target_link_libraries(ai-z-tests PRIVATE aiz-sdk nlohmann_json::nlohmann_json)
+  target_sources(ai-z-tests PRIVATE test_sdk.cpp)
+  add_test(NAME ai-z-sdk-install COMMAND "${CMAKE_COMMAND}"
+    "-DBUILD_DIR=${PROJECT_BINARY_DIR}" "-DCONFIG=$<IF:$<BOOL:$<CONFIG>>,$<CONFIG>,Release>"
+    "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}" "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+    "-DCOMPILER=${CMAKE_CXX_COMPILER}" "-DTOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}" "-DVCPKG_DIR=${VCPKG_INSTALLED_DIR}"
+    "-DTRIPLET=${VCPKG_TARGET_TRIPLET}" -P "${CMAKE_CURRENT_LIST_DIR}/sdk_install.cmake")
+endif()
