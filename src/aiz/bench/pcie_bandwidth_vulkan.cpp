@@ -4,6 +4,7 @@
 #ifdef AI_Z_ENABLE_VULKAN
 
 #include "gpu_devices.h"
+#include "vulkan_helpers.h"
 
 #include <vulkan/vulkan.h>
 
@@ -21,36 +22,9 @@
 namespace aiz {
 namespace {
 
-static const ::aiz::dyn::vulkan::Api* vkApi(std::string& err) {
-  const auto* vk = ::aiz::dyn::vulkan::api(&err);
-  return vk;
-}
-
-static std::string vkErrToString(VkResult r) {
-  switch (r) {
-    case VK_SUCCESS: return "VK_SUCCESS";
-    case VK_NOT_READY: return "VK_NOT_READY";
-    case VK_TIMEOUT: return "VK_TIMEOUT";
-    case VK_EVENT_SET: return "VK_EVENT_SET";
-    case VK_EVENT_RESET: return "VK_EVENT_RESET";
-    case VK_INCOMPLETE: return "VK_INCOMPLETE";
-    case VK_ERROR_OUT_OF_HOST_MEMORY: return "VK_ERROR_OUT_OF_HOST_MEMORY";
-    case VK_ERROR_OUT_OF_DEVICE_MEMORY: return "VK_ERROR_OUT_OF_DEVICE_MEMORY";
-    case VK_ERROR_INITIALIZATION_FAILED: return "VK_ERROR_INITIALIZATION_FAILED";
-    case VK_ERROR_DEVICE_LOST: return "VK_ERROR_DEVICE_LOST";
-    case VK_ERROR_MEMORY_MAP_FAILED: return "VK_ERROR_MEMORY_MAP_FAILED";
-    case VK_ERROR_LAYER_NOT_PRESENT: return "VK_ERROR_LAYER_NOT_PRESENT";
-    case VK_ERROR_EXTENSION_NOT_PRESENT: return "VK_ERROR_EXTENSION_NOT_PRESENT";
-    case VK_ERROR_FEATURE_NOT_PRESENT: return "VK_ERROR_FEATURE_NOT_PRESENT";
-    case VK_ERROR_INCOMPATIBLE_DRIVER: return "VK_ERROR_INCOMPATIBLE_DRIVER";
-    default: break;
-  }
-  return "VK_ERROR(" + std::to_string(static_cast<int>(r)) + ")";
-}
-
 static bool findQueueFamily(VkPhysicalDevice phys, uint32_t& qfamOut) {
   std::string err;
-  const auto* vk = vkApi(err);
+  const auto* vk = dyn::vulkan::api(&err);
   if (!vk) return false;
 
   uint32_t count = 0;
@@ -66,7 +40,7 @@ static bool findQueueFamily(VkPhysicalDevice phys, uint32_t& qfamOut) {
 
 static std::optional<uint32_t> findMemType(VkPhysicalDevice phys, uint32_t typeBits, VkMemoryPropertyFlags want) {
   std::string err;
-  const auto* vk = vkApi(err);
+  const auto* vk = dyn::vulkan::api(&err);
   if (!vk) return std::nullopt;
 
   VkPhysicalDeviceMemoryProperties mp{};
@@ -84,7 +58,7 @@ static std::optional<uint32_t> findMemType(VkPhysicalDevice phys, uint32_t typeB
 
 static bool supportsTransfer(VkPhysicalDevice pd) {
   std::string err;
-  const auto* vk = vkApi(err);
+  const auto* vk = dyn::vulkan::api(&err);
   if (!vk) return false;
   VkPhysicalDeviceProperties props{};
   vk->vkGetPhysicalDeviceProperties(pd, &props);
@@ -116,7 +90,7 @@ static bool createBuffer(VkDevice dev,
                          VkMemoryPropertyFlags memProps,
                          BufferAlloc& out,
                          std::string& err) {
-  const auto* vk = vkApi(err);
+  const auto* vk = dyn::vulkan::api(&err);
   if (!vk) return false;
 
   VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -126,7 +100,7 @@ static bool createBuffer(VkDevice dev,
 
   VkResult r = vk->vkCreateBuffer(dev, &bci, nullptr, &out.buf);
   if (r != VK_SUCCESS) {
-    err = "vkCreateBuffer failed: " + vkErrToString(r);
+    err = "vkCreateBuffer failed: " + bench::vkErrToString(r);
     return false;
   }
 
@@ -146,7 +120,7 @@ static bool createBuffer(VkDevice dev,
   mai.memoryTypeIndex = *mt;
   r = vk->vkAllocateMemory(dev, &mai, nullptr, &out.mem);
   if (r != VK_SUCCESS) {
-    err = "vkAllocateMemory failed: " + vkErrToString(r);
+    err = "vkAllocateMemory failed: " + bench::vkErrToString(r);
     vk->vkDestroyBuffer(dev, out.buf, nullptr);
     out.buf = VK_NULL_HANDLE;
     return false;
@@ -154,7 +128,7 @@ static bool createBuffer(VkDevice dev,
 
   r = vk->vkBindBufferMemory(dev, out.buf, out.mem, 0);
   if (r != VK_SUCCESS) {
-    err = "vkBindBufferMemory failed: " + vkErrToString(r);
+    err = "vkBindBufferMemory failed: " + bench::vkErrToString(r);
     vk->vkFreeMemory(dev, out.mem, nullptr);
     vk->vkDestroyBuffer(dev, out.buf, nullptr);
     out.mem = VK_NULL_HANDLE;
@@ -178,7 +152,7 @@ public:
 
   BenchResult run() override {
     std::string err;
-    const auto* vk = vkApi(err);
+    const auto* vk = dyn::vulkan::api(&err);
     if (!vk) return BenchResult{false, err};
 
     if (!isAvailable()) return {false, "No matching Vulkan GPU with separate host and device memory"};
@@ -202,7 +176,7 @@ public:
     VkDevice dev{};
     auto r = vk->vkCreateDevice(pd, &dci, nullptr, &dev);
     if (r != VK_SUCCESS) {
-      return BenchResult{false, "vkCreateDevice failed: " + vkErrToString(r)};
+      return BenchResult{false, "vkCreateDevice failed: " + bench::vkErrToString(r)};
     }
 
     VkQueue q{};
@@ -215,7 +189,7 @@ public:
     r = vk->vkCreateCommandPool(dev, &cpci, nullptr, &pool);
     if (r != VK_SUCCESS) {
       vk->vkDestroyDevice(dev, nullptr);
-      return BenchResult{false, "vkCreateCommandPool failed: " + vkErrToString(r)};
+      return BenchResult{false, "vkCreateCommandPool failed: " + bench::vkErrToString(r)};
     }
 
     VkCommandBufferAllocateInfo cbai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
@@ -227,7 +201,7 @@ public:
     if (r != VK_SUCCESS) {
       vk->vkDestroyCommandPool(dev, pool, nullptr);
       vk->vkDestroyDevice(dev, nullptr);
-      return BenchResult{false, "vkAllocateCommandBuffers failed: " + vkErrToString(r)};
+      return BenchResult{false, "vkAllocateCommandBuffers failed: " + bench::vkErrToString(r)};
     }
 
     constexpr VkDeviceSize bytes = 256ull * 1024ull * 1024ull;
@@ -259,7 +233,7 @@ public:
       vk->vkDestroyBuffer(dev, staging.buf, nullptr);
       vk->vkDestroyCommandPool(dev, pool, nullptr);
       vk->vkDestroyDevice(dev, nullptr);
-      return BenchResult{false, "vkMapMemory failed: " + vkErrToString(r)};
+      return BenchResult{false, "vkMapMemory failed: " + bench::vkErrToString(r)};
     }
     std::memset(mapped, 0, bytes);
 

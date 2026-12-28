@@ -3,6 +3,7 @@
 #ifdef AI_Z_ENABLE_OPENCL
 
 #include "gpu_devices.h"
+#include "opencl_helpers.h"
 #include "gpu_memory.h"
 #include "gpu_memory_kernel.h"
 
@@ -22,46 +23,6 @@
 namespace aiz {
 namespace {
 namespace vram = bench::vram;
-
-static std::string clErrToString(cl_int e) {
-  switch (e) {
-    case CL_SUCCESS: return "CL_SUCCESS";
-    case CL_DEVICE_NOT_FOUND: return "CL_DEVICE_NOT_FOUND";
-    case CL_DEVICE_NOT_AVAILABLE: return "CL_DEVICE_NOT_AVAILABLE";
-    case CL_COMPILER_NOT_AVAILABLE: return "CL_COMPILER_NOT_AVAILABLE";
-    case CL_MEM_OBJECT_ALLOCATION_FAILURE: return "CL_MEM_OBJECT_ALLOCATION_FAILURE";
-    case CL_OUT_OF_RESOURCES: return "CL_OUT_OF_RESOURCES";
-    case CL_OUT_OF_HOST_MEMORY: return "CL_OUT_OF_HOST_MEMORY";
-    case CL_BUILD_PROGRAM_FAILURE: return "CL_BUILD_PROGRAM_FAILURE";
-    case CL_INVALID_VALUE: return "CL_INVALID_VALUE";
-    default: break;
-  }
-  return "CL_ERROR(" + std::to_string(static_cast<int>(e)) + ")";
-}
-
-static std::optional<double> eventSeconds(cl_event ev, std::string& err) {
-  const auto* cl = ::aiz::dyn::opencl::api(&err);
-  if (!cl) return std::nullopt;
-
-  cl_ulong start = 0;
-  cl_ulong end = 0;
-  cl_int e = cl->clGetEventProfilingInfo(ev, CL_PROFILING_COMMAND_START, sizeof(start), &start, nullptr);
-  if (e != CL_SUCCESS) {
-    err = "clGetEventProfilingInfo(START) failed: " + clErrToString(e);
-    return std::nullopt;
-  }
-  e = cl->clGetEventProfilingInfo(ev, CL_PROFILING_COMMAND_END, sizeof(end), &end, nullptr);
-  if (e != CL_SUCCESS) {
-    err = "clGetEventProfilingInfo(END) failed: " + clErrToString(e);
-    return std::nullopt;
-  }
-  if (end <= start) {
-    err = "profiling timestamps invalid";
-    return std::nullopt;
-  }
-  const double ns = static_cast<double>(end - start);
-  return ns * 1e-9;
-}
 
 constexpr char source[] = R"CLC(
 #if defined(FP16) && !defined(EMULATE)
@@ -234,20 +195,14 @@ public:
     Resources res{cl};
     cl_int e = CL_SUCCESS;
     res.context = cl.clCreateContext(nullptr, 1, &dev, nullptr, nullptr, &e);
-    if (!res.context || e != CL_SUCCESS) return {false, "clCreateContext: " + clErrToString(e)};
-#if defined(CL_VERSION_2_0)
-    if (cl.clCreateCommandQueueWithProperties) {
-      const cl_queue_properties props[] = {CL_QUEUE_PROPERTIES, CL_QUEUE_PROFILING_ENABLE, 0};
-      res.queue = cl.clCreateCommandQueueWithProperties(res.context, dev, props, &e);
-    }
-#endif
-    if (!res.queue) res.queue = cl.clCreateCommandQueue(res.context, dev, CL_QUEUE_PROFILING_ENABLE, &e);
-    if (!res.queue || e != CL_SUCCESS) return {false, "clCreateCommandQueue: " + clErrToString(e)};
+    if (!res.context || e != CL_SUCCESS) return {false, "clCreateContext: " + bench::clErrToString(e)};
+    res.queue = bench::profilingQueue(cl, res.context, dev, e);
+    if (!res.queue || e != CL_SUCCESS) return {false, "clCreateCommandQueue: " + bench::clErrToString(e)};
 
     const bool memory = vram::isMemory(metric_);
     const char* src = memory ? vram::kernel : source;
     res.program = cl.clCreateProgramWithSource(res.context, 1, &src, nullptr, &e);
-    if (!res.program || e != CL_SUCCESS) return {false, "clCreateProgramWithSource: " + clErrToString(e)};
+    if (!res.program || e != CL_SUCCESS) return {false, "clCreateProgramWithSource: " + bench::clErrToString(e)};
     // Relaxed math allowed the compiler to collapse the old constant FP32 loop.
     std::string options = memory ? "" : std::string("-D") + bench::metricName(metric_);
     if (halfEmu) options += " -DEMULATE";
@@ -269,28 +224,28 @@ public:
       cl.clGetProgramBuildInfo(res.program, dev, CL_PROGRAM_BUILD_LOG, 0, nullptr, &size);
       std::string log(size, '\0');
       if (size) cl.clGetProgramBuildInfo(res.program, dev, CL_PROGRAM_BUILD_LOG, size, log.data(), nullptr);
-      return {false, "clBuildProgram: " + clErrToString(e) + " " + log.c_str()};
+      return {false, "clBuildProgram: " + bench::clErrToString(e) + " " + log.c_str()};
     }
 
     res.kernel = cl.clCreateKernel(res.program, memory ? "bandwidth" : "compute", &e);
-    if (!res.kernel || e != CL_SUCCESS) return {false, "clCreateKernel: " + clErrToString(e)};
+    if (!res.kernel || e != CL_SUCCESS) return {false, "clCreateKernel: " + bench::clErrToString(e)};
     const std::size_t global = bench::workItems;
     const vram::Plan plan(metric_, memory ? bufferLimit(cl, dev) : 0);
     res.buffer = cl.clCreateBuffer(res.context, memory ? CL_MEM_READ_WRITE : CL_MEM_WRITE_ONLY,
                                    memory ? plan.bytes() : global * sizeof(cl_uint), nullptr, &e);
-    if (!res.buffer || e != CL_SUCCESS) return {false, "clCreateBuffer: " + clErrToString(e)};
+    if (!res.buffer || e != CL_SUCCESS) return {false, "clCreateBuffer: " + bench::clErrToString(e)};
     e = cl.clSetKernelArg(res.kernel, 0, sizeof(res.buffer), &res.buffer);
-    if (e != CL_SUCCESS) return {false, "clSetKernelArg: " + clErrToString(e)};
+    if (e != CL_SUCCESS) return {false, "clSetKernelArg: " + bench::clErrToString(e)};
     if (memory) {
       res.scratch = cl.clCreateBuffer(res.context, CL_MEM_WRITE_ONLY, plan.scratchBytes(), nullptr, &e);
-      if (!res.scratch || e != CL_SUCCESS) return {false, "clCreateBuffer: " + clErrToString(e)};
+      if (!res.scratch || e != CL_SUCCESS) return {false, "clCreateBuffer: " + bench::clErrToString(e)};
       e = cl.clSetKernelArg(res.kernel, 1, sizeof(res.scratch), &res.scratch);
       if (e == CL_SUCCESS) e = cl.clSetKernelArg(res.kernel, 3, sizeof(plan.passes), &plan.passes);
       if (e == CL_SUCCESS && plan.mode != vram::write) {
         e = cl.clSetKernelArg(res.kernel, 2, sizeof(vram::write), &vram::write);
         if (e == CL_SUCCESS)
           e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, nullptr, 0, nullptr, nullptr);
-        if (e != CL_SUCCESS) return {false, "OpenCL memory initialization: " + clErrToString(e)};
+        if (e != CL_SUCCESS) return {false, "OpenCL memory initialization: " + bench::clErrToString(e)};
       }
       if (e == CL_SUCCESS) e = cl.clSetKernelArg(res.kernel, 2, sizeof(plan.mode), &plan.mode);
     } else {
@@ -304,14 +259,14 @@ public:
           e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, nullptr, 0, nullptr, nullptr);
         if (e == CL_SUCCESS)
           e = cl.clEnqueueReadBuffer(res.queue, res.buffer, CL_TRUE, 0, sizeof(bits), &bits, 0, nullptr, nullptr);
-        if (e != CL_SUCCESS) return {false, "OpenCL FP16 probe: " + clErrToString(e)};
+        if (e != CL_SUCCESS) return {false, "OpenCL FP16 probe: " + bench::clErrToString(e)};
         if (!bench::halfProbeVerified(bits)) return {false, "OpenCL FP16 rounding verification failed"};
       }
       const cl_float factor = bench::multiplier(metric_);
       e = cl.clSetKernelArg(res.kernel, 1, sizeof(cl_uint), &bench::iterations);
       if (e == CL_SUCCESS) e = cl.clSetKernelArg(res.kernel, 2, sizeof(factor), &factor);
     }
-    if (e != CL_SUCCESS) return {false, "clSetKernelArg: " + clErrToString(e)};
+    if (e != CL_SUCCESS) return {false, "clSetKernelArg: " + bench::clErrToString(e)};
 
     const auto timing = bench::measureKernels([&](int dispatches) {
       double total = 0;
@@ -319,13 +274,13 @@ public:
         cl_event event{};
         e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, nullptr, 0, nullptr, &event);
         if (e != CL_SUCCESS || !event) {
-          err = "clEnqueueNDRangeKernel: " + clErrToString(e);
+          err = "clEnqueueNDRangeKernel: " + bench::clErrToString(e);
           return 0.0;
         }
         e = cl.clWaitForEvents(1, &event);
-        auto seconds = e == CL_SUCCESS ? eventSeconds(event, err) : std::nullopt;
+        auto seconds = e == CL_SUCCESS ? bench::eventSeconds(cl, event, err) : std::nullopt;
         cl.clReleaseEvent(event);
-        if (e != CL_SUCCESS) err = "clWaitForEvents: " + clErrToString(e);
+        if (e != CL_SUCCESS) err = "clWaitForEvents: " + bench::clErrToString(e);
         if (!seconds) return 0.0;
         total += *seconds;
       }
@@ -338,7 +293,7 @@ public:
       for (std::size_t i = 0; i < samples.size(); ++i) {
         e = cl.clEnqueueReadBuffer(res.queue, buffer, CL_TRUE, plan.sampleOffset(i), sizeof(samples[i]),
                                    samples[i].data(), 0, nullptr, nullptr);
-        if (e != CL_SUCCESS) return {false, "clEnqueueReadBuffer: " + clErrToString(e)};
+        if (e != CL_SUCCESS) return {false, "clEnqueueReadBuffer: " + bench::clErrToString(e)};
       }
       return vram::result(plan, timing, samples);
     }
@@ -346,7 +301,7 @@ public:
     for (std::size_t i = 0; i < sample.size(); ++i) {
       e = cl.clEnqueueReadBuffer(res.queue, res.buffer, CL_TRUE, bench::sampleId(i) * sizeof(sample[i]),
                                  sizeof(sample[i]), &sample[i], 0, nullptr, nullptr);
-      if (e != CL_SUCCESS) return {false, "clEnqueueReadBuffer: " + clErrToString(e)};
+      if (e != CL_SUCCESS) return {false, "clEnqueueReadBuffer: " + bench::clErrToString(e)};
     }
     return bench::computeResult(metric_, timing, sample, halfEmu || (bench::integer(metric_) && !dot8));
   }

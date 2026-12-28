@@ -406,3 +406,41 @@ TEST_CASE("The benchmark catalog uses typed adapter identities and a single CPU 
   REQUIRE(catalog[1].tests[1].metric == aiz::BenchMetric::Memory);
   REQUIRE(aiz::bench::catalog({0, {}}, "").size() == 1);
 }
+
+#if defined(AI_Z_ENABLE_OPENCL)
+#include "../src/aiz/bench/opencl_helpers.h"
+
+namespace {
+cl_ulong eventStart = 0, eventEnd = 0;
+cl_int CL_API_CALL profilingStub(cl_event, cl_profiling_info key, size_t, void* output, size_t*) {
+  if (eventStart == 0) return CL_PROFILING_INFO_NOT_AVAILABLE;
+  *static_cast<cl_ulong*>(output) = key == CL_PROFILING_COMMAND_START ? eventStart : eventEnd;
+  return CL_SUCCESS;
+}
+}  // namespace
+
+TEST_CASE("OpenCL timing rejects unreadable, reversed and empty event intervals") {
+  aiz::dyn::opencl::Api cl;
+  cl.clGetEventProfilingInfo = profilingStub;
+  std::string error;
+  eventStart = 0;
+  REQUIRE(!aiz::bench::eventSeconds(cl, nullptr, error));
+  REQUIRE(error.find("CL_PROFILING_INFO_NOT_AVAILABLE") != std::string::npos);
+  eventStart = 2000;
+  eventEnd = 1999;
+  REQUIRE(!aiz::bench::eventSeconds(cl, nullptr, error));
+  eventEnd = 2000;
+  REQUIRE(!aiz::bench::eventSeconds(cl, nullptr, error));
+  eventEnd += 1000000000;
+  REQUIRE(aiz::bench::eventSeconds(cl, nullptr, error) == 1.0);
+}
+#endif
+
+#if defined(AI_Z_ENABLE_VULKAN)
+#include "../src/aiz/bench/vulkan_helpers.h"
+
+TEST_CASE("Vulkan benchmark failures identify the driver result") {
+  REQUIRE(aiz::bench::vkErrToString(VK_ERROR_DEVICE_LOST) == "VK_ERROR_DEVICE_LOST");
+  REQUIRE(aiz::bench::vkErrToString(static_cast<VkResult>(-13)) == "VK_ERROR(-13)");
+}
+#endif

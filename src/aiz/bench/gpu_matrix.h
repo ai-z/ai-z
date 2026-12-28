@@ -22,7 +22,7 @@ struct Plan {
   static constexpr unsigned items = n * n / (32 * 2);
   BenchMetric metric;
   unsigned subgroup = 0;  // Zero selects standard column-major BLAS layout.
-  bool integer() const { return metric == BenchMetric::GemmInt8; }
+  bool integer() const { return bench::integer(metric); }
   unsigned depth() const { return integer() ? 32 : 16; }
   unsigned steps() const { return n / depth(); }
   unsigned bytes() const { return integer() ? 1 : 2; }
