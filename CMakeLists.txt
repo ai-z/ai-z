@@ -120,6 +120,7 @@ set(AI_Z_CORE_SOURCES
   src/aiz/dyn/onnxruntime.cpp
   src/aiz/hw/amd_specs.cpp
   src/aiz/hw/nvidia_specs.cpp
+  src/aiz/hw/hardware_summary.cpp
   src/aiz/metrics/cpu_usage.cpp
   src/aiz/metrics/cpu_random.cpp
   src/aiz/metrics/disk_bandwidth.cpp

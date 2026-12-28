@@ -45,6 +45,8 @@ struct HardwareInfo {
   // NPU-related info
   std::string npuSummary;  // e.g., "Intel AI Boost (Meteor Lake)" or "AMD Ryzen AI"
 
+  std::vector<std::string> driverDetails;  // Platform-specific driver status captured at probe time.
+
   // Preformatted for UI rendering.
   std::vector<std::string> toLines() const;
 

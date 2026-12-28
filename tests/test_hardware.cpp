@@ -389,3 +389,21 @@ TEST_CASE("Long names, instruction sets and device lists remain reachable on sma
 }
 
 }  // namespace
+
+TEST_CASE("Hardware text preserves driver status and the original device sections without probing") {
+  HardwareInfo hw;
+  hw.driverDetails = {"ADLX: fixture", "IGCL: fixture"};
+  hw.perGpuLines = {"GPU0: Example", " Driver: test"};
+  hw.perNpuLines = {"NPU0: Example"};
+  hw.perNicLines = {"NIC0: Example"};
+  hw.perDiskLines = {"Disk0: Example"};
+  const auto lines = hw.toLines();
+  REQUIRE(lines[4] == "NVML: --");
+  REQUIRE(lines[5] == "ADLX: fixture");
+  REQUIRE(lines[6] == "IGCL: fixture");
+  REQUIRE(lines[7] == "ROCm: --");
+  REQUIRE(lines[lines.size() - 7] == "GPU0: Example");
+  REQUIRE(lines[lines.size() - 4] == "NPU0: Example");
+  REQUIRE(lines.back() == "Disk0: Example");
+  REQUIRE(hw.toLines() == lines);
+}

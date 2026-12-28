@@ -1,7 +1,7 @@
 #include <aiz/hw/hardware_info.h>
 #include "cpu_identity.h"
 #include "../platform/linux/subprocess.h"
-#include "../metrics/nvidia_counters.h"
+#include "hardware_summary.h"
 #include "amd_specs.h"
 #include "intel_specs_linux.h"
 #include "nvidia_specs.h"
@@ -26,7 +26,6 @@
 
 #include <aiz/dyn/cuda.h>
 #include <aiz/metrics/nvidia_nvml.h>
-#include <aiz/metrics/npu_info.h>
 #include "../metrics/amd_smi.h"
 #include "../dyn/opencl_library.h"
 #include "../dyn/rocm_library.h"
@@ -223,23 +222,6 @@ static std::string probeCudaVersion() {
 
 static std::string probeNvmlVersion() {
   if (auto v = readNvmlLibraryVersion()) return *v;
-  return kUnknown;
-}
-
-static std::string probeVramSummary() {
-  // NVIDIA: use NVML (no external tools).
-  if (const auto t = nvml::summary()) {
-    const double total = t->totalGiB.value_or(0);
-    if (total > 0.0) {
-      std::ostringstream oss;
-      oss.setf(std::ios::fixed);
-      oss.precision(1);
-      oss << total << " GiB";
-      if (t->devices > 1) oss << " (" << t->devices << " GPUs)";
-      return oss.str();
-    }
-  }
-
   return kUnknown;
 }
 
@@ -927,97 +909,6 @@ static std::string probeGpuDriver() {
   return kUnknown;
 }
 
-static std::pair<std::string, std::vector<std::string>> probeNpuInfo() {
-  std::string summary;
-  std::vector<std::string> lines;
-
-  auto npuResult = probeNpuDevices();
-
-  if (npuResult.status != NpuStatus::Available || npuResult.devices.empty()) {
-    return {kUnknown, {}};
-  }
-
-  // Build summary from first device
-  if (!npuResult.devices.empty()) {
-    summary = npuResult.devices[0].name;
-    if (npuResult.devices.size() > 1) {
-      summary += " (+" + std::to_string(npuResult.devices.size() - 1) + " more)";
-    }
-  }
-
-  // Build per-NPU lines
-  for (std::size_t i = 0; i < npuResult.devices.size(); ++i) {
-    const auto& npu = npuResult.devices[i];
-    lines.push_back("NPU" + std::to_string(i) + ": " + npu.name);
-    for (const auto& detail : npu.detailLines) {
-      lines.push_back(detail);
-    }
-  }
-
-  return {summary, lines};
-}
-
-std::vector<std::string> HardwareInfo::toLines() const {
-  const bool hasPerGpu = !perGpuLines.empty();
-  const bool hasPerNic = !perNicLines.empty();
-  const bool hasPerDisk = !perDiskLines.empty();
-  const std::string indent = " ";
-  std::vector<std::string> lines;
-  lines.reserve(48);
-
-  lines.push_back("OS: " + (osPretty.empty() ? std::string(kUnknown) : osPretty));
-  lines.push_back("Kernel: " + (kernelVersion.empty() ? std::string(kUnknown) : kernelVersion));
-
-  // Requested: these should be under OS/KERNEL and before CPU.
-  lines.push_back("GPU Driver: " + (gpuDriver.empty() ? std::string(kUnknown) : gpuDriver));
-  lines.push_back("CUDA: " + (cudaVersion.empty() ? std::string(kUnknown) : cudaVersion));
-  lines.push_back("NVML: " + (nvmlVersion.empty() ? std::string(kUnknown) : nvmlVersion));
-  lines.push_back("ROCm: " + (rocmVersion.empty() ? std::string(kUnknown) : rocmVersion));
-  lines.push_back("OpenCL platform: " + (openclVersion.empty() ? std::string(kUnknown) : openclVersion));
-  lines.push_back("Vulkan loader: " + (vulkanVersion.empty() ? std::string(kUnknown) : vulkanVersion));
-
-  // Requested: a space after those before CPU.
-  lines.push_back(std::string());
-
-  lines.push_back("CPU: " + (cpuName.empty() ? std::string(kUnknown) : cpuName));
-  lines.push_back(indent + "Physical cores: " + (cpuPhysicalCores.empty() ? std::string(kUnknown) : cpuPhysicalCores));
-  lines.push_back(indent + "Logical cores: " + (cpuLogicalCores.empty() ? std::string(kUnknown) : cpuLogicalCores));
-  lines.push_back(indent + "Cache L1: " + (cpuCacheL1.empty() ? std::string(kUnknown) : cpuCacheL1));
-  lines.push_back(indent + "Cache L2: " + (cpuCacheL2.empty() ? std::string(kUnknown) : cpuCacheL2));
-  lines.push_back(indent + "Cache L3: " + (cpuCacheL3.empty() ? std::string(kUnknown) : cpuCacheL3));
-  lines.push_back(indent + "Instructions: " + (cpuInstructions.empty() ? std::string(kUnknown) : cpuInstructions));
-  lines.push_back(indent + "RAM: " + (ramSummary.empty() ? std::string(kUnknown) : ramSummary));
-
-  // GPU hardware details after CPU/RAM.
-  lines.push_back(std::string());
-
-  if (!hasPerGpu) {
-    lines.push_back("GPU: " + (gpuName.empty() ? std::string(kUnknown) : gpuName));
-    lines.push_back("Memory: " + (vramSummary.empty() ? std::string(kUnknown) : vramSummary));
-  } else {
-    for (const auto& l : perGpuLines) lines.push_back(l);
-  }
-
-  // NPU (Neural Processing Unit) details after GPU.
-  const bool hasPerNpu = !perNpuLines.empty();
-  if (hasPerNpu) {
-    lines.push_back(std::string());
-    for (const auto& l : perNpuLines) lines.push_back(l);
-  } else if (!npuSummary.empty() && npuSummary != kUnknown) {
-    lines.push_back(std::string());
-    lines.push_back("NPU: " + npuSummary);
-  }
-
-  // Vulkan is shown in the OS/Kernel block.
-
-  // NICs/Disks go at the end; each entry is one line.
-  if (hasPerNic || hasPerDisk) lines.push_back(std::string());
-  for (const auto& l : perNicLines) lines.push_back(l);
-  for (const auto& l : perDiskLines) lines.push_back(l);
-
-  return lines;
-}
-
 hw::CpuIdentity hw::cpuIdentity() {
   return {probeCpuName(), probeCpuLogicalCores()};
 }
@@ -1041,7 +932,7 @@ HardwareInfo HardwareInfo::probe() {
   info.perGpuLines = hw::probeNvidiaGpus(inventory.nvmlCount);
   info.perNicLines = probePerNicLinesLinux();
   info.perDiskLines = probePerDiskLinesLinux();
-  info.vramSummary = probeVramSummary();
+  info.vramSummary = hw::nvmlVramSummary();
   appendDrmGpuDetails(info, inventory);
   info.cudaVersion = probeCudaVersion();
   info.nvmlVersion = probeNvmlVersion();
@@ -1049,11 +940,7 @@ HardwareInfo HardwareInfo::probe() {
   info.openclVersion = probeOpenCLVersion();
   info.vulkanVersion = probeVulkanVersion();
 
-  // Probe NPU (Intel/AMD Neural Processing Units)
-  auto [npuSummary, npuLines] = probeNpuInfo();
-  info.npuSummary = std::move(npuSummary);
-  info.perNpuLines = std::move(npuLines);
-
+  hw::populateNpus(info);
   return info;
 }
 

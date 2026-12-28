@@ -1,6 +1,6 @@
 #include <aiz/hw/hardware_info.h>
 #include "cpu_identity.h"
-#include "../metrics/nvidia_counters.h"
+#include "hardware_summary.h"
 #include "amd_specs.h"
 #include "nvidia_specs.h"
 #include "../bench/gpu_identity.h"
@@ -12,7 +12,6 @@
 #include <aiz/metrics/intel_igcl.h>
 #include <aiz/metrics/windows_d3dkmt.h>
 #include <aiz/metrics/nvidia_nvml.h>
-#include <aiz/metrics/npu_info.h>
 #include <aiz/platform/metrics/memory.h>
 
 #define WIN32_LEAN_AND_MEAN
@@ -288,21 +287,6 @@ static std::string probeGpuDriver() {
   return kUnknown;
 }
 
-static std::string probeVramSummary() {
-  if (const auto t = nvml::summary()) {
-    const double total = t->totalGiB.value_or(0);
-    if (total > 0.0) {
-      std::ostringstream oss;
-      oss.setf(std::ios::fixed);
-      oss.precision(1);
-      oss << total << " GiB";
-      if (t->devices > 1) oss << " (" << t->devices << " GPUs)";
-      return oss.str();
-    }
-  }
-  return kUnknown;
-}
-
 static void appendDxgiGpus(std::vector<std::string>& lines, const std::vector<DxgiGpuInfo>& gpus, unsigned index) {
   const bool hasNvml = index > 0;
   const std::string indent = " ";
@@ -353,20 +337,8 @@ static void appendDxgiGpus(std::vector<std::string>& lines, const std::vector<Dx
   }
 }
 
-std::vector<std::string> HardwareInfo::toLines() const {
-  const bool hasPerGpu = !perGpuLines.empty();
-  const bool hasPerNic = !perNicLines.empty();
-  const bool hasPerDisk = !perDiskLines.empty();
-  const std::string indent = " ";
+static std::vector<std::string> driverStatus() {
   std::vector<std::string> lines;
-  lines.reserve(48);
-
-  lines.push_back("OS: " + (osPretty.empty() ? std::string(kUnknown) : osPretty));
-  lines.push_back("Kernel: " + (kernelVersion.empty() ? std::string(kUnknown) : kernelVersion));
-
-  lines.push_back("GPU Driver: " + (gpuDriver.empty() ? std::string(kUnknown) : gpuDriver));
-  lines.push_back("CUDA: " + (cudaVersion.empty() ? std::string(kUnknown) : cudaVersion));
-  lines.push_back("NVML: " + (nvmlVersion.empty() ? std::string(kUnknown) : nvmlVersion));
   {
     const auto a = adlxAvailability();
     if (a.available) {
@@ -391,44 +363,6 @@ std::vector<std::string> HardwareInfo::toLines() const {
       else lines.push_back("IGCL: unavailable");
     }
   }
-  lines.push_back("ROCm: " + (rocmVersion.empty() ? std::string(kUnknown) : rocmVersion));
-  lines.push_back("OpenCL platform: " + (openclVersion.empty() ? std::string(kUnknown) : openclVersion));
-  lines.push_back("Vulkan loader: " + (vulkanVersion.empty() ? std::string(kUnknown) : vulkanVersion));
-
-  lines.push_back(std::string());
-
-  lines.push_back("CPU: " + (cpuName.empty() ? std::string(kUnknown) : cpuName));
-  lines.push_back(indent + "Physical cores: " + (cpuPhysicalCores.empty() ? std::string(kUnknown) : cpuPhysicalCores));
-  lines.push_back(indent + "Logical cores: " + (cpuLogicalCores.empty() ? std::string(kUnknown) : cpuLogicalCores));
-  lines.push_back(indent + "Cache L1: " + (cpuCacheL1.empty() ? std::string(kUnknown) : cpuCacheL1));
-  lines.push_back(indent + "Cache L2: " + (cpuCacheL2.empty() ? std::string(kUnknown) : cpuCacheL2));
-  lines.push_back(indent + "Cache L3: " + (cpuCacheL3.empty() ? std::string(kUnknown) : cpuCacheL3));
-  lines.push_back(indent + "Instructions: " + (cpuInstructions.empty() ? std::string(kUnknown) : cpuInstructions));
-  lines.push_back(indent + "RAM: " + (ramSummary.empty() ? std::string(kUnknown) : ramSummary));
-
-  lines.push_back(std::string());
-
-  if (!hasPerGpu) {
-    lines.push_back("GPU: " + (gpuName.empty() ? std::string(kUnknown) : gpuName));
-    lines.push_back("Memory: " + (vramSummary.empty() ? std::string(kUnknown) : vramSummary));
-  } else {
-    for (const auto& l : perGpuLines) lines.push_back(l);
-  }
-
-  // NPU (Neural Processing Unit) details after GPU.
-  const bool hasPerNpu = !perNpuLines.empty();
-  if (hasPerNpu) {
-    lines.push_back(std::string());
-    for (const auto& l : perNpuLines) lines.push_back(l);
-  } else if (!npuSummary.empty() && npuSummary != kUnknown) {
-    lines.push_back(std::string());
-    lines.push_back("NPU: " + npuSummary);
-  }
-
-  if (hasPerNic || hasPerDisk) lines.push_back(std::string());
-  for (const auto& l : perNicLines) lines.push_back(l);
-  for (const auto& l : perDiskLines) lines.push_back(l);
-
   return lines;
 }
 
@@ -453,9 +387,10 @@ HardwareInfo HardwareInfo::probe() {
   info.gpuDriver = probeGpuDriver();
   const unsigned nvmlCount = nvmlGpuCount().value_or(0);
   info.perGpuLines = hw::probeNvidiaGpus(nvmlCount);
-  info.vramSummary = probeVramSummary();
+  info.vramSummary = hw::nvmlVramSummary();
   info.cudaVersion = probeCudaVersion();
   info.nvmlVersion = probeNvmlVersion();
+  info.driverDetails = driverStatus();
   info.rocmVersion = kUnknown;
   info.openclVersion = kUnknown;
   info.vulkanVersion = kUnknown;
@@ -472,27 +407,7 @@ HardwareInfo HardwareInfo::probe() {
     info.gpuDriver = vendor.empty() ? std::string("windows") : vendor + " (windows)";
   }
 
-  // Probe NPU (Intel/AMD Neural Processing Units)
-  auto npuResult = probeNpuDevices();
-  if (npuResult.status == NpuStatus::Available && !npuResult.devices.empty()) {
-    // Build summary from first device
-    info.npuSummary = npuResult.devices[0].name;
-    if (npuResult.devices.size() > 1) {
-      info.npuSummary += " (+" + std::to_string(npuResult.devices.size() - 1) + " more)";
-    }
-
-    // Build per-NPU lines
-    for (std::size_t i = 0; i < npuResult.devices.size(); ++i) {
-      const auto& npu = npuResult.devices[i];
-      info.perNpuLines.push_back("NPU" + std::to_string(i) + ": " + npu.name);
-      for (const auto& detail : npu.detailLines) {
-        info.perNpuLines.push_back(detail);
-      }
-    }
-  } else {
-    info.npuSummary = kUnknown;
-  }
-
+  hw::populateNpus(info);
   return info;
 }
 
