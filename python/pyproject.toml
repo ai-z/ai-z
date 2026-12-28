@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "ai-z"
 version = "0.5.1"
-description = "Hardware metrics library for CPU, RAM, GPU telemetry on Linux"
+description = "Linux hardware telemetry and CPU and GPU benchmarks"
 readme = "README.md"
 license = "MIT"
 authors = [
@@ -27,7 +27,7 @@ classifiers = [
     "Topic :: System :: Hardware",
     "Topic :: System :: Monitoring",
 ]
-keywords = ["gpu", "cpu", "metrics", "telemetry", "nvidia", "amd", "monitoring", "hardware"]
+keywords = ["gpu", "cpu", "metrics", "telemetry", "nvidia", "amd", "monitoring", "hardware", "benchmarks"]
 requires-python = ">=3.9"
 
 [project.optional-dependencies]

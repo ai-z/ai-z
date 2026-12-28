@@ -13,7 +13,7 @@ python -m pip install --upgrade ai-z
 python -c "import aiz; print(aiz.__version__)"
 ```
 
-旧版 0.3.1 のコマンドを使っていた場合は、更新前に[単体版アプリ](installation.md)を別途インストールしてください。ダッシュボード、プロセス確認、ベンチマークにはアプリを使います。
+旧版 0.3.1 のコマンドを使っていた場合、ターミナルのダッシュボードを引き続き利用するには、更新前に[単体版アプリ](installation.md)を別途インストールしてください。
 
 ## 初めての計測 {#take-your-first-sample}
 
@@ -121,6 +121,23 @@ for _ in range(10):
 ```
 
 収集にも時間がかかるので実際の経過時間を使います。学習ループの前に一度初期化し、数ステップごとにステップ番号と測定値を記録します。
+
+## ベンチマークの実行 {#run-benchmarks}
+
+ベンチマーク API を使うには、開発版のリポジトリのルートで `python -m pip install ./python` を実行します。リリース済みの 0.5.1 にはこれらの関数がありません。次の例では負荷テストを実行せずに FP32 に対応する GPU バックエンドを調べてから、CPU のメモリコピーテストだけを実行します。
+
+```python
+import json
+import aiz
+
+for test in aiz.list_benchmarks(device="gpu", metrics=["fp32"]):
+    print(test["device"], test["backend"], test["error"] or "ready")
+
+results = aiz.benchmark(device="cpu", metrics=["memory"])
+print(json.dumps(results, indent=2, allow_nan=False))
+```
+
+インデックス 0 の GPU が AMD 製なら、`aiz.benchmark(gpu=0, backend="hip", metrics=["fp32", "vram_read"])` でテストを指定できます。測定値を使う前に `success` を確認してください。進捗コールバック、HTML レポート、単位については[ベンチマーク API](python-api.md#benchmarks)を参照してください。
 
 ## コレクターの選択 {#choose-a-collector}
 

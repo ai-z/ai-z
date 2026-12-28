@@ -8,7 +8,6 @@
 #include <aiz/hw/hardware_info.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -72,13 +71,9 @@ static std::string reportDirectory() {
   return home && *home ? home : ".";
 }
 
-static std::optional<std::string> writeReportIn(const std::string& directory,
-                                               const std::vector<BenchReportRow>& rows,
-                                               const std::vector<std::string>& hwLines) {
-  const auto now = std::chrono::system_clock::now();
-  const std::time_t nowT = std::chrono::system_clock::to_time_t(now);
-  const std::string stamp = formatTimestamp(nowT, "%Y%m%d-%H%M%S");
-  const std::string stampHuman = formatTimestamp(nowT, "%Y-%m-%d %H:%M:%S");
+std::string bench::renderReport(const std::vector<BenchReportRow>& rows,
+                                const std::vector<std::string>& hwLines, std::time_t generated) {
+  const std::string stampHuman = formatTimestamp(generated, "%Y-%m-%d %H:%M:%S");
 
   std::ostringstream out;
   out << "<!doctype html>\n";
@@ -129,9 +124,17 @@ static std::optional<std::string> writeReportIn(const std::string& directory,
   }
 
   out << "</body>\n</html>\n";
-  if (!out) return std::nullopt;
+  return out ? out.str() : std::string{};
+}
 
-  return bench::saveReport(directory + "/ai-z-bench-" + stamp, out.str());
+static std::optional<std::string> writeReportIn(const std::string& directory,
+                                               const std::vector<BenchReportRow>& rows,
+                                               const std::vector<std::string>& hwLines) {
+  const auto now = std::time(nullptr);
+  auto contents = bench::renderReport(rows, hwLines, now);
+  if (contents.empty()) return std::nullopt;
+  const auto stamp = formatTimestamp(now, "%Y%m%d-%H%M%S");
+  return bench::saveReport(directory + "/ai-z-bench-" + stamp, contents);
 }
 
 std::optional<std::string> writeBenchmarkReport(const std::vector<BenchReportRow>& rows,

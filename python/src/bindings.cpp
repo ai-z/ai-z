@@ -31,6 +31,7 @@
 namespace py = pybind11;
 
 void bindSamplers(py::module_& m);
+void bindBenchmarks(py::module_& m);
 
 // Thread-local collectors for stateful sampling
 thread_local aiz::CpuUsageCollector tl_cpuCollector;
@@ -401,6 +402,7 @@ PYBIND11_MODULE(_aiz_core, m) {
         "Returns the number of ROCm SMI-visible GPUs, or None if unavailable.");
 
     bindSamplers(m);
+    bindBenchmarks(m);
 
     // --- Hardware info ---
     m.def("probe_hardware", &aiz::HardwareInfo::probe,
