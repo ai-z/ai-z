@@ -1,8 +1,9 @@
-"""Exercise shutdown and pending benchmark navigation in an actual terminal."""
+"""Exercise idle redraws, shutdown and pending benchmarks in an actual terminal."""
 import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import struct
 import subprocess
@@ -12,12 +13,16 @@ import termios
 import time
 
 
-def exercise(tmp, pending):
+def exercise(tmp, mode):
     config = tmp / "ai-z"
     config.mkdir()
-    (config / "config.ini").write_text("refreshMs=5000\nlanguage=en\n")
+    refresh = 200 if mode == "idle" else 5000
+    (config / "config.ini").write_text(f"refreshMs={refresh}\nlanguage=en\n")
     env = {**os.environ, "XDG_CONFIG_HOME": str(tmp), "TERM": "xterm-256color"}
-    if pending:
+    env.pop("AI_Z_TUI_SMOKE_MS", None)
+    if mode == "idle":
+        env["AI_Z_TUI_SMOKE_MS"] = "1500"
+    elif mode == "pending":
         # Make the hardware probe wait for a UI response. A synchronous
         # navigation handler would time out before rendering the pending view.
         uname = tmp / "uname"
@@ -50,7 +55,14 @@ echo linux-test
             try:
                 started = time.monotonic()
                 wait_for(lambda: b"\x1b[?1049h" in output and time.monotonic() - started > 0.5, 8)
-                if pending:
+                if mode == "idle":
+                    # Redraw and exit without a single keystroke. Each poll
+                    # contributes one timestamp shared by all its GPU rows.
+                    wait_for(lambda: process.poll() is not None, 5)
+                    assert process.returncode == 0, output[-800:]
+                    assert len(set(re.findall(rb"\d\d:\d\d:\d\d\.\d{3}", output))) >= 2
+                    return
+                if mode == "pending":
                     os.write(main, b"\x1bOR")  # F3
                     wait_for(lambda: b"Detecting hardware for benchmarks" in output, 2)
                     os.write(main, b"\x1bOP")  # F1
@@ -58,7 +70,7 @@ echo linux-test
                     (tmp / "resume").touch()
                     wait_for(lambda: (tmp / "resumed").exists(), 2)
                 os.write(main, b"q")
-                wait_for(lambda: process.poll() is not None, 6 if pending else 2.5)
+                wait_for(lambda: process.poll() is not None, 6 if mode == "pending" else 2.5)
                 assert process.returncode == 0, output[-800:]
             finally:
                 if process.poll() is None:
@@ -68,6 +80,6 @@ echo linux-test
         os.close(slave)
 
 
-for pending in (False, True):
+for scenario in ("quit", "pending", "idle"):
     with tempfile.TemporaryDirectory() as directory:
-        exercise(Path(directory), pending)
+        exercise(Path(directory), scenario)

@@ -10,6 +10,7 @@
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/event.hpp>
+#include <ftxui/component/loop.hpp>
 #include <ftxui/component/screen_interactive.hpp>
 #include <ftxui/dom/canvas.hpp>
 #include <ftxui/dom/elements.hpp>
@@ -483,9 +484,10 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   std::atomic<bool> running{true};
   std::mutex stateMutex;
   std::condition_variable_any wake;
-  auto redraw = [&] {
-    if (running) screen.PostEvent(ftxui::Event::Custom);
-  };
+  // FTXUI replaces its task sender during startup, suspend and shutdown.
+  // Workers only signal the UI thread, including before the loop is installed.
+  std::atomic<bool> redrawPending{false};
+  auto redraw = [&redrawPending] { redrawPending = true; };
   ncurses::GpuTelemetrySampler gpuSampler(gpuCount, inventory);
   if (gpuCount && !debugMode && !envFlagSet("AI_Z_DISABLE_GPU_SAMPLER")) {
     gpuSampler.start([&](ncurses::GpuPoll poll) {
@@ -837,8 +839,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     if (state.screen == Screen::Benchmarks) {
       if (state.benchmarks.detecting) return true;
       if (cmd == Command::Activate || cmd == Command::BenchRunAll) {
-        ncurses::benchRun(benchThread, state.benchmarks, cmd == Command::BenchRunAll,
-                          [&screen]() { screen.PostEvent(ftxui::Event::Custom); });
+        ncurses::benchRun(benchThread, state.benchmarks, cmd == Command::BenchRunAll, redraw);
       } else if (cmd == Command::BenchReport) {
         ncurses::benchGenerateHtmlReport(state);
       } else {
@@ -884,10 +885,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
   std::jthread updateThread([&](std::stop_token stop) {
     while (!stop.stop_requested() && running) {
       const auto start = SampleClock::now();
-      if (smokeMs && start - smokeStart >= std::chrono::milliseconds(*smokeMs)) {
-        screen.Exit();
-        break;
-      }
       ProcessRequest request;
       std::uint32_t refresh;
       {
@@ -923,14 +920,25 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       }
 
       redraw();
-      auto next = metrics::nextPoll(start, interval);
-      if (smokeMs) next = std::min(next, smokeStart + std::chrono::milliseconds(*smokeMs));
+      const auto next = metrics::nextPoll(start, interval);
       std::unique_lock lock(stateMutex);
       wake.wait_until(lock, stop, next, [&] { return !running || cfg.refreshMs != refresh; });
     }
   });
 
-  screen.Loop(component);
+  {
+    ftxui::Loop loop(&screen, component);
+    while (!loop.HasQuitted()) {
+      if (smokeMs && SampleClock::now() - smokeStart >= std::chrono::milliseconds(*smokeMs)) {
+        smokeMs.reset();
+        screen.Exit();
+      } else if (redrawPending.exchange(false)) {
+        screen.PostEvent(ftxui::Event::Custom);
+      }
+      // FTXUI's animation ticks also wake this loop when input is idle.
+      loop.RunOnceBlocking();
+    }
+  }
 
   running = false;
   benchThread.request_stop();
