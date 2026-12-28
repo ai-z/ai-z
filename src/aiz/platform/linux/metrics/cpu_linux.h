@@ -8,6 +8,8 @@
 
 namespace aiz::platform {
 
+std::optional<CpuTimes> parseCpuTimes(std::istream& stat);
+
 class ProcStatCoreSampler {
 public:
   std::vector<CpuCoreUsage> sample(std::istream& stat);

@@ -44,13 +44,16 @@ tar -xzf ai-z-linux-amd64.tar.gz
 
 ライブラリが見つからない場合は、`GLIBCXX_3.4.30` を含む `libstdc++.so.6` と `libgcc_s.so.1` を確認してください。GPU の計測とベンチマークにはシステムのドライバーを使います。ポータブル版のない旧版や musl を使う環境では[ソースからビルド](#build-from-source)してください。
 
-どのディレクトリからでも `ai-z` を起動できるようにするには、実行ファイルを `PATH` が通った場所にコピーします。例えば `~/.local/bin` が `PATH` に含まれる場合は次のようにします。
+どのディレクトリからでも `ai-z` を実行できるように、`PATH` の通った場所にインストールします。アーカイブに `ai-z-probe` が含まれる場合は同じ場所に置いてください。AI-Z はこの補助プログラムで NVML と従来の ROCm SMI の呼び出しを別プロセスに分離します。`~/.local/bin` に置く場合は次のようにします。
 
 ```sh
 install -Dm755 ai-z-linux-amd64/ai-z "$HOME/.local/bin/ai-z"
+if [ -f ai-z-linux-amd64/ai-z-probe ]; then
+    install -Dm755 ai-z-linux-amd64/ai-z-probe "$HOME/.local/bin/ai-z-probe"
+fi
 ```
 
-更新時は新しいアーカイブをダウンロードし、同じ手順を繰り返します。
+更新時は両方のファイルを同じアーカイブからコピーします。独自のプログラムに `aiz-core` をリンクする場合は、対応する補助プログラムを実行ファイルと同じ場所に置くか、絶対パスを `AI_Z_PROBE_PATH` に設定してください。
 
 ## Windows {#windows}
 

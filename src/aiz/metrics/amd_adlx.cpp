@@ -4,7 +4,7 @@
 #if defined(_WIN32)
 
 #define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "../platform/windows/utf8.h"
 
 #include <dxgi1_2.h>
 
@@ -545,15 +545,6 @@ static std::optional<AdlxGpuTelemetry> queryAdlxTelemetryForAdapterLuid(const LU
   return std::nullopt;
 }
 
-static std::string wideToUtf8(const wchar_t* s) {
-  if (!s) return {};
-  int len = WideCharToMultiByte(CP_UTF8, 0, s, -1, nullptr, 0, nullptr, nullptr);
-  if (len <= 1) return {};
-  std::string out(len - 1, '\0');
-  WideCharToMultiByte(CP_UTF8, 0, s, -1, out.data(), len, nullptr, nullptr);
-  return out;
-}
-
 }  // namespace
 
 AdlxAvailability adlxAvailability() {
@@ -637,7 +628,7 @@ std::string pcieDiagnostics() {
     DXGI_ADAPTER_DESC1 desc{};
     if (SUCCEEDED(adapter->GetDesc1(&desc))) {
       if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0) {
-        const std::string name = wideToUtf8(desc.Description);
+        const std::string name = platform::wideToUtf8(desc.Description);
 
         oss << "\n- GPU" << hwIndex << ": " << (name.empty() ? std::string("(unknown)") : name) << "\n";
         oss << "  vendor: 0x";

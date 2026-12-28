@@ -62,6 +62,9 @@ endif()
 
 add_executable(ai-z-tests
   test_config.cpp
+  test_core_api.cpp
+  test_bandwidth.cpp
+  test_windows_adapter.cpp
   test_framework.h
   minitest.h
   test_timeline.cpp
@@ -79,32 +82,34 @@ if (AI_Z_PLATFORM_WINDOWS)
 endif()
 
 if (AI_Z_PLATFORM_LINUX)
-  target_sources(ai-z-tests PRIVATE test_cpu_usage.cpp test_intel_pcie.cpp test_intel_telemetry.cpp test_amd_pcie.cpp test_amd_telemetry.cpp)
+  target_sources(ai-z-tests PRIVATE
+    test_subprocess.cpp
+    test_cpu_usage.cpp
+    test_npu_linux.cpp
+    test_intel_pcie.cpp
+    test_intel_telemetry.cpp
+    test_amd_pcie.cpp
+    test_amd_telemetry.cpp
+  )
+endif()
+if (AI_Z_BUILD_CLI AND AI_Z_PLATFORM_LINUX)
+  target_sources(ai-z-tests PRIVATE test_tui_sampling.cpp)
 endif()
 if (AI_Z_BUILD_CLI)
-  target_link_libraries(ai-z-tests PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
+  target_link_libraries(ai-z-tests PRIVATE aiz-dashboard nlohmann_json::nlohmann_json)
   target_sources(ai-z-tests PRIVATE
-    ../src/aiz/agent.cpp
-    ../src/aiz/dmon.cpp
     test_dmon.cpp
     test_cpu_bars.cpp
     test_monitoring.cpp
+    test_overview.cpp
+    test_llm_view.cpp
+    test_timeline_view.cpp
+    test_tui_history.cpp
     test_benchmarks.cpp
     test_hardware.cpp
     test_processes.cpp
-    ../src/aiz/tui/ncurses_bench.cpp
     test_custom_view.cpp
     test_inference.cpp
-    ../src/aiz/tui/tui_frame.cpp
-    ../src/aiz/tui/tui_core.cpp
-    ../src/aiz/tui/tui_help.cpp
-    ../src/aiz/tui/tui_llm.cpp
-    ../src/aiz/tui/tui_monitoring.cpp
-    ../src/aiz/tui/tui_settings.cpp
-    ../src/aiz/tui/tui_benchmarks.cpp
-    ../src/aiz/tui/tui_hardware.cpp
-    ../src/aiz/tui/tui_processes.cpp
-    ../src/aiz/tui/tui_custom_view.cpp
   )
 endif()
 
@@ -116,29 +121,66 @@ target_include_directories(ai-z-tests PRIVATE
   ${AI_Z_GENERATED_DIR}
 )
 
-if (_ai_z_use_catch2)
-  target_compile_definitions(ai-z-tests PRIVATE AI_Z_TEST_BACKEND_CATCH2=1)
-
-  if (TARGET Catch2::Catch2WithMain)
-    target_link_libraries(ai-z-tests PRIVATE Catch2::Catch2WithMain)
-  else()
-    target_sources(ai-z-tests PRIVATE test_main.cpp)
-    if (TARGET Catch2::Catch2)
-      target_link_libraries(ai-z-tests PRIVATE Catch2::Catch2)
-    else()
-      message(FATAL_ERROR "Catch2 found but no known targets (expected Catch2::Catch2WithMain or Catch2::Catch2)")
+function(aiz_test_backend target)
+  if (_ai_z_use_catch2)
+    target_compile_definitions(${target} PRIVATE AI_Z_TEST_BACKEND_CATCH2=1)
+    if (TARGET Catch2::Catch2WithMain)
+      target_link_libraries(${target} PRIVATE Catch2::Catch2WithMain)
+      return()
     endif()
+    target_link_libraries(${target} PRIVATE Catch2::Catch2)
   endif()
+  target_sources(${target} PRIVATE test_main.cpp)
+endfunction()
 
+aiz_test_backend(ai-z-tests)
+if (_ai_z_use_catch2)
   include(Catch OPTIONAL)
-  if (COMMAND catch_discover_tests)
-    catch_discover_tests(ai-z-tests)
-  else()
-    add_test(NAME ai-z-tests COMMAND ai-z-tests)
-  endif()
+endif()
+if (_ai_z_use_catch2 AND COMMAND catch_discover_tests)
+  catch_discover_tests(ai-z-tests)
 else()
-  target_sources(ai-z-tests PRIVATE test_main.cpp)
   add_test(NAME ai-z-tests COMMAND ai-z-tests)
+endif()
+
+if (AI_Z_PLATFORM_LINUX)
+  # Load a different driver per process. Keep its search path out of regular
+  # tests so AI_Z_TEST_NVML can still exercise the host GPU.
+  add_executable(ai-z-test-nvml test_nvml_driver.cpp)
+  add_library(rocm-fixture SHARED fixtures/rocm.cpp)
+  set_target_properties(rocm-fixture PROPERTIES OUTPUT_NAME rocm_smi64 SOVERSION 1
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rocm-fixture")
+  add_dependencies(ai-z-test-nvml ai-z-probe rocm-fixture)
+  add_dependencies(ai-z-tests ai-z-probe)
+  # Test binaries live one directory below the build-tree helper.
+  add_custom_command(TARGET ai-z-tests POST_BUILD COMMAND "${CMAKE_COMMAND}" -E create_symlink
+      "$<TARGET_FILE:ai-z-probe>" "$<TARGET_FILE_DIR:ai-z-tests>/ai-z-probe" VERBATIM)
+  target_link_libraries(ai-z-test-nvml PRIVATE aiz-core)
+  target_compile_features(ai-z-test-nvml PRIVATE cxx_std_20)
+  aiz_test_backend(ai-z-test-nvml)
+  function(aiz_nvml_fixture omit abi)
+    set(driver nvml-fixture-${omit})
+    add_library(${driver} SHARED fixtures/nvml.cpp)
+    target_compile_features(${driver} PRIVATE cxx_std_20)
+    target_compile_definitions(${driver} PRIVATE OMIT_${omit} PROCESS_ABI=${abi})
+    set_target_properties(${driver} PROPERTIES OUTPUT_NAME nvidia-ml SOVERSION 1
+      LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${driver}")
+    add_dependencies(ai-z-test-nvml ${driver})
+    add_test(NAME ai-z-nvml-${omit} COMMAND ai-z-test-nvml)
+    set(path "$<TARGET_FILE_DIR:${driver}>:$<TARGET_FILE_DIR:rocm-fixture>")
+    if (NOT "$ENV{LD_LIBRARY_PATH}" STREQUAL "")
+      string(APPEND path ":$ENV{LD_LIBRARY_PATH}")
+    endif()
+    set_tests_properties(ai-z-nvml-${omit} PROPERTIES
+      ENVIRONMENT "LD_LIBRARY_PATH=${path};AI_Z_FIXTURE_OMIT=${omit};AI_Z_PROBE_PATH=$<TARGET_FILE:ai-z-probe>")
+  endfunction()
+  aiz_nvml_fixture(none 3)
+  if (AI_Z_ENABLE_NVML)
+    aiz_nvml_fixture(power 1)
+    aiz_nvml_fixture(memory 2)
+    aiz_nvml_fixture(util 3)
+    aiz_nvml_fixture(temp 3)
+  endif()
 endif()
 
 if (TARGET ai-z)
@@ -146,11 +188,32 @@ if (TARGET ai-z)
     "-DCLI=$<TARGET_FILE:ai-z>" -P "${CMAKE_CURRENT_LIST_DIR}/cli_routing.cmake")
 endif()
 
-if (AI_Z_ENABLE_WARNINGS)
-  if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(ai-z-tests PRIVATE -Wall -Wextra -Wpedantic)
-  elseif (MSVC)
-    target_compile_options(ai-z-tests PRIVATE /W4)
+aiz_warnings(ai-z-tests)
+
+if (AI_Z_PLATFORM_LINUX AND TARGET ai-z)
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if (Python3_Interpreter_FOUND)
+    add_test(NAME ai-z-snapshot-cli COMMAND Python3::Interpreter
+      "${CMAKE_CURRENT_LIST_DIR}/snapshot_cli.py" "$<TARGET_FILE:ai-z>"
+      "$<TARGET_FILE_DIR:nvml-fixture-none>" "${AI_Z_ENABLE_NVML}")
+    set_tests_properties(ai-z-snapshot-cli PROPERTIES TIMEOUT 45)
+    add_test(NAME ai-z-tui-cli COMMAND Python3::Interpreter
+      "${CMAKE_CURRENT_LIST_DIR}/tui_cli.py" "$<TARGET_FILE:ai-z>"
+      "${PROJECT_SOURCE_DIR}/examples/views/dmon.json")
+    set_tests_properties(ai-z-tui-cli PROPERTIES TIMEOUT 20)
   endif()
 endif()
 
+if (AI_Z_PLATFORM_LINUX AND AI_Z_ONNXRUNTIME_INCLUDE_DIR)
+  add_library(ort-fixture SHARED fixtures/ort.cpp)
+  target_include_directories(ort-fixture PRIVATE "${AI_Z_ONNXRUNTIME_INCLUDE_DIR}")
+  add_executable(ai-z-test-ort test_ort.cpp)
+  target_link_libraries(ai-z-test-ort PRIVATE aiz-core)
+  add_dependencies(ai-z-test-ort ort-fixture rocm-fixture)
+  aiz_test_backend(ai-z-test-ort)
+  foreach(library IN ITEMS ort-fixture rocm-fixture)
+    add_test(NAME ai-z-ort-${library} COMMAND ai-z-test-ort)
+    set_tests_properties(ai-z-ort-${library} PROPERTIES ENVIRONMENT
+      "AI_Z_TEST_ORT=$<TARGET_FILE:ort-fixture>;AI_Z_ONNXRUNTIME_PATH=$<TARGET_FILE:${library}>")
+  endforeach()
+endif()

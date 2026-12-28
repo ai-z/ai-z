@@ -66,7 +66,7 @@ ai-z dmon -o DT -s umt --csv > gpu.csv
 
 `memrd` 和 `memwr` 使用十进制 MB/s。`membw` 为两者之和除以峰值带宽，驱动未提供峰值时该项不可用。`vram` 表示显存容量占用率。`xerx` 和 `xetx` 汇总可读取的 Xe Link 端口流量。`pkgpwr` 和 `pkgmj` 表示 GPU 封装的功耗和能耗，应与整卡数据分开看。`reason` 可同时显示多种 GPU 降频原因，例如 `PL1+thermal`。
 
-要通过 Level Zero 原生接口启用执行单元性能分析，请打开 **F4 → 采样 → Intel EU 性能分析**，按 **空格键** 启用，按 **S** 保存并重启 AI-Z。也可以在 `config.ini` 中设置 `intelEuProfiling=true`。此选项默认关闭，适用于仪表板、`dmon` 的 `i` 组和快照。
+在 Linux 上，要通过 Level Zero 原生接口启用执行单元性能分析，请打开 **F4 → 采样 → Intel EU 性能分析**，按 **空格键** 启用，按 **S** 保存并重启 AI-Z。也可以在 `config.ini` 中设置 `intelEuProfiling=true`。此选项默认关闭，适用于仪表板、`dmon` 的 `i` 组和快照。
 
 启动时显式设置的 `ZET_ENABLE_METRICS=0` 或 `ZET_ENABLE_METRICS=1` 优先于保存的设置。驱动必须提供兼容的基于时间采样的指标组，并允许访问 GPU 性能计数器。其他性能分析工具可能已占用这些计数器。单次测试方法见 [Linux Xe 权限](gpus/intel.md#linux-xe-permissions)。
 
@@ -90,6 +90,8 @@ ai-z --snapshot > snapshot.json
 
 JSON 对象包含 UTC 时间戳 `timestamp` 和 `devices` 数组。按 `device_type` 选择条目。读数包含单位字符串，缺少字段表示数据不可用。对 GPU 而言，`vram_util` 和旧字段 `mem_util` 表示显存占用率，`memory_activity` 表示内存控制器活动。
 
+AI-Z 在输出首个快照前先用一小段时间测量 CPU、磁盘和网络计数器的变化。无效的采样区间没有读数。磁盘、网络和 PCIe 单向速率使用 MiB/s（每秒 1,048,576 字节）。旧版将这些数值标为 MB/s。数值和字段名保持不变。
+
 在支持的 GPU 上，`energy` 以 mJ 为单位，`power_cap_time` 等降频时长以 ns 为单位，`bar1_used` 和 `bar1_total` 以字节为单位。
 
 Intel 快照包含各引擎的 `engine_*` 活动率、各端口的 `xe_link_port_*` 速率（MB/s）和 `ras_*` 整数计数。`memory_bandwidth_util` 表示带宽利用率。
@@ -104,7 +106,7 @@ for device in sample["devices"]:
         print(device["device_name"], device.get("gpu_util", "unavailable"))
 ```
 
-用 `ai-z --snapshot --snapshot-loop 1000` 每秒刷新一次，按 **Ctrl+C** 停止。默认间隔 500 ms。此模式在采样间清屏。需要机器可读的日志时，请用单次快照或 [Python 采样器](python.md#log-a-short-run)。
+用 `ai-z --snapshot --snapshot-loop 1000` 或 `ai-z --snapshot --snapshot-loop=1000` 每秒采样一次，按 **Ctrl+C** 停止。默认间隔为 500 ms，最小为 10 ms。在终端中会原地刷新。重定向时每行输出一个 JSON 对象，可用 `ai-z --snapshot --snapshot-loop 1000 > samples.jsonl` 保存日志。
 
 ## 报告 {#reports}
 

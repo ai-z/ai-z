@@ -143,13 +143,13 @@ struct SystemSnapshot {
 };
 
 /// Capture a snapshot of all detected devices.
-/// This aggregates GPU, CPU, NPU, RAM, Disk, and Network telemetry.
+/// Each call samples its own CPU and I/O interval of at least 100 ms.
 SystemSnapshot captureSystemSnapshot();
 
 /// Convert a snapshot to JSON string.
 std::string snapshotToJson(const SystemSnapshot& snapshot);
 
-/// Run snapshot loop, clearing screen and outputting JSON at the given interval.
+/// Refresh a terminal or emit one JSON object per line when redirected.
 /// Returns 0 on clean exit (Ctrl+C), non-zero on error.
 int runSnapshotLoop(int intervalMs);
 

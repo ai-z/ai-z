@@ -13,9 +13,11 @@ Linux で Intel GPU 全体の使用率を取得できない場合、概要とタ
 
 ## EU プロファイリングの有効化 {#enable-eu-profiling}
 
-実行ユニット（EU）の稼働、ストール、アイドル時間の割合を調べるには、**F4 → Sampling → Intel EU profiling** を開いて **Space** で有効にし、**S** で保存して AI-Z を再起動します。[config.ini](../cli.md#configuration-files) に `intelEuProfiling=true` が設定されます。既定では無効です。`ZET_ENABLE_METRICS=1` または `ZET_ENABLE_METRICS=0` を明示すると、そのプロセスでは環境変数が保存済みの設定より優先されます。
+Linux で実行ユニット（EU）の稼働、ストール、アイドル時間の割合を調べるには、**F4 → Sampling → Intel EU profiling** を開いて **Space** で有効にし、**S** で保存して AI-Z を再起動します。[config.ini](../cli.md#configuration-files) に `intelEuProfiling=true` が設定されます。既定では無効です。`ZET_ENABLE_METRICS=1` または `ZET_ENABLE_METRICS=0` を明示すると、そのプロセスでは環境変数が保存済みの設定より優先されます。
 
-設定を保存せずに 1 回だけ試すこともできます。
+Windows では PowerShell で `$env:ZET_ENABLE_METRICS = "1"` を設定し、同じセッションで `ai-z dmon -s i -c 3 -d 0.5 --csv` を実行します。
+
+Linux では次のコマンドで 1 回だけ有効にできます。
 
 ```sh
 ZET_ENABLE_METRICS=1 ai-z dmon -s i -c 3 -d 0.5 --csv

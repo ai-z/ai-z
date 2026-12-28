@@ -21,22 +21,22 @@ struct DesktopGpuSampler::Session {
   std::unique_ptr<IDXGIFactory1, ReleaseFactory> factory = createFactory();
   std::chrono::steady_clock::time_point created = std::chrono::steady_clock::now();
   GpuInventory inventory = detectGpus();
-  std::vector<std::optional<uint64_t>> luids = windowsNvmlLuids(inventory.nvmlCount);
-  metrics::GpuReader reader{inventory.nvmlCount, inventory.drm};
+  metrics::GpuReader reader{inventory};
   std::vector<DesktopGpuReading> devices;
 
   Session() {
     for (unsigned i = 0; i < inventory.size(); ++i) {
       auto& device = devices.emplace_back();
+      const auto luid = reader.adapter(i).luid;
       if (const auto* adapter = inventory.device(i)) {
-        luids.push_back(adapter->luid);
         device.name = adapter->name;
         if (!adapter->luid) device.id = "dxgi-index:" + std::to_string(i);
       } else {
-        device.name = readNvmlGpuNameForGpu(i).value_or("NVIDIA GPU");
-        if (!luids[i]) device.id = "nvml:" + readNvmlPciBusIdForGpu(i).value_or(std::to_string(i));
+        const auto& nvidia = inventory.nvml[i];
+        device.name = nvidia.name.empty() ? "NVIDIA GPU" : nvidia.name;
+        if (!luid) device.id = "nvml:" + (nvidia.pciSlotName.empty() ? std::to_string(i) : nvidia.pciSlotName);
       }
-      if (luids[i]) device.id = "dxgi:" + std::to_string(*luids[i]);
+      if (luid) device.id = "dxgi:" + std::to_string(*luid);
     }
   }
   bool current() const {
@@ -53,9 +53,9 @@ std::vector<DesktopGpuReading> DesktopGpuSampler::sample() {
   const auto counters = metrics::readWindowsAdapterCounters();
   auto readings = session_->devices;
   for (unsigned i = 0; i < readings.size(); ++i) {
-    readings[i].sensors = session_->reader.read(i);
-    if (const auto luid = session_->luids[i]) {
-      if (const auto it = counters.find(*luid); it != counters.end()) readings[i].counters = it->second;
+    readings[i].sensors = session_->reader.read(i, counters);
+    if (const auto luid = session_->reader.adapter(i).luid) {
+      if (const auto it = counters.find(*luid); it != counters.end()) readings[i].sharedGiB = it->second.sharedGiB;
     }
   }
   return readings;

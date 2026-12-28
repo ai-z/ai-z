@@ -117,7 +117,8 @@ struct KeyEvent {
 // Keep an independent scale per device/server even when an old peak
 // leaves the visible window or the ring buffer wraps.
 struct DashboardSeries final : Timeline {
-  DashboardSeries() : Timeline(240) {}
+  explicit DashboardSeries(std::size_t capacity = 240) : Timeline(capacity) {}
+  bool gpuClock = false;
   double maximumSeen = 0;
 };
 
@@ -183,6 +184,7 @@ struct PollTime {
 struct CustomViewHistory {
   // One timestamp per poll. Shorter histories (e.g. new servers) align at the right.
   std::deque<PollTime> times;
+  std::deque<PollTime> gpuTimes;
   std::map<std::string, InferenceHistory> inference;
   DashboardSeries cpu;
   DashboardSeries hottestCore;
@@ -202,10 +204,10 @@ struct BenchEntry {
   BenchSpec spec;
   std::string title;
   bool available;
+  std::string unavailableReason;
   std::optional<BenchResult> result;
 
-  explicit BenchEntry(BenchSpec test)
-      : spec(std::move(test)), title(spec.title()), available(spec.benchmark->isAvailable()) {}
+  explicit BenchEntry(BenchSpec test);
 };
 
 struct BenchDevice {
@@ -213,7 +215,7 @@ struct BenchDevice {
   std::string name;
   std::vector<BenchEntry> tests;
   bool collapsed = false;
-  std::string selectedBackend;  // Retain the column when moving to a header or another device.
+  std::string selectedBackend{};  // Retain the column when moving to a header or another device.
 };
 
 struct BenchCursor {
@@ -227,6 +229,7 @@ struct BenchmarkView {
   // results and progress under this lock, and runs the test outside it.
   mutable std::mutex mutex;
   std::vector<BenchDevice> devices;
+  bool detecting = false;
   BenchCursor selected;
   bool details = false;
   std::optional<BenchCursor> active;
@@ -260,7 +263,8 @@ struct HardwareView {
   bool refreshing = false;
 };
 
-using ProcessKey = std::pair<int, std::optional<int>>;
+using ProcessLifetime = std::pair<int, std::uint64_t>;  // PID and start ticks
+using ProcessKey = std::pair<ProcessLifetime, std::optional<int>>;
 
 struct ProcessEntry {
   int pid = 0;
@@ -272,7 +276,9 @@ struct ProcessEntry {
   std::optional<double> vramUsedGiB;
   std::optional<double> gttUsedGiB;
   std::optional<int> gpuIndex;
-  ProcessKey key() const { return {pid, gpuIndex}; }
+  std::uint64_t startTicks = 0;
+  ProcessLifetime lifetime() const { return {pid, startTicks}; }
+  ProcessKey key() const { return {lifetime(), gpuIndex}; }
 };
 
 struct ProcessHistory {
@@ -300,7 +306,7 @@ struct ProcessView {
   bool gpuOnly = true;
   std::optional<int> device;
   bool onlyGpuProcesses() const { return gpuOnly || device.has_value(); }
-  std::optional<int> pinnedPid;
+  std::optional<ProcessLifetime> pinned;
   int selected = 0;
   bool followSelection = false;
   bool details = false;
@@ -368,6 +374,7 @@ struct TuiState : DashboardSample {
   std::string customImportError;
   int customScroll = 0;
   DmonView dmon;
+  std::uint64_t gpuSequence = 0;
   std::string llmServer;
   int llmScroll = 0;
   std::optional<DashboardSample> llmFrozen;

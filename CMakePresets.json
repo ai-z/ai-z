@@ -1,0 +1,34 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "minimal-cli",
+      "displayName": "CLI and tests without optional backends",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
+        "AI_Z_TEST_BACKEND": "minitest",
+        "AI_Z_ENABLE_WARNINGS": "ON",
+        "AI_Z_BUILD_CLI": "ON",
+        "AI_Z_BUILD_WIN_GUI": "OFF",
+        "AI_Z_ENABLE_NVML": "OFF",
+        "AI_Z_ENABLE_CUDA": "OFF",
+        "AI_Z_ENABLE_HIP": "OFF",
+        "AI_Z_ENABLE_LEVEL_ZERO": "OFF",
+        "AI_Z_ENABLE_AMD_SMI": "OFF",
+        "AI_Z_ENABLE_OPENCL": "OFF",
+        "AI_Z_ENABLE_VULKAN": "OFF",
+        "AI_Z_ENABLE_ONNXRUNTIME": "OFF"
+      }
+    },
+    {
+      "name": "core-only",
+      "displayName": "Core and tests without either UI",
+      "inherits": "minimal-cli",
+      "cacheVariables": {
+        "AI_Z_BUILD_CLI": "OFF"
+      }
+    }
+  ]
+}

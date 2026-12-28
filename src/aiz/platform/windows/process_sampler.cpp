@@ -16,8 +16,7 @@ std::vector<WindowsProcessReading> WindowsProcessSampler::sample() {
   const auto now = std::chrono::steady_clock::now();
   const double seconds = std::chrono::duration<double>(now - sampled_).count();
   const auto processors = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
-  std::map<uint32_t, metrics::WindowsGpuProcessInfo> graphics;
-  for (const auto& gpu : metrics::readWindowsGpuProcessList()) graphics.emplace(gpu.pid, gpu);
+  const auto graphics = metrics::readWindowsProcessCounters();
   std::map<uint32_t, WindowsProcess> current;
   std::vector<WindowsProcessReading> rows;
   for (auto& process : enumerateWindowsProcesses()) {
@@ -35,7 +34,7 @@ std::vector<WindowsProcessReading> WindowsProcessSampler::sample() {
         reading.writeBytesPerSecond = (*p.writeBytes - *prior.writeBytes) / seconds;
       if (const auto g = graphics.find(p.pid); g != graphics.end()) {
         reading.gpu = g->second.busiestEngine;
-        reading.gpuMemoryGiB = g->second.memoryGiB;
+        reading.gpuMemoryGiB = g->second.memoryGiB();
       }
     }
     current.emplace(p.pid, p);

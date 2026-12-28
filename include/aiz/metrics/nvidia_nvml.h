@@ -39,7 +39,7 @@ struct NvmlTelemetry : GpuDeviceCounters {
 };
 
 struct NvmlPcieThroughput {
-  // NVML reports PCIe throughput in KB/s. We return MB/s.
+  // Directional rates are MiB/s (historical names retained).
   double rxMBps = 0.0;
   double txMBps = 0.0;
 };
@@ -63,9 +63,7 @@ struct NvmlProcessInfo {
 // Returns nullopt if NVML isn't present/usable.
 std::optional<unsigned int> nvmlGpuCount();
 
-// In-process NVML queries (no fork/timeout wrapper). These are intended for
-// lightweight, best-effort UI metadata like device names where avoiding fork
-// in a multi-threaded process matters more than guarding against rare driver hangs.
+// Explicit in-process API without the Linux helper or its timeout.
 std::optional<unsigned int> nvmlGpuCountNoFork();
 
 // Reads telemetry for a specific GPU via NVML.
@@ -97,7 +95,7 @@ std::optional<std::string> readNvmlPciBusIdForGpu(unsigned int index);
 // Returns nullopt if NVML isn't present/usable or index is invalid.
 std::optional<std::string> readNvmlGpuNameForGpu(unsigned int index);
 
-// In-process NVML query (no fork/timeout wrapper).
+// Explicit in-process API without the Linux helper or its timeout.
 std::optional<std::string> readNvmlGpuNameForGpuNoFork(unsigned int index);
 
 // Reads aggregated PCIe throughput (RX/TX) across all NVML-visible GPUs.

@@ -5,17 +5,14 @@
 #include <aiz/metrics/gpu_sampler.h>
 #include <aiz/metrics/process_list.h>
 
-#include "aiz/metrics/amd_process.h"
-#include "aiz/metrics/gpu_inventory.h"
+#include "aiz/metrics/process_usage.h"
 #include "aiz/metrics/gpu_reader.h"
 #include "aiz/metrics/inference.h"
 
 #include <chrono>
 #include <cmath>
-#include <limits>
 #include <memory>
 #include <mutex>
-#include <unordered_map>
 
 namespace py = pybind11;
 
@@ -28,80 +25,29 @@ std::unique_ptr<Session> makeSession() {
     return std::make_unique<Session>();
 }
 
-// GpuReader borrows the device list and owns each adapter's counter baselines.
-// Cache only identity fields so a failed read cannot repeat a previous value.
 class GpuSampler {
     std::mutex mutex_;
-    aiz::GpuInventory inventory_ = aiz::detectGpus();
-    aiz::metrics::GpuReader reader_{inventory_.nvmlCount, inventory_.drm};
-    std::vector<aiz::GpuTelemetry> devices_;
+    aiz::metrics::GpuSamplingSession session_;
 
 public:
-    GpuSampler() {
-        for (unsigned i = 0; i < inventory_.size(); ++i)
-            devices_.push_back(aiz::gpuMetadata(inventory_, i));
-    }
-
     std::vector<aiz::GpuTelemetry> sample() {
         std::lock_guard lock(mutex_);
-        auto result = devices_;
-        for (auto& gpu : result) {
-            if (auto reading = reader_.read(gpu.index)) {
-                gpu.powerWatts = reading->watts;
-                gpu.smActivePct = reading->smActivePct;
-                if (!reading->name.empty()) gpu.name = reading->name;
-                if (!reading->source.empty()) gpu.source = reading->source;
-                static_cast<aiz::GpuSensors&>(gpu) = std::move(*reading);
-            }
-        }
-        return result;
+        return session_.sample();
     }
 };
 
-struct ProcessGpuUsage {
-    unsigned index;
-    std::optional<double> utilPct, vramUsedGiB, gttUsedGiB;
-};
-
-struct ProcessInfo {
-    aiz::CpuProcessInfo cpu;
-    std::vector<ProcessGpuUsage> gpus;
-};
+using aiz::metrics::ProcessGpuUsage;
+using ProcessInfo = aiz::metrics::UserProcess;
 
 class ProcessSampler {
     std::mutex mutex_;
-    aiz::ProcessSampler cpu_;
-    aiz::GpuInventory inventory_ = aiz::detectGpus();
-    aiz::AmdProcessSampler amd_{inventory_.drm, inventory_.nvmlCount};
+    aiz::metrics::UserProcessSampler session_;
 
 public:
     std::vector<ProcessInfo> sample(std::optional<std::size_t> limit) {
         std::lock_guard lock(mutex_);
-        // Keep AMD baselines even when a PID drops out of the top CPU rows.
-        auto processes = cpu_.sampleTop(std::numeric_limits<std::size_t>::max());
-        const auto amd = amd_.sample(processes);
-        if (limit && processes.size() > *limit) processes.resize(*limit);
-
-        std::vector<ProcessInfo> rows;
-        rows.reserve(processes.size());
-        std::unordered_map<int, std::size_t> byPid;
-        for (auto& process : processes) {
-            byPid.emplace(process.pid, rows.size());
-            rows.push_back({std::move(process), {}});
-        }
-        // Join only to the current user's processes, retaining one entry per GPU.
-        for (const auto& gpu : amd) {
-            if (auto it = byPid.find(gpu.pid); it != byPid.end())
-                rows[it->second].gpus.push_back({gpu.gpuIndex, gpu.gpuUtilPct, gpu.vramGiB, gpu.gttGiB});
-        }
-        if (inventory_.nvmlCount) {
-            for (const auto& gpu : aiz::readNvmlProcessInfo()) {
-                if (auto it = byPid.find(gpu.pid); it != byPid.end()) {
-                    const auto vram = gpu.vramReported ? std::optional{gpu.vramUsedGiB} : std::nullopt;
-                    rows[it->second].gpus.push_back({gpu.gpuIndex, gpu.gpuUtilPct, vram, {}});
-                }
-            }
-        }
+        auto rows = session_.sample();
+        if (limit && rows.size() > *limit) rows.resize(*limit);
         return rows;
     }
 };
@@ -109,7 +55,8 @@ public:
 // One server per instance. Empty or malformed responses break the corresponding
 // baseline, so a later scrape cannot attribute work across a gap.
 class InferenceSampler {
-    aiz::inference::Samples metrics_, slots_;
+    aiz::inference::Samples metrics_;
+    aiz::inference::SlotHistory slots_;
     std::optional<double> lastTimestamp_;
 
 public:
@@ -123,7 +70,6 @@ public:
 
         // readMetrics replaces its baseline. Stage a combined scrape until we
         // know that both bodies can come from the same server.
-        const auto previousStart = metrics_.start;
         aiz::inference::Samples next;
         if (!changedClock) {
             if (slots.empty()) next = std::move(metrics_);
@@ -135,11 +81,11 @@ public:
                 throw py::value_error("slots can only be combined with llama.cpp metrics");
             row.source = "metrics";
         }
-        const bool restarted = previousStart && next.start && previousStart != next.start;
+        slots_.observeStart(next.start);
         metrics_ = std::move(next);
         lastTimestamp_ = timestamp;
-        if (slots.empty() || changedClock || restarted) slots_ = {};
-        if (!slots.empty() && aiz::inference::readSlots(slots, now, slots_, row)) {
+        if (slots.empty() || changedClock) slots_.samples = {};
+        if (!slots.empty() && aiz::inference::readSlots(slots, now, slots_.samples, row)) {
             row.source = row.source.empty() ? "slots" : "slots + metrics";
         }
         if (row.source.empty()) return {};
@@ -157,8 +103,8 @@ py::str processText(const std::string& text) {
 }  // namespace
 
 void bindSamplers(py::module_& m) {
-    m.def("sample_cpu_temperatures", &aiz::metrics::readCpuTemperatures, py::call_guard<py::gil_scoped_release>(),
-          "Return available CPU package temperatures in degrees Celsius.");
+    m.def("sample_cpu_temperatures", py::overload_cast<>(&aiz::metrics::readCpuTemperatures),
+          py::call_guard<py::gil_scoped_release>(), "Return available CPU package temperatures in degrees Celsius.");
 
     py::class_<GpuSampler>(m, "GpuSampler", "One GPU inventory and a persistent reader per sampling session.")
         .def(py::init(&makeSession<GpuSampler>))

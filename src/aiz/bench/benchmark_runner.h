@@ -16,9 +16,10 @@ std::optional<BenchReport> runReportIn(const std::string& directory, ProgressCal
 
 // A failure belongs to one measurement. Preserve earlier results and keep
 // the rest of the queue runnable, including in the headless report.
-inline BenchResult run(IBenchmark& test) {
+template <class Operation>
+BenchResult checked(Operation operation) {
   try {
-    auto result = test.run();
+    auto result = operation();
     const auto invalid = [](std::optional<double> rate) {
       return rate && (!std::isfinite(*rate) || *rate <= 0);
     };
@@ -29,13 +30,27 @@ inline BenchResult run(IBenchmark& test) {
     return {false, "Insufficient memory for benchmark"};
   } catch (const std::exception& error) {
     return {false, error.what()};
+  } catch (...) {
+    return {false, "Unknown benchmark error"};
   }
 }
 
+inline BenchResult availability(const BenchSpec& spec) {
+  return checked([&]() -> BenchResult {
+    if (!spec.benchmark) return {false, {}};
+    if (spec.benchmark->isAvailable()) return {true, {}};
+    return {false, spec.benchmark->unavailableReason()};
+  });
+}
+
+inline BenchResult run(IBenchmark& test) {
+  return checked([&] { return test.run(); });
+}
+
 inline BenchMeasurement measure(const BenchSpec& spec) {
-  const bool available = spec.benchmark && spec.benchmark->isAvailable();
-  auto outcome = available ? run(*spec.benchmark)
-                           : BenchResult{false, spec.benchmark ? spec.benchmark->unavailableReason() : ""};
+  auto outcome = availability(spec);
+  const bool available = outcome.ok;
+  if (available) outcome = run(*spec.benchmark);
   return {spec.metric, spec.backend, spec.version, available, std::move(outcome)};
 }
 

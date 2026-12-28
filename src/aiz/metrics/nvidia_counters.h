@@ -3,6 +3,7 @@
 #include <aiz/metrics/nvidia_nvml.h>
 #include <span>
 #include <unordered_map>
+#include <vector>
 
 namespace aiz::nvml {
 
@@ -17,7 +18,18 @@ struct CounterSelection {
   bool throttling = true;
 };
 
-std::optional<NvmlTelemetry> readTelemetry(unsigned index, CounterSelection selected);
+struct Identity {
+  char name[128]{};
+  char pci[32]{};
+};
+std::vector<Identity> identities();
+
+struct Summary {
+  unsigned devices;
+  std::optional<double> utilization, memoryActivity, totalGiB;
+};
+
+std::optional<Summary> summary();
 
 // Minimal nvml.h ABI for optional queries. These entry points can be missing
 // independently, even on drivers that implement the regular utilization API.

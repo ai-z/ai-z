@@ -1,6 +1,22 @@
-# AI-Z Engineering Review
+# AI-Z engineering review from 31 July 2026
 
-Date: 2026-07-31
+This is a historical record of the working tree on 31 July, including uncommitted changes. The original findings and line references below describe that snapshot. Use the checks below to assess current builds.
+
+## Follow-up on 28 December 2026
+
+| July finding | Current behavior and regression checks |
+| --- | --- |
+| TUI races, shutdown and delayed hardware detection | Workers sample outside the state lock. Stop requests wake timed waits. [Worker tests](../tests/test_tui_sampling.cpp), [history tests](../tests/test_tui_history.cpp) and a [live terminal test](../tests/tui_cli.py) cover recovery, stale readings, navigation during discovery and quit. An active driver call can still delay shutdown. |
+| Device order, optional NVML readings and Xe state | [Inventory tests](../tests/test_gpu_compute.cpp) cover reordered, partially visible and ambiguous adapters. [NVML fixtures](../tests/test_nvml_driver.cpp) and [Intel tests](../tests/test_intel_telemetry.cpp) exercise separate counters. [Windows tests](../tests/test_windows_adapter.cpp) keep adapter memory separate from process budgets. |
+| Benchmark ownership and the core library | A shared catalog feeds the UI and report. [Benchmark tests](../tests/test_benchmarks.cpp) cover stopping between calls, throwing probes and partial results. [Core link tests](../tests/test_core_api.cpp) also run in the [core-only build](../CMakePresets.json). |
+| Probe isolation, changing files and runtime loading | [Linux subprocess tests](../tests/test_subprocess.cpp) exercise deadlines and cleanup. [Hotplug tests](../tests/test_amd_telemetry.cpp) cover unreadable sensor files. [Runtime fixtures](../tests/test_ort.cpp) cover concurrent ONNX initialization. |
+| Process controls, rescanning and PID reuse | [Processes tests](../tests/test_processes.cpp) check the displayed bindings, sorting, selection and PID reuse. [Process enrichment tests](../tests/test_amd_telemetry.cpp) check the shared join and per-device values. |
+| Settings, counter rollback, disk selection and snapshot streams | [Configuration tests](../tests/test_config.cpp) include failed writes. [Counter tests](../tests/test_bandwidth.cpp) and [snapshot CLI checks](../tests/snapshot_cli.py) cover missing intervals, disk selection, JSON lines and output failures. |
+| Windows staging and release recovery | The [portable package script](../packaging/windows/stage-portable.ps1) uses CMake install. [Archive checks](../packaging/windows/test-portable.ps1) run on extracted files. [Offline release tests](../packaging/test_release.py) cover failed and repeated uploads. |
+
+The feature ideas and alternative designs in the original review remain proposals.
+
+---
 
 ## Scope
 

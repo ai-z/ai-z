@@ -143,7 +143,7 @@ DMON 使用与 [`ai-z dmon -s all`](../cli.md#gpu-monitoring) 相同的分组。
 
 运行 `ai-z --view dashboard.json` 即可预览，无需导入。加 `--debug` 可使用模拟数据。分享时可发送 JSON 文件或提供 HTTPS 直链。
 
-自定义视图可分开显示内存控制器活动率（`gpu.memory.activity`）和显存占用率，还提供显存频率（`gpu.memory.clock`，MHz）和 PCIe 吞吐量（`gpu.pcie.rx`、`gpu.pcie.tx`，MB/s）。这些指标都支持 `value` 和 `timeline`，内存活动率还支持 `bar`。
+自定义视图可分开显示内存控制器活动率（`gpu.memory.activity`）和显存占用率，还提供显存频率（`gpu.memory.clock`，MHz）和 PCIe 吞吐量（`gpu.pcie.rx`、`gpu.pcie.tx`，MiB/s）。这些指标都支持 `value` 和 `timeline`，内存活动率还支持 `bar`。
 
 ## LLM 推理 {#llm-inference}
 
@@ -165,10 +165,10 @@ Linux 上，AI-Z 每五秒检查一次当前用户的进程，将监听套接字
 
 ### 设置与日志 {#settings-and-logs}
 
-打开 **F4 → Inference**。用方向键选择，空格或 Enter 更改。Enter 应用文本，Ctrl+U 清空，Esc 取消编辑，**S** 保存设置。
+在 Linux 上打开 **F4 → Inference**。用方向键选择，空格或 Enter 更改。Enter 应用文本，Ctrl+U 清空，Esc 取消编辑，**S** 保存设置。
 
 - **Monitoring** 控制所有推理轮询，**Local discovery** 控制 Linux 进程扫描。若只监控手动来源，关闭自动发现。
-- **Server URL** 可添加 HTTP(S) 基础 URL，如 `http://127.0.0.1:8000`。适用于已发布的容器端口、其他用户的服务、远程主机或 Windows。请使用可信端点。AI-Z 发送短超时只读请求，绕过代理且不跟随重定向。拒绝内嵌凭据、查询或片段的 URL，不支持需要身份验证的端点。
+- **Server URL** 可添加 HTTP(S) 基础 URL，如 `http://127.0.0.1:8000`。适用于已发布的容器端口、其他用户的服务或远程主机。请使用可信端点。AI-Z 发送短超时只读请求，绕过代理且不跟随重定向。拒绝内嵌凭据、查询或片段的 URL，不支持需要身份验证的端点。
 - **Read timing logs** 启用已完成的 llama.cpp 请求计时和 vLLM 最近一对吞吐量均值。Linux 上会检查打开的 `--log-file`、stderr/stdout 重定向到的普通文件和服务的 systemd 日志。访问日志需读取权限和可选运行库 `libsystemd.so.0`。首次最多搜索 512 条匹配日志或 128 KiB 文件内容。AI-Z 仅保留数值计时，不读取终端或管道输出。
 - **Timing log path** 接受包含 llama.cpp 或 vLLM 计时行的普通文件。可单独使用或搭配服务器 URL。容器可提供导出的日志文件。AI-Z 不访问 Docker 套接字。
 - **Generation counter** 和 **Prompt counter** 将手动配置的 Prometheus 端点映射到两个实时 token 速率。内置引擎请留空。
@@ -260,7 +260,7 @@ DMON 显示各卡协商的链路和实际流量。例如 Gen4 x16 每方向理�
 | --- | --- | --- |
 | `gpu.pcie.link` | `value` | 当前代际和通道数，如 Gen4 x16 |
 | `gpu.pcie.capacity` | `value` | 当前链路速度下的理论单向带宽（GB/s） |
-| `gpu.pcie.rx`, `gpu.pcie.tx` | `value`, `timeline` | GPU 接收和发送的流量（MB/s） |
+| `gpu.pcie.rx`, `gpu.pcie.tx` | `value`, `timeline` | GPU 接收和发送的流量（MiB/s） |
 | `gpu.pcie.total` | `value`, `timeline` | 双向合计流量（GB/s） |
 | `gpu.pcie.status` | `value` | 可用计数器、估算状态或无法获取流量的原因 |
 
@@ -270,7 +270,7 @@ Linux 上优先使用 AMD GPU 固件的链路读数，其次使用 PCI 设备的
 - **Combined only** 表示固件以整数 GB/s 报告瞬时带宽。这些 Instinct GPU 请用 `gpu.pcie.total`。RX 和 TX 仍为 `N/A`。
 - **No traffic counters** 表示未找到支持的读数，例如使用 `gpu_metrics` v1.3 且无 `pcie_bw` 的 Radeon AI PRO R9700。仍可能显示链路和容量。
 
-RX 和 TX 组件沿用 AI-Z 的 MB/s 定义，每 MB 为 1,048,576 字节。容量和总量使用十进制 GB/s。求和时先把 RX 和 TX 换算为十进制 GB/s。
+RX 和 TX 使用 MiB/s（每秒 1,048,576 字节）。与旧版标为 MB/s 的读数相比，数值不变。容量和总量使用十进制 GB/s。求和前，AI-Z 先将 RX 和 TX 换算为十进制 GB/s。
 
 在 Timelines 和 H. Bars 中，启用任一 PCIe 方向也会为没有独立计数器的设备显示合计速率或诊断信息。分方向总量只统计分别报告 RX 和 TX 的 GPU。
 

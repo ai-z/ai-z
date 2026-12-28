@@ -1,31 +1,36 @@
 #include "cpu_linux.h"
+#include "proc_counters.h"
 
 #include <charconv>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
-#include <utility>
 
 namespace aiz::platform {
 
-static bool readProcStat(std::uint64_t& idleOut, std::uint64_t& totalOut) {
-  std::ifstream in("/proc/stat");
-  if (!in.is_open()) return false;
+// Aggregate and per-core rows share the first eight fields. The following
+// guest counters are already included in user and nice.
+static std::optional<CpuTimes> readTicks(std::istream& row) {
+  std::array<std::uint64_t, 8> ticks;
+  if (!readProcCounters(row, ticks)) return {};
+  CpuTimes times;
+  for (const auto value : ticks) {
+    if (value > std::numeric_limits<std::uint64_t>::max() - times.total) return {};
+    times.total += value;
+  }
+  times.idle = ticks[3] + ticks[4];  // idle and iowait
+  return times;
+}
 
-  std::string line;
-  if (!std::getline(in, line)) return false;
-
-  std::istringstream iss(line);
-  std::string cpu;
-  iss >> cpu;
-  if (cpu != "cpu") return false;
-
-  std::uint64_t user = 0, nice = 0, system = 0, idle = 0, iowait = 0, irq = 0, softirq = 0, steal = 0;
-  iss >> user >> nice >> system >> idle >> iowait >> irq >> softirq >> steal;
-
-  idleOut = idle + iowait;
-  totalOut = user + nice + system + idle + iowait + irq + softirq + steal;
-  return totalOut != 0;
+std::optional<CpuTimes> parseCpuTimes(std::istream& stat) {
+  std::string line, label;
+  if (!std::getline(stat, line)) return {};
+  std::istringstream row(line);
+  if (!(row >> label) || label != "cpu") return {};
+  auto times = readTicks(row);
+  if (!times || !times->total) return {};
+  return times;
 }
 
 std::vector<CpuCoreUsage> ProcStatCoreSampler::sample(std::istream& stat) {
@@ -42,11 +47,7 @@ std::vector<CpuCoreUsage> ProcStatCoreSampler::sample(std::istream& stat) {
     const auto [ptr, error] = std::from_chars(cpu.data() + 3, end, id);
     if (ptr != end || error != std::errc{}) continue;
 
-    std::uint64_t user = 0, nice = 0, system = 0, idleV = 0, iowait = 0, irq = 0, softirq = 0, steal = 0;
-    if (iss >> user >> nice >> system >> idleV >> iowait >> irq >> softirq >> steal) {
-      const auto idle = idleV + iowait;
-      current.emplace(id, CpuTimes{idle, user + nice + system + idle + irq + softirq + steal});
-    }
+    if (auto times = readTicks(iss)) current.emplace(id, *times);
   }
 
   std::vector<CpuCoreUsage> usage;
@@ -54,11 +55,7 @@ std::vector<CpuCoreUsage> ProcStatCoreSampler::sample(std::istream& stat) {
   for (const auto& [id, times] : current) {
     std::optional<double> busy;
     const auto prev = previous_.find(id);
-    if (prev != previous_.end() && times.total > prev->second.total && times.idle >= prev->second.idle) {
-      const auto totalDelta = times.total - prev->second.total;
-      const auto idleDelta = times.idle - prev->second.idle;
-      if (idleDelta <= totalDelta) busy = 100.0 * static_cast<double>(totalDelta - idleDelta) / totalDelta;
-    }
+    if (prev != previous_.end()) busy = times.busySince(prev->second);
     usage.push_back({0, id, busy});
   }
   previous_ = std::move(current);
@@ -66,10 +63,8 @@ std::vector<CpuCoreUsage> ProcStatCoreSampler::sample(std::istream& stat) {
 }
 
 std::optional<CpuTimes> readCpuTimes() {
-  std::uint64_t idle = 0;
-  std::uint64_t total = 0;
-  if (!readProcStat(idle, total)) return std::nullopt;
-  return CpuTimes{idle, total};
+  std::ifstream stat("/proc/stat");
+  return parseCpuTimes(stat);
 }
 
 }  // namespace aiz::platform

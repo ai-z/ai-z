@@ -29,7 +29,11 @@ std::vector<CpuProcessInfo> ProcessSampler::sampleTop(std::size_t maxCount) {
   if (maxCount == 0) return out;
 
   const auto totalJiffies = platform::readTotalCpuJiffies();
-  if (!totalJiffies) return out;
+  if (!totalJiffies) {
+    hasPrev_ = false;
+    prevProcJiffies_.clear();
+    return out;
+  }
 
   const auto deltaTotal = hasPrev_ && *totalJiffies > prevTotalJiffies_ ? *totalJiffies - prevTotalJiffies_ : 0;
 
@@ -51,7 +55,7 @@ std::vector<CpuProcessInfo> ProcessSampler::sampleTop(std::size_t maxCount) {
       cpuPct = 100.0 * std::min(deltaProc, deltaTotal) / deltaTotal;
     }
 
-    out.push_back(CpuProcessInfo{pid, p.name, p.cmdline, cpuPct, p.memoryBytes});
+    out.push_back(CpuProcessInfo{pid, p.name, p.cmdline, cpuPct, p.memoryBytes, p.startTicks});
   }
 
   prevTotalJiffies_ = *totalJiffies;

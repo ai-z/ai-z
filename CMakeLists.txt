@@ -56,6 +56,8 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(AI_Z_PLATFORM_LINUX ON)
 elseif (WIN32)
   set(AI_Z_PLATFORM_WINDOWS ON)
+  # Keep the Windows SDK from rewriting standard C++ min/max calls.
+  add_compile_definitions(NOMINMAX)
 endif()
 
 # Backend defaults
@@ -71,9 +73,10 @@ option(AI_Z_ENABLE_CUDA "Enable CUDA benchmarks/backends" ON)
 option(AI_Z_ENABLE_OPENCL "Enable OpenCL benchmarks/backends" ${AI_Z_ENABLE_OPENCL_DEFAULT})
 option(AI_Z_ENABLE_VULKAN "Enable Vulkan benchmarks/backends" ${AI_Z_ENABLE_VULKAN_DEFAULT})
 option(AI_Z_ENABLE_HIP "Enable runtime-loaded ROCm (HIP) benchmarks on Linux" ${AI_Z_PLATFORM_LINUX})
-option(AI_Z_ENABLE_LIBTORCH "Enable LibTorch (PyTorch C++ API) benchmark" OFF)
 option(AI_Z_ENABLE_LEVEL_ZERO "Enable Intel Level Zero backend" ON)
-option(AI_Z_ENABLE_SYCL "Enable SYCL/oneAPI backend" OFF)
+if (AI_Z_ENABLE_LIBTORCH OR AI_Z_ENABLE_SYCL)
+  message(DEPRECATION "AI_Z_ENABLE_LIBTORCH and AI_Z_ENABLE_SYCL are ignored. No benchmarks implement these backends.")
+endif()
 option(AI_Z_ENABLE_WARNINGS "Enable -Wall/-Wextra style warnings" OFF)
 option(AI_Z_BUILD_CLI "Build the ai-z CLI executable (requires FTXUI)" ON)
 set(AI_Z_WINDOWS_X64 OFF)
@@ -114,21 +117,23 @@ include(CTest)
 set(AI_Z_CORE_SOURCES
   src/aiz/i18n.cpp
   src/aiz/config/config.cpp
+  src/aiz/platform/atomic_file.cpp
   src/aiz/dyn/cuda.cpp
   src/aiz/dyn/onnxruntime.cpp
   src/aiz/hw/amd_specs.cpp
   src/aiz/hw/nvidia_specs.cpp
+  src/aiz/hw/hardware_summary.cpp
   src/aiz/metrics/cpu_usage.cpp
+  src/aiz/metrics/cpu_random.cpp
   src/aiz/metrics/disk_bandwidth.cpp
   src/aiz/metrics/network_bandwidth.cpp
-  src/aiz/metrics/gpu_memory_util.cpp
   src/aiz/metrics/timeline.cpp
   src/aiz/metrics/nvidia_nvml.cpp
   src/aiz/metrics/nvidia_counters.cpp
   src/aiz/metrics/amd_adlx.cpp
   src/aiz/metrics/intel_igcl.cpp
   src/aiz/metrics/intel_level_zero.cpp
-  src/aiz/metrics/gpu_stub.cpp
+  src/aiz/metrics/gpu_usage.cpp
   src/aiz/metrics/pcie_stub.cpp
   src/aiz/metrics/ram_usage.cpp
   src/aiz/metrics/process_list.cpp
@@ -150,6 +155,8 @@ set(AI_Z_CORE_SOURCES
 if (AI_Z_PLATFORM_LINUX)
   set(AI_Z_PLATFORM_SOURCES
     src/aiz/platform/linux/dynlib_linux.cpp
+    src/aiz/platform/linux/subprocess.cpp
+    src/aiz/platform/linux/metrics/driver_probe.cpp
     src/aiz/platform/linux/config_paths_linux.cpp
     src/aiz/platform/linux/process_linux.cpp
     src/aiz/platform/linux/metrics/cpu_linux.cpp
@@ -162,10 +169,10 @@ if (AI_Z_PLATFORM_LINUX)
     src/aiz/metrics/amd_pcie.cpp
     src/aiz/metrics/amd_smi.cpp
     src/aiz/metrics/amd_process.cpp
+    src/aiz/metrics/process_usage.cpp
     src/aiz/metrics/intel_drm.cpp
     src/aiz/metrics/linux_gpu_sysfs.cpp
-    src/aiz/metrics/npu_intel_linux.cpp
-    src/aiz/metrics/npu_amd_linux.cpp
+    src/aiz/metrics/npu_linux.cpp
     src/aiz/hw/hardware_info.cpp
   )
 elseif (AI_Z_PLATFORM_WINDOWS)
@@ -180,8 +187,7 @@ elseif (AI_Z_PLATFORM_WINDOWS)
     src/aiz/platform/windows/metrics/disk_windows.cpp
     src/aiz/platform/windows/metrics/network_windows.cpp
     src/aiz/metrics/windows_d3dkmt.cpp
-    src/aiz/metrics/npu_intel_windows.cpp
-    src/aiz/metrics/npu_amd_windows.cpp
+    src/aiz/metrics/npu_windows.cpp
     src/aiz/metrics/linux_gpu_sysfs.cpp
     src/aiz/metrics/amd_rocm_smi_stub.cpp
     src/aiz/hw/hardware_info_windows.cpp
@@ -206,13 +212,13 @@ target_compile_definitions(aiz-core PUBLIC
   $<$<BOOL:${AI_Z_ENABLE_NVML}>:AI_Z_ENABLE_NVML>
   $<$<BOOL:${AI_Z_ENABLE_CUDA}>:AI_Z_ENABLE_CUDA>
   $<$<BOOL:${AI_Z_ENABLE_HIP}>:AI_Z_ENABLE_HIP>
-  $<$<BOOL:${AI_Z_ENABLE_LIBTORCH}>:AI_Z_ENABLE_LIBTORCH>
   $<$<BOOL:${AI_Z_ENABLE_LEVEL_ZERO}>:AI_Z_ENABLE_LEVEL_ZERO>
-  $<$<BOOL:${AI_Z_ENABLE_SYCL}>:AI_Z_ENABLE_SYCL>
 )
 
 if (AI_Z_PLATFORM_LINUX)
   target_link_libraries(aiz-core PUBLIC dl)
+  add_executable(ai-z-probe src/aiz/platform/linux/metrics/probe_main.cpp)
+  target_link_libraries(ai-z-probe PRIVATE aiz-core)
   if (AI_Z_ENABLE_HIP)
     target_sources(aiz-core PRIVATE src/aiz/bench/gpu_hip.cpp)
     target_compile_definitions(aiz-core PRIVATE AI_Z_HAS_HIP)
@@ -281,9 +287,23 @@ endif()
 
 # Build the CLI executable (optional - requires FTXUI)
 if (AI_Z_BUILD_CLI)
-  add_executable(ai-z src/main.cpp)
-  target_link_libraries(ai-z PRIVATE aiz-core)
+  # Shared by both CLI front ends and native tests. Keep the terminal
+  # lifecycle and FTXUI out of this library.
+  add_library(aiz-cli-common STATIC
+    src/aiz/dmon.cpp
+    src/aiz/tui/tui_frame.cpp
+    src/aiz/tui/tui_benchmarks.cpp
+    src/aiz/tui/ncurses_bench.cpp
+  )
+  target_link_libraries(aiz-cli-common PUBLIC aiz-core)
+  add_executable(ai-z
+    src/main.cpp
+    src/aiz/benchmark_cli.cpp
+    src/aiz/tui/ncurses_bench_rows.cpp
+  )
+  target_link_libraries(ai-z PRIVATE aiz-cli-common)
   if (AI_Z_PLATFORM_LINUX)
+    add_dependencies(ai-z ai-z-probe)
     target_sources(ai-z PRIVATE src/aiz/app.cpp src/aiz/platform/linux/clipboard_linux.cpp)
   elseif (AI_Z_PLATFORM_WINDOWS)
     target_sources(ai-z PRIVATE src/aiz/platform/windows/app_windows.cpp)
@@ -391,37 +411,33 @@ if (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING))
   add_library(aiz-custom-view STATIC src/aiz/tui/custom_view.cpp src/aiz/tui/custom_view_import.cpp)
   target_include_directories(aiz-custom-view PUBLIC include PRIVATE "${AI_Z_GENERATED_DIR}")
   target_link_libraries(aiz-custom-view PRIVATE nlohmann_json::nlohmann_json CURL::libcurl)
-endif()
 
-if (AI_Z_BUILD_CLI AND AI_Z_PLATFORM_LINUX)
-  target_link_libraries(ai-z PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
-  target_sources(ai-z PRIVATE
+  add_library(aiz-dashboard STATIC
     src/aiz/agent.cpp
-    src/aiz/tui/ftxui_ui.cpp
     src/aiz/tui/tui_core.cpp
     src/aiz/tui/tui_help.cpp
     src/aiz/tui/tui_llm.cpp
     src/aiz/tui/tui_monitoring.cpp
+    src/aiz/tui/tui_history.cpp
     src/aiz/tui/tui_settings.cpp
     src/aiz/tui/tui_hardware.cpp
     src/aiz/tui/tui_processes.cpp
     src/aiz/tui/tui_custom_view.cpp
-    src/aiz/tui/ncurses_sampler.cpp
-    src/aiz/tui/ncurses_bootprobe.cpp
   )
+  target_link_libraries(aiz-dashboard PUBLIC aiz-cli-common aiz-custom-view aiz-inference
+                        PRIVATE nlohmann_json::nlohmann_json)
+  if (AI_Z_PLATFORM_LINUX)
+    target_sources(aiz-dashboard PRIVATE
+      src/aiz/tui/ncurses_sampler.cpp
+      src/aiz/tui/dashboard_sampling.cpp
+      src/aiz/tui/demo_sampler.cpp
+    )
+    target_sources(ai-z PRIVATE src/aiz/tui/ftxui_ui.cpp src/aiz/tui/ncurses_bootprobe.cpp)
+    target_link_libraries(ai-z PRIVATE aiz-dashboard)
+  endif()
 endif()
 
 if (AI_Z_BUILD_CLI)
-  target_sources(ai-z PRIVATE
-    src/aiz/dmon.cpp
-    src/aiz/benchmark_cli.cpp
-    src/aiz/tui/tui_frame.cpp
-    src/aiz/tui/tui_benchmarks.cpp
-    src/aiz/tui/ncurses_probe.cpp
-    src/aiz/tui/ncurses_bench.cpp
-    src/aiz/tui/ncurses_bench_rows.cpp
-  )
-
   # FTXUI TUI library (cross-platform)
   set(AI_Z_BUNDLED_FTXUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ftxui")
   if (AI_Z_USE_BUNDLED_FTXUI AND EXISTS "${AI_Z_BUNDLED_FTXUI_DIR}/CMakeLists.txt")
@@ -470,13 +486,7 @@ if (AI_Z_ONNXRUNTIME_INCLUDE_DIR)
 elseif (MINGW)
   message(STATUS "ONNX Runtime C API headers skipped on MinGW (MSVC-specific calling conventions not supported)")
 else()
-  message(STATUS "ONNX Runtime C API headers not found; ORT benchmarks will use lightweight proxy loops. Set -DAI_Z_ONNXRUNTIME_ROOT=... to enable real ORT execution.")
-endif()
-
-if (AI_Z_ENABLE_LIBTORCH)
-  find_package(Torch REQUIRED)
-  target_link_libraries(ai-z PRIVATE ${TORCH_LIBRARIES})
-  target_compile_definitions(ai-z PRIVATE AI_Z_HAS_TORCH)
+  message(STATUS "ONNX Runtime C API support unavailable or disabled. CPU MatMul will be unavailable.")
 endif()
 
 # On 64-bit targets the benchmark and Sysman loaders use the bundled ABI declarations.
@@ -531,7 +541,8 @@ if (AI_Z_ENABLE_OPENCL)
       set(AI_Z_ENABLE_OPENCL OFF CACHE BOOL "Enable OpenCL benchmarks/backends" FORCE)
     endif()
   else()
-    target_compile_definitions(aiz-core PUBLIC AI_Z_ENABLE_OPENCL)
+    # Retain the queue creation entry point for OpenCL 1.2 drivers.
+    target_compile_definitions(aiz-core PUBLIC AI_Z_ENABLE_OPENCL CL_USE_DEPRECATED_OPENCL_1_2_APIS)
     target_sources(aiz-core PRIVATE
       src/aiz/dyn/opencl.cpp
       src/aiz/bench/pcie_bandwidth_opencl.cpp
@@ -622,20 +633,21 @@ if (AI_Z_ENABLE_VULKAN)
   endif()
 endif()
 
-# Opt-in warnings.
-if (AI_Z_ENABLE_WARNINGS)
-  if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    if (AI_Z_BUILD_CLI)
-      target_compile_options(ai-z PRIVATE -Wall -Wextra -Wpedantic)
+# Apply opt-in warnings only to AI-Z targets, including the shared objects.
+function(aiz_warnings target)
+  if (AI_Z_ENABLE_WARNINGS)
+    if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    elseif (MSVC)
+      target_compile_options(${target} PRIVATE /W4)
     endif()
-    target_compile_options(aiz-core PRIVATE -Wall -Wextra -Wpedantic)
-  elseif (MSVC)
-    if (AI_Z_BUILD_CLI)
-      target_compile_options(ai-z PRIVATE /W4)
-    endif()
-    target_compile_options(aiz-core PRIVATE /W4)
   endif()
-endif()
+endfunction()
+foreach(target IN ITEMS aiz-core ai-z-probe aiz-custom-view aiz-inference aiz-cli-common aiz-dashboard ai-z)
+  if (TARGET ${target})
+    aiz_warnings(${target})
+  endif()
+endforeach()
 
 if (BUILD_TESTING)
   add_subdirectory(tests)
@@ -655,6 +667,10 @@ if (AI_Z_BUILD_CLI)
     set(AI_Z_INSTALL_BINDIR "bin")
   endif()
 
+  if (AI_Z_PLATFORM_LINUX)
+    install(TARGETS ai-z-probe RUNTIME DESTINATION "${AI_Z_INSTALL_BINDIR}")
+    install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+  endif()
   install(TARGETS ai-z
     RUNTIME DESTINATION "${AI_Z_INSTALL_BINDIR}"
   )

@@ -63,8 +63,10 @@ std::string npuStatusToString(NpuStatus status);
 
 // ONNX Runtime NPU execution provider availability
 struct OrtNpuProvider {
-  bool intelNpuAvailable = false;   // Intel OpenVINO EP or NPU EP
-  bool amdNpuAvailable = false;     // AMD Vitis AI EP or NPU EP
+  // True only after the corresponding benchmark can verify device execution.
+  bool intelNpuAvailable = false;
+  bool amdNpuAvailable = false;
+  // Runtime-advertised providers, independent of hardware detection.
   std::string intelProviderName;    // e.g., "OpenVINOExecutionProvider" or "NPUExecutionProvider"
   std::string amdProviderName;      // e.g., "VitisAIExecutionProvider" or "AMDNPUExecutionProvider"
 };

@@ -87,6 +87,8 @@ struct Config {
   bool showVramBars = true;
 
   // Sampling
+  static constexpr std::uint32_t minRefreshMs = 200, maxRefreshMs = 5000;
+  static constexpr std::uint32_t maxTimelineSamples = 4096;
   std::uint32_t refreshMs = 500;
   std::uint32_t timelineSamples = 120;
   bool intelEuProfiling = false;

@@ -71,41 +71,49 @@ struct AizEngine {
           cadence = interval;
         }
         const auto start = steady_clock::now();
-        json sample = {{"devices", json::array()}};
-        if (const auto value = cpu.sample()) sample["cpu"] = value->value;
-        if (const auto ram = aiz::readRamUsage()) {
-          sample["usedGiB"] = ram->usedGiB;
-          sample["totalGiB"] = ram->totalGiB;
+        try {
+          publish(collect(gpus, cpu));
+        } catch (const std::exception& error) {
+          publish({{"error", error.what()}, {"devices", json::array()}});
+        } catch (...) {
+          publish({{"error", "Sampling failed"}, {"devices", json::array()}});
         }
-        for (const auto& reading : gpus.sample()) {
-          json d = {{"id", reading.id}, {"name", reading.name}};
-          if (const auto& gpu = reading.sensors) {
-            put(d, "util", gpu->utilPct);
-            put(d, "temperature", gpu->tempC);
-            put(d, "power", gpu->watts);
-            put(d, "memoryUsed", gpu->vramUsedGiB);
-            put(d, "memoryTotal", gpu->vramTotalGiB);
-            put(d, "clock", gpu->gpuClockMHz);
-            put(d, "compute", gpu->computeUtilPct);
-            put(d, "copy", gpu->copyUtilPct);
-            put(d, "rx", gpu->pcieRxMBps);
-            put(d, "tx", gpu->pcieTxMBps);
-          }
-          put(d, "shared", reading.counters.sharedGiB);
-          put(d, "dedicated", reading.counters.dedicatedGiB);
-          put(d, "util", reading.counters.busiestPct);
-          put(d, "compute", reading.counters.computePct);
-          put(d, "copy", reading.counters.copyPct);
-          sample["devices"].push_back(std::move(d));
-        }
-        publish(std::move(sample));
         std::unique_lock lock(mutex);
         wake.wait_until(lock, start + cadence, [&] { return stopping || cadence != interval; });
         if (stopping) return;
       }
-    } catch (const std::exception& error) {
-      publish({{"error", error.what()}, {"devices", json::array()}});
+    } catch (...) {
+      // Initialization or publication itself failed. Never escape the thread.
+      try { publish({{"error", "Telemetry unavailable"}, {"devices", json::array()}}); } catch (...) {}
     }
+  }
+
+  static json collect(aiz::platform::DesktopGpuSampler& gpus, aiz::CpuUsageCollector& cpu) {
+    json sample = {{"devices", json::array()}};
+    if (const auto value = cpu.sample()) sample["cpu"] = value->value;
+    if (const auto ram = aiz::readRamUsage()) {
+      sample["usedGiB"] = ram->usedGiB;
+      sample["totalGiB"] = ram->totalGiB;
+    }
+    for (const auto& reading : gpus.sample()) {
+      json d = {{"id", reading.id}, {"name", reading.name}};
+      if (const auto& gpu = reading.sensors) {
+        put(d, "util", gpu->utilPct);
+        put(d, "temperature", gpu->tempC);
+        put(d, "power", gpu->watts);
+        put(d, "memoryUsed", gpu->vramUsedGiB);
+        put(d, "dedicated", gpu->vramUsedGiB);
+        put(d, "memoryTotal", gpu->vramTotalGiB);
+        put(d, "clock", gpu->gpuClockMHz);
+        put(d, "compute", gpu->computeUtilPct);
+        put(d, "copy", gpu->copyUtilPct);
+        put(d, "rx", gpu->pcieRxMBps);
+        put(d, "tx", gpu->pcieTxMBps);
+      }
+      put(d, "shared", reading.sharedGiB);
+      sample["devices"].push_back(std::move(d));
+    }
+    return sample;
   }
 };
 

@@ -840,10 +840,10 @@ TEST_CASE("Custom GPU metrics show per-adapter readings and PCIe history") {
   REQUIRE(shows(frame, L"Encoder: N/A"));
   REQUIRE(shows(frame, L"Decoder: N/A"));
   REQUIRE(shows(frame, L"Memory clock: 8751.0 MHz"));
-  REQUIRE(shows(frame, L"PCIe RX: 0.0 MB/s / 154.5 MB/s"));
+  REQUIRE(shows(frame, L"PCIe RX: 0.0 MiB/s / 154.5 MiB/s"));
   REQUIRE(shows(frame, L"PCIe RX: N/A"));
-  REQUIRE(shows(frame, L"PCIe TX: 73.5 MB/s"));
-  REQUIRE(shows(frame, L"PCIe TX: 21.0 MB/s"));
+  REQUIRE(shows(frame, L"PCIe TX: 73.5 MiB/s"));
+  REQUIRE(shows(frame, L"PCIe TX: 21.0 MiB/s"));
 }
 
 TEST_CASE("PCIe views distinguish per-direction capacity, combined traffic and unavailable counters") {
@@ -902,10 +902,10 @@ TEST_CASE("PCIe views distinguish per-direction capacity, combined traffic and u
   radeon.pcieRxMBps = 0.0;
   radeon.pcieTxMBps = 1024.0;
   REQUIRE(radeon.pcieTotalGBps() == 1.073741824);
-  state.latest.pcieRx = aiz::Sample{0.0, "MB/s", "pcie_bw"};
+  state.latest.pcieRx = aiz::Sample{0.0, "MiB/s", "pcie_bw"};
   aiz::applyCommand(state, cfg, aiz::Command::CycleCustomViews);
   aiz::renderFrame(frame, {100, 40}, state, cfg, false);
-  REQUIRE(showsReading(frame, L"Total PCIe est. RX", L"0.0 MB/s"));
+  REQUIRE(showsReading(frame, L"Total PCIe est. RX", L"0.0 MiB/s"));
   REQUIRE(shows(frame, L"▾ GPU 1"));
   REQUIRE(showsReading(frame, L"PCIe RX+TX", L"0.0 GB/s"));
 }
@@ -1265,7 +1265,7 @@ TEST_CASE("Config places examples left of settings and stacks the assistant on n
   REQUIRE(row(L"S Save config") == frame.height - 1);
   REQUIRE(row(L"Esc Cancel") == frame.height - 1);
 
-  state.latest.inference.push_back({.engine = "Test engine"});
+  state.latest.inference.emplace_back().engine = "Test engine";
   aiz::renderFrame(frame, {120, 36}, state, cfg, true);
   REQUIRE(row(L"Test engine") > row(L"Prompt counter"));
   REQUIRE(row(L"╭") == 0);

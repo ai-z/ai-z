@@ -1,4 +1,7 @@
 #include "test_framework.h"
+#include "test_directory.h"
+#include "../src/aiz/metrics/process_usage.h"
+#include "../src/aiz/metrics/telemetry_readings.h"
 #include "../src/aiz/bench/gpu_benchmarks.h"
 #include "../src/aiz/dyn/rocm_library.h"
 #include "../src/aiz/hw/amd_specs.h"
@@ -7,32 +10,12 @@
 #include "../src/aiz/metrics/gpu_inventory.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 
 namespace {
 namespace fs = std::filesystem;
-
-struct Fixture {
-  fs::path root = fs::temp_directory_path() /
-      ("ai-z-amd-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-
-  Fixture() { REQUIRE(fs::create_directory(root)); }
-  ~Fixture() {
-    std::error_code ec;
-    fs::remove_all(root, ec);
-  }
-
-  void write(const fs::path& file, const std::string& data) const {
-    fs::create_directories((root / file).parent_path());
-    std::ofstream output(root / file);
-    output << data;
-    REQUIRE(output.good());
-  }
-};
 
 aiz::LinuxGpuDevice radeon(const std::string& slot) {
   aiz::LinuxGpuDevice d;
@@ -44,7 +27,7 @@ aiz::LinuxGpuDevice radeon(const std::string& slot) {
 }  // namespace
 
 TEST_CASE("AMD hardware matches KFD by full PCI address and fills missing board specs") {
-  Fixture gpu;
+  TestDirectory gpu;
   auto device = radeon("0001:02:03.1");
   device.sysfsDevicePath = gpu.root.string();
   gpu.write("device", "0x7551\n");
@@ -93,7 +76,7 @@ TEST_CASE("AMD hardware matches KFD by full PCI address and fills missing board 
 }
 
 TEST_CASE("AMD hardware skips invalid and unavailable readings") {
-  Fixture gpu;
+  TestDirectory gpu;
   auto device = radeon("0000:00:00.0");
   device.sysfsDevicePath = gpu.root.string();
   gpu.write("device", "0xffff");
@@ -121,7 +104,7 @@ TEST_CASE("AMD hardware skips invalid and unavailable readings") {
 }
 
 TEST_CASE("AMD sysfs and hwmon preserve units, zero activity and distinct temperature labels") {
-  Fixture gpu;
+  TestDirectory gpu;
   auto device = radeon("");
   device.sysfsDevicePath = gpu.root.string();
   device.name = "Radeon fixture";
@@ -253,7 +236,7 @@ TEST_CASE("Per-field AMD fallback retains real zero readings") {
 
 TEST_CASE("Mixed GPU inventory and AMD process samples use PCI addresses and distinct DRM clients") {
   using namespace std::chrono_literals;
-  Fixture proc;
+  TestDirectory proc;
   aiz::LinuxGpuDevice nvidia;
   nvidia.vendor = aiz::GpuVendor::Nvidia;
   const aiz::GpuInventory inventory(1, {radeon("0000:07:00.0"), nvidia, radeon("0000:01:00.0")});
@@ -262,7 +245,7 @@ TEST_CASE("Mixed GPU inventory and AMD process samples use PCI addresses and dis
   REQUIRE(inventory.device(1)->pciSlotName == "0000:07:00.0");
   REQUIRE(inventory.device(2)->pciSlotName == "0000:01:00.0");
   REQUIRE(!inventory.device(3));
-  aiz::AmdProcessSampler sampler(inventory.drm, inventory.nvmlCount);
+  aiz::AmdProcessSampler sampler(inventory.drm, inventory.nvmlCount());
   fs::create_directories(proc.root / "123/fd");
   for (auto fd : {"3", "4", "5", "6", "7"})
     fs::create_symlink("/dev/dri/renderD128", proc.root / "123/fd" / fd);
@@ -299,10 +282,14 @@ TEST_CASE("Mixed GPU inventory and AMD process samples use PCI addresses and dis
   REQUIRE(!sampler.sample(processes, now + 2s, proc.root).at(1).gpuUtilPct);
   REQUIRE(sampler.sample({}, now + 3s, proc.root).empty());
   REQUIRE(!sampler.sample(processes, now + 4s, proc.root).at(1).gpuUtilPct);
+  auto reused = processes;
+  reused.front().startTicks = 99;
+  update(600000000);
+  REQUIRE(!sampler.sample(reused, now + 5s, proc.root).at(1).gpuUtilPct);
 }
 
 TEST_CASE("ROCm version comes from the selected distribution and excludes package suffixes") {
-  Fixture rocm;
+  TestDirectory rocm;
   const auto lib = rocm.root / "lib";
   REQUIRE(aiz::dyn::rocmVersionAt(lib).empty());
   rocm.write(".info/version", "ROCm-SMI 7.1\n");
@@ -315,7 +302,7 @@ TEST_CASE("ROCm version comes from the selected distribution and excludes packag
 
 TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable backends") {
   const auto gpu = radeon("0000:07:00.0");
-  const auto tests = aiz::makeGpuBenchmarks(1, {1, {gpu}}, 2);
+  const auto tests = aiz::makeGpuBenchmarks(1, {1, {gpu}});
   unsigned hip = 0, portable = 0;
   for (const auto& test : tests) {
     const auto name = test.benchmark->name();
@@ -327,7 +314,7 @@ TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable
   REQUIRE(portable == 18);
 #if defined(AI_Z_ENABLE_HIP)
   REQUIRE(hip == 12);
-  for (const auto& test : aiz::makeGpuBenchmarks(0, {0, {radeon("bad-slot")}}, 1)) {
+  for (const auto& test : aiz::makeGpuBenchmarks(0, {0, {radeon("bad-slot")}})) {
     if (test.backend != "ROCm") continue;
     REQUIRE(test.version.empty());
     REQUIRE(!test.benchmark->isAvailable());
@@ -347,7 +334,7 @@ TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable
   for (unsigned i = 0; i < inventory.size(); ++i) {
     const auto* device = inventory.device(i);
     if (!device || device->vendor != aiz::GpuVendor::Amd) continue;
-    auto suite = aiz::makeGpuBenchmarks(i, inventory, inventory.size());
+    auto suite = aiz::makeGpuBenchmarks(i, inventory);
     unsigned passed = 0;
     for (const auto& test : suite) {
       if (test.backend != "ROCm" || !test.benchmark->isAvailable()) continue;
@@ -369,4 +356,34 @@ TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable
     }
   }
   REQUIRE(checked > 0);
+}
+
+TEST_CASE("User process enrichment keeps only selected PIDs, per-adapter zeros and missing memory") {
+  const std::vector<aiz::AmdProcessInfo> amd{{123, 2, 18, 2, 0}, {999, 2, 10, 4, 0}};
+  const std::vector<aiz::NvmlProcessInfo> nvml{
+      {123, 0, 0, 40, true}, {123, 1, 0, 0, false}, {999, 0, 4, 10, true}};
+  const auto rows = aiz::metrics::joinProcesses(
+      {{123, "task", "", 2, 100, 50}, {321, "shell", "", 0, 100, 60}}, amd, nvml);
+  REQUIRE(rows.size() == 2);
+  REQUIRE(rows[0].cpu.startTicks == 50);
+  REQUIRE(rows[0].gpus.size() == 3);
+  REQUIRE(rows[0].gpus[0].index == 2);
+  REQUIRE(rows[0].gpus[0].gttUsedGiB == 0);
+  REQUIRE(rows[0].gpus[1].vramUsedGiB == 0);
+  REQUIRE(!rows[0].gpus[2].vramUsedGiB);
+  REQUIRE(rows[1].gpus.empty());
+}
+
+TEST_CASE("Hotplugged and unreadable hwmon entries do not suppress working sensors") {
+  TestDirectory hw;
+  hw.write("cpu/name", "k10temp");
+  hw.write("cpu/temp1_label", "Tctl");
+  hw.write("cpu/temp1_input", "61000");
+  fs::create_symlink("gone", hw.root / "gone");
+  fs::create_symlink("temp2_input", hw.root / "cpu/temp2_input");
+  const auto values = aiz::metrics::readCpuTemperatures(hw.root);
+  REQUIRE(values.size() == 1);
+  REQUIRE(values.front() == 61);
+  fs::remove_all(hw.root / "cpu");
+  REQUIRE(aiz::metrics::readCpuTemperatures(hw.root).empty());
 }

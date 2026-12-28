@@ -47,6 +47,13 @@ Print the assistant prompt (prompt), portable skill (guide), config and dashboar
 Write a JSON snapshot. Missing readings are omitted. For GPU entries,
 memory_activity is controller load and vram_util is occupied memory.
 The legacy mem_util field also reports occupied memory.
+The first CPU and I/O readings use a short measurement interval.
+Disk, network and directional PCIe rates use MiB/s.
+.TP
+.BI \-\-snapshot\-loop " [MS]"
+Use with \-\-snapshot to repeat until interrupted.
+The default interval is 500 ms and the minimum is 10 ms.
+Each sample refreshes the terminal. Redirection writes one JSON object per line.
 .TP
 .BR benchmark " (Linux alias: " \-\-benchmark )
 Run all available benchmarks, print the results table and exit.

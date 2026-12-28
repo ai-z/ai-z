@@ -329,3 +329,59 @@ TEST_CASE("Discovery matches the listener to the server and ignores pipes and un
   fs::remove_all(root);
 }
 #endif
+
+TEST_CASE("A server restart resets slot counters, retry delays and the cached model") {
+  int incarnation = 1, decoded = 10, modelQueries = 0;
+  bool slotsAvailable = true;
+  Monitor monitor([&](const std::string& url, std::stop_token) -> std::string {
+    if (url.ends_with("/metrics"))
+      return "process_start_time_seconds " + std::to_string(incarnation) + "\nllamacpp:requests_processing 1\n";
+    if (url.ends_with("/slots") && slotsAvailable)
+      return R"([{"id":0,"id_task":1,"is_processing":true,"n_decoded":)" + std::to_string(decoded) + "}]";
+    if (url.ends_with("/v1/models")) {
+      ++modelQueries;
+      return incarnation == 1 ? R"({"data":[{"id":"old","max_model_len":4096}]})"
+                              : R"({"data":[{"id":"new"}]})";
+    }
+    return {};
+  });
+  InferenceConfig cfg;
+  cfg.discover = cfg.logs = false;
+  cfg.endpoint = "http://localhost:8080";
+  auto poll = [&] {
+    const auto rows = monitor.sample(cfg);
+    REQUIRE(rows.size() == 1);
+    return rows.front();
+  };
+  const auto first = poll();
+  REQUIRE(!first.generation);
+  REQUIRE(first.model == "old");
+  REQUIRE(first.modelLimit == 4096);
+  ++incarnation;
+  decoded = 120;
+  const auto next = poll();
+  REQUIRE(!next.generation);
+  REQUIRE(next.model == "new");
+  REQUIRE(!next.modelLimit);
+  decoded = 125;
+  REQUIRE(poll().generation.value_or(0) > 0);
+  REQUIRE(modelQueries == 2);
+  slotsAvailable = false;
+  REQUIRE(poll().source == "metrics");
+  ++incarnation;
+  slotsAvailable = true;
+  decoded = 1;
+  const auto restarted = poll();
+  REQUIRE(restarted.source == "slots + metrics");
+  REQUIRE(!restarted.generation);
+  REQUIRE(modelQueries == 3);
+}
+
+TEST_CASE("A missing metrics scrape cannot hide a restart from slot history") {
+  SlotHistory history;
+  REQUIRE(!history.observeStart(1));
+  history.samples.generation["0/1"] = 100;
+  REQUIRE(!history.observeStart({}));
+  REQUIRE(history.observeStart(2));
+  REQUIRE(history.samples.generation.empty());
+}

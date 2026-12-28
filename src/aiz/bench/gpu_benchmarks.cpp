@@ -1,6 +1,8 @@
 #include "gpu_benchmarks.h"
 #include "gpu_devices.h"
 
+#include <aiz/metrics/gpu_sampler.h>
+
 namespace aiz {
 #ifdef AI_Z_HAS_LEVEL_ZERO_BENCH
 GpuBenchmarks makeLevelZeroBenchmarks(const bench::GpuIdentity& target, bool singleGpu);
@@ -9,34 +11,34 @@ GpuBenchmarks makeLevelZeroBenchmarks(const bench::GpuIdentity& target, bool sin
 GpuBenchmarks makeHipBenchmarks(const std::string& pciSlot);
 #endif
 
-GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, unsigned gpuCount) {
+GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory) {
   GpuBenchmarks tests;
   const auto* device = inventory.device(index);
   bench::GpuIdentity target;
   if (device) {
-    target = {device->vendor, bench::parsePciAddress(device->pciSlotName)};
-    target.luid = device->luid;
-  } else if (index < inventory.nvmlCount) {
+    target = bench::gpuIdentity(*device);
+  } else if (index < inventory.nvmlCount()) {
     target.vendor = GpuVendor::Nvidia;
-    if (auto slot = readNvmlPciBusIdForGpu(index)) target.pci = bench::parsePciAddress(*slot);
+    target.pci = bench::parsePciAddress(inventory.nvml[index].pciSlotName);
+    target.luid = inventory.nvml[index].luid;
   }
   const bool amd = target.vendor == GpuVendor::Amd;
   const bool useCuda = target.vendor == GpuVendor::Nvidia || target.vendor == GpuVendor::Unknown;
   unsigned cuda = bench::noGpu, vk = bench::noGpu, cl = bench::noGpu;
   std::string vkVersion, clVersion;
 #ifdef AI_Z_ENABLE_CUDA
-  if (useCuda) cuda = bench::matchGpu(target, bench::cudaDevices(), gpuCount == 1);
+  if (useCuda) cuda = bench::matchGpu(target, bench::cudaDevices(), inventory.size() <= 1);
 #endif
 #ifdef AI_Z_ENABLE_VULKAN
-  vk = bench::matchGpu(target, bench::vulkanDevices().identities, gpuCount == 1);
+  vk = bench::matchGpu(target, bench::vulkanDevices().identities, inventory.size() <= 1);
   vkVersion = bench::vulkanDevices().deviceVersion(vk);
 #endif
 #ifdef AI_Z_ENABLE_OPENCL
-  cl = bench::matchGpu(target, bench::openClDevices().identities, gpuCount == 1, inventory.drm);
+  cl = bench::matchGpu(target, bench::openClDevices().identities, inventory.size() <= 1, inventory.drm);
   clVersion = bench::openClDevices().deviceVersion(cl);
 #endif
 #ifdef AI_Z_HAS_LEVEL_ZERO_BENCH
-  if (target.vendor == GpuVendor::Intel) tests = makeLevelZeroBenchmarks(target, gpuCount == 1);
+  if (target.vendor == GpuVendor::Intel) tests = makeLevelZeroBenchmarks(target, inventory.size() <= 1);
 #endif
   if (amd) {
 #if defined(AI_Z_HAS_HIP)
@@ -58,6 +60,26 @@ GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, u
       tests.push_back({metric, "CUDA", makeCudaCompute(cuda, metric)});
   }
   return tests;
+}
+
+std::vector<bench::DevicePlan> bench::catalog(const GpuInventory& inventory, std::string cpuName) {
+  std::vector<DevicePlan> devices;
+  for (unsigned i = 0; i < inventory.size(); ++i) {
+    auto gpu = gpuMetadata(inventory, i);
+#if defined(AI_Z_PLATFORM_LINUX)
+    if (const auto* device = inventory.device(i); device && device->name.empty()) {
+      auto details = readDrmGpuDetails(inventory, i);
+      if (!details.name.empty()) gpu.name = std::move(details.name);
+    }
+#endif
+    devices.push_back({DevicePlan::Kind::Gpu, i, std::move(gpu.name),
+                       makeGpuBenchmarks(i, inventory)});
+  }
+  if (cpuName.empty()) cpuName = "unknown";
+  auto& cpu = devices.emplace_back(DevicePlan{DevicePlan::Kind::Cpu, 0, std::move(cpuName), {}});
+  cpu.tests.push_back({BenchMetric::MatMul, "CPU", makeOrtCpuMatMulBenchmark()});
+  cpu.tests.push_back({BenchMetric::Memory, "CPU", makeOrtCpuMemoryBandwidthBenchmark()});
+  return devices;
 }
 
 }  // namespace aiz

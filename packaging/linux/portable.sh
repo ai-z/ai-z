@@ -14,29 +14,40 @@ mkdir -p "$stage/licenses" "$out"
 
 # Reject new link-time dependencies or a newer runtime than the guide promises.
 # Driver libraries must stay optional, and curl is linked statically by vcpkg.
-elf=$(objdump -p "$build/ai-z")
-if [[ $elf != *"file format elf64-x86-64"* ]]; then
-  echo "Expected a Linux x86-64 executable" >&2
-  exit 1
+tools=(ai-z)
+# The release workflow can also package tags predating the driver helper.
+if [[ -f src/aiz/platform/linux/metrics/probe_main.cpp ]]; then
+  tools+=(ai-z-probe)
 fi
-while read -r lib; do
-  case "$lib" in
-    libc.so.6|libm.so.6|libstdc++.so.6|libgcc_s.so.1|ld-linux-x86-64.so.2) ;;
-    *) echo "Unexpected portable dependency: $lib" >&2; exit 1 ;;
-  esac
-done < <(awk '$1 == "NEEDED" { print $2 }' <<< "$elf")
-for limit in GLIBC_2.34 GLIBCXX_3.4.30 CXXABI_1.3.13; do
-  required=$(awk -v prefix="${limit%_*}_" 'index($NF, prefix) == 1 { print $NF }' <<< "$elf" | sort -V | tail -1)
-  if [[ -n $required ]] && ! dpkg --compare-versions "${required#*_}" le "${limit#*_}"; then
-    echo "Portable build requires $required, expected at most $limit" >&2
+for tool in "${tools[@]}"; do
+  elf=$(objdump -p "$build/$tool")
+  if [[ $elf != *"file format elf64-x86-64"* ]]; then
+    echo "Expected a Linux x86-64 executable" >&2
     exit 1
   fi
-done
+  while read -r lib; do
+    case "$lib" in
+      libc.so.6|libm.so.6|libstdc++.so.6|libgcc_s.so.1|ld-linux-x86-64.so.2) ;;
+      *) echo "Unexpected portable dependency: $lib" >&2; exit 1 ;;
+    esac
+  done < <(awk '$1 == "NEEDED" { print $2 }' <<< "$elf")
+  for limit in GLIBC_2.34 GLIBCXX_3.4.30 CXXABI_1.3.13; do
+    required=$(awk -v prefix="${limit%_*}_" 'index($NF, prefix) == 1 { print $NF }' <<< "$elf" | sort -V | tail -1)
+    if [[ -n $required ]] && ! dpkg --compare-versions "${required#*_}" le "${limit#*_}"; then
+      echo "Portable build requires $required, expected at most $limit" >&2
+      exit 1
+    fi
+  done
 
-install -m755 "$build/ai-z" "$stage/ai-z"
+  install -m755 "$build/$tool" "$stage/$tool"
+done
 install -m644 LICENSE "$stage/LICENSE"
-install -m644 third_party/ftxui/LICENSE "$stage/licenses/ftxui-bundled"
-install -m644 third_party/level_zero/LICENSE "$stage/licenses/level-zero"
+if [[ -d third_party/ftxui ]]; then
+  install -m644 third_party/ftxui/LICENSE "$stage/licenses/ftxui-bundled"
+fi
+if [[ -d third_party/level_zero ]]; then
+  install -m644 third_party/level_zero/LICENSE "$stage/licenses/level-zero"
+fi
 install -m644 third_party/onnxruntime/LICENSE.onnxruntime "$stage/licenses/onnxruntime"
 share="$build/vcpkg_installed/x64-linux/share"
 if [[ ! -f $share/curl/copyright ]]; then

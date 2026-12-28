@@ -73,11 +73,18 @@ struct Api {
       load<decltype(&zeDevicePciGetPropertiesExt)>("zeDevicePciGetPropertiesExt", true);
 };
 
+template<class T>
+T zeInfo(ze_structure_type_t type) {
+  T value{};
+  value.stype = type;
+  return value;
+}
+
 struct Device {
   ze_driver_handle_t driver{};
   ze_device_handle_t handle{};
-  ze_device_properties_t properties{ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES_1_2};
-  std::string version;
+  ze_device_properties_t properties{};
+  std::string version{};
   unsigned compute = bench::noGpu, copy = bench::noGpu;
   bool fp16{}, fp64{}, dot{};
   unsigned matrixWidth{};
@@ -119,7 +126,8 @@ struct Inventory {
         Device device{driver, handle};
         device.version = std::to_string(version >> 16) + "." + std::to_string(version & 0xffff);
         auto& p = device.properties;
-        ze_device_luid_ext_properties_t luid{ZE_STRUCTURE_TYPE_DEVICE_LUID_EXT_PROPERTIES};
+        p.stype = ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES_1_2;
+        auto luid = zeInfo<ze_device_luid_ext_properties_t>(ZE_STRUCTURE_TYPE_DEVICE_LUID_EXT_PROPERTIES);
 #if defined(AI_Z_PLATFORM_WINDOWS)
         if (supports("ZE_extension_device_luid")) p.pNext = &luid;
 #endif
@@ -127,14 +135,15 @@ struct Inventory {
         p.pNext = nullptr;
         bench::GpuIdentity id{GpuVendor::Intel};
         if (luid.nodeMask) id.luid = bench::readLuid(luid.luid.id);
-        ze_pci_ext_properties_t pci{ZE_STRUCTURE_TYPE_PCI_EXT_PROPERTIES};
+        auto pci = zeInfo<ze_pci_ext_properties_t>(ZE_STRUCTURE_TYPE_PCI_EXT_PROPERTIES);
         if (api.pci && supports("ZE_extension_pci_properties") && !api.pci(handle, &pci)) {
           const auto& a = pci.address;
           id.pci = bench::PciAddress{a.domain, a.bus, a.device, a.function};
         }
         uint32_t groups = 0;
         if (api.DeviceGetCommandQueueGroupProperties(handle, &groups, nullptr) || !groups) continue;
-        std::vector<ze_command_queue_group_properties_t> props(groups, {ZE_STRUCTURE_TYPE_COMMAND_QUEUE_GROUP_PROPERTIES});
+        std::vector props(groups, zeInfo<ze_command_queue_group_properties_t>(
+            ZE_STRUCTURE_TYPE_COMMAND_QUEUE_GROUP_PROPERTIES));
         if (api.DeviceGetCommandQueueGroupProperties(handle, &groups, props.data())) continue;
         for (unsigned i = 0; i < groups; ++i) {
           if (!props[i].numQueues) continue;
@@ -145,14 +154,14 @@ struct Inventory {
         if (device.copy == bench::noGpu) device.copy = device.compute;
         // Intel's ze_intel_gpu.h module DP extension reports DP4A (bit 0)
         // and DPAS (bit 1). Never infer matrix support from FP16 alone.
-        struct DotProperties { uint32_t stype; void* next; uint32_t flags; } dp{0x00030013};
-        ze_device_module_properties_t module{ZE_STRUCTURE_TYPE_DEVICE_MODULE_PROPERTIES};
+        struct DotProperties { uint32_t stype; void* next; uint32_t flags; } dp{0x00030013, nullptr, 0};
+        auto module = zeInfo<ze_device_module_properties_t>(ZE_STRUCTURE_TYPE_DEVICE_MODULE_PROPERTIES);
         if (supports("ZE_intel_experimental_device_module_dp_properties")) module.pNext = &dp;
         if (!api.DeviceGetModuleProperties(handle, &module)) {
           device.fp16 = module.flags & ZE_DEVICE_MODULE_FLAG_FP16;
           device.fp64 = module.flags & ZE_DEVICE_MODULE_FLAG_FP64;
           device.dot = (module.flags & ZE_DEVICE_MODULE_FLAG_DP4A) || (dp.flags & 1);
-          ze_device_compute_properties_t compute{ZE_STRUCTURE_TYPE_DEVICE_COMPUTE_PROPERTIES};
+          auto compute = zeInfo<ze_device_compute_properties_t>(ZE_STRUCTURE_TYPE_DEVICE_COMPUTE_PROPERTIES);
           if ((dp.flags & 2) && !api.DeviceGetComputeProperties(handle, &compute)) {
             // Xe-HPG uses SIMD8 DPAS. Xe-HPC and Xe2 use SIMD16.
             for (unsigned i = 0; i < compute.numSubGroupSizes; ++i) {
@@ -214,15 +223,15 @@ struct Run {
   }
 
   void init(BenchMetric metric) {
-    ze_context_desc_t desc{ZE_STRUCTURE_TYPE_CONTEXT_DESC};
+    auto desc = zeInfo<ze_context_desc_t>(ZE_STRUCTURE_TYPE_CONTEXT_DESC);
     check(api.ContextCreate(device.driver, &desc, &context), "context");
-    ze_command_queue_desc_t queue{ZE_STRUCTURE_TYPE_COMMAND_QUEUE_DESC};
+    auto queue = zeInfo<ze_command_queue_desc_t>(ZE_STRUCTURE_TYPE_COMMAND_QUEUE_DESC);
     queue.ordinal = metric == BenchMetric::Pcie ? device.copy : device.compute;
     queue.mode = ZE_COMMAND_QUEUE_MODE_SYNCHRONOUS;
     check(api.CommandListCreateImmediate(context, device.handle, &queue, &list), "immediate queue");
     if (metric == BenchMetric::Pcie) return;
     const auto code = moduleFor(device, metric);
-    ze_module_desc_t binary{ZE_STRUCTURE_TYPE_MODULE_DESC};
+    auto binary = zeInfo<ze_module_desc_t>(ZE_STRUCTURE_TYPE_MODULE_DESC);
     binary.format = ZE_MODULE_FORMAT_IL_SPIRV;
     binary.inputSize = code.size_bytes();
     binary.pInputModule = reinterpret_cast<const uint8_t*>(code.data());
@@ -237,22 +246,22 @@ struct Run {
       if (status && message[0]) throw std::runtime_error(std::string("Level Zero module: ") + message);
     }
     check(status, "module creation");
-    ze_kernel_desc_t entry{ZE_STRUCTURE_TYPE_KERNEL_DESC};
+    auto entry = zeInfo<ze_kernel_desc_t>(ZE_STRUCTURE_TYPE_KERNEL_DESC);
     entry.pKernelName = matrix::isGemm(metric) ? "gemm" : vram::isMemory(metric) ? "bandwidth" : "compute";
     check(api.KernelCreate(module, &entry, &kernel), "kernel creation");
     check(api.KernelSetGroupSize(kernel, 128, 1, 1), "group size");
-    ze_event_pool_desc_t events{ZE_STRUCTURE_TYPE_EVENT_POOL_DESC};
+    auto events = zeInfo<ze_event_pool_desc_t>(ZE_STRUCTURE_TYPE_EVENT_POOL_DESC);
     events.flags = ZE_EVENT_POOL_FLAG_HOST_VISIBLE | ZE_EVENT_POOL_FLAG_KERNEL_TIMESTAMP;
     events.count = 1;
     auto handle = device.handle;
     check(api.EventPoolCreate(context, &events, 1, &handle, &pool), "timestamp pool");
-    ze_event_desc_t signal{ZE_STRUCTURE_TYPE_EVENT_DESC};
+    auto signal = zeInfo<ze_event_desc_t>(ZE_STRUCTURE_TYPE_EVENT_DESC);
     signal.signal = ZE_EVENT_SCOPE_FLAG_HOST;
     check(api.EventCreate(pool, &signal, &event), "timestamp event");
   }
 
   void alloc(void*& ptr, size_t bytes) {
-    ze_device_mem_alloc_desc_t desc{ZE_STRUCTURE_TYPE_DEVICE_MEM_ALLOC_DESC};
+    auto desc = zeInfo<ze_device_mem_alloc_desc_t>(ZE_STRUCTURE_TYPE_DEVICE_MEM_ALLOC_DESC);
     check(api.MemAllocDevice(context, &desc, bytes, 64, device.handle, &ptr), "device allocation");
   }
 
@@ -352,7 +361,7 @@ struct Run {
   BenchResult pcie() {
     constexpr size_t bytes = 256u << 20;
     alloc(a, bytes);
-    ze_host_mem_alloc_desc_t host{ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC};
+    auto host = zeInfo<ze_host_mem_alloc_desc_t>(ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC);
     check(api.MemAllocHost(context, &host, bytes, 4096, &b), "host allocation");
     std::memset(b, 0, bytes);
     auto measureCopy = [&](bool upload) {

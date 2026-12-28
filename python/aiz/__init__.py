@@ -34,6 +34,7 @@ from ._aiz_core import (
     sample_cpu_temperatures,
     # RAM functions
     sample_ram,
+    _sample_io,
     # Disk functions
     sample_disk_read,
     sample_disk_write,
@@ -130,24 +131,22 @@ class Metrics:
         """Initialize rate collectors. Wait one interval before sampling again."""
         sample_cpu()
         sample_cpu_max_core()
-        sample_disk_read()
-        sample_disk_write()
-        sample_network_rx()
-        sample_network_tx()
+        _sample_io()
         if self._gpu_sampler is not None:
             self._gpu_sampler.sample()
 
     def sample(self) -> MetricsSample:
         """Read the metrics on this thread, preserving native RAM and GPU objects."""
+        read, write, rx, tx = _sample_io()
         return {
             "cpu_pct": sample_cpu(),
             "cpu_max_core_pct": sample_cpu_max_core(),
             "ram": sample_ram(),
             "gpus": sample_all_gpus() if self._gpu_sampler is None else self._gpu_sampler.sample(),
-            "disk_read_mbps": sample_disk_read(),
-            "disk_write_mbps": sample_disk_write(),
-            "network_rx_mbps": sample_network_rx(),
-            "network_tx_mbps": sample_network_tx(),
+            "disk_read_mbps": read,
+            "disk_write_mbps": write,
+            "network_rx_mbps": rx,
+            "network_tx_mbps": tx,
         }
 
 

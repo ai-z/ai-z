@@ -313,8 +313,7 @@ std::optional<ViewDefinition> parseCustomView(std::string_view text, std::string
     });
     fields(root, "$", {"$schema", "version", "title", "layout"});
     if (root.contains("$schema") && !root["$schema"].is_string()) invalid("$.$schema", "expected a string");
-    const auto& version = required(root, "$", "version");
-    if (version != 1) invalid("$.version", "unsupported version; expected 1");
+    if (required(root, "$", "version") != 1) invalid("$.version", "unsupported version; expected 1");
     ViewDefinition view;
     view.title = textField(root, "$", "title");
     int count = 0;

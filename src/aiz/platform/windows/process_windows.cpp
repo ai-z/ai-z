@@ -1,9 +1,10 @@
 #include <aiz/platform/process.h>
 #include "process_inventory.h"
+#include <bit>
 #include <memory>
 
 #define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "utf8.h"
 #include <tlhelp32.h>
 #include <psapi.h>
 
@@ -74,12 +75,6 @@ struct CloseWinHandle {
 };
 using OwnedHandle = std::unique_ptr<void, CloseWinHandle>;
 
-std::string utf8(const wchar_t* value, int size) {
-  const int bytes = WideCharToMultiByte(CP_UTF8, 0, value, size, nullptr, 0, nullptr, nullptr);
-  std::string result(bytes, '\0');
-  if (bytes) WideCharToMultiByte(CP_UTF8, 0, value, size, result.data(), bytes, nullptr, nullptr);
-  return result;
-}
 }
 
 std::vector<WindowsProcess> enumerateWindowsProcesses() {
@@ -94,12 +89,12 @@ std::vector<WindowsProcess> enumerateWindowsProcesses() {
   do {
     auto& row = rows.emplace_back();
     row.pid = entry.th32ProcessID;
-    row.name = utf8(entry.szExeFile, static_cast<int>(wcslen(entry.szExeFile)));
+    row.name = wideToUtf8(entry.szExeFile);
     OwnedHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, row.pid));
     if (!process) continue;  // Toolhelp can still identify inaccessible processes.
     DWORD size = static_cast<DWORD>(path.size());
     if (QueryFullProcessImageNameW(process.get(), 0, path.data(), &size)) {
-      row.path = utf8(path.data(), static_cast<int>(size));
+      row.path = wideToUtf8({path.data(), size});
       row.name = row.path.substr(row.path.find_last_of("\\/") + 1);
       FILETIME created{}, exited{}, kernel{}, user{};
       if (GetProcessTimes(process.get(), &created, &exited, &kernel, &user)) {
@@ -126,7 +121,12 @@ uint32_t endWindowsProcess(uint32_t pid, uint64_t expectedCreation) {
   if (!GetProcessTimes(process.get(), &created, &exited, &kernel, &user)) return GetLastError();
   if (fileTimeToU64(created) != expectedCreation) return ERROR_NOT_FOUND;
   BOOL critical = TRUE;
-  if (!IsProcessCritical(process.get(), &critical) || critical) return ERROR_ACCESS_DENIED;
+  // Some MinGW headers omit IsProcessCritical. Fail closed if the OS cannot
+  // confirm the process is safe to terminate.
+  using CheckCritical = BOOL(WINAPI*)(HANDLE, PBOOL);
+  static const auto check = std::bit_cast<CheckCritical>(
+      GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "IsProcessCritical"));
+  if (!check || !check(process.get(), &critical) || critical) return ERROR_ACCESS_DENIED;
   return TerminateProcess(process.get(), 1) ? ERROR_SUCCESS : GetLastError();
 }
 

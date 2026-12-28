@@ -3,6 +3,26 @@
 
 #include <sstream>
 
+TEST_CASE("CPU and process totals reject incomplete counters and never double count guests") {
+  std::istringstream valid("cpu  10 2 8 60 10 2 3 5 7 1\n");
+  const auto times = aiz::platform::parseCpuTimes(valid);
+  REQUIRE(times.has_value());
+  REQUIRE(times->idle == 70);
+  REQUIRE(times->total == 100);
+  for (const auto* text : {"cpu0 1 2 3 4 5 6 7 8", "cpu 1 2 3\n4 5 6 7 8", "cpu 1 2 3 4 5 6 7 8x",
+                           "cpu 1 2 3 4 5 6 -1 8", "cpu 18446744073709551615 1 0 0 0 0 0 0",
+                           "cpu 0 0 0 0 0 0 0 0"}) {
+    std::istringstream invalid(text);
+    REQUIRE(!aiz::platform::parseCpuTimes(invalid));
+  }
+
+  aiz::platform::ProcStatCoreSampler sampler;
+  std::istringstream mixed("cpu0 1 2 3 4\ncpu1 1 2 3 4 5 6 7 8\n");
+  const auto cores = sampler.sample(mixed);
+  REQUIRE(cores.size() == 1);
+  REQUIRE(cores.front().index == 1);
+}
+
 TEST_CASE("Per-CPU samples follow sparse IDs through reordering, resets and hotplug") {
   aiz::platform::ProcStatCoreSampler sampler;
   std::istringstream first(

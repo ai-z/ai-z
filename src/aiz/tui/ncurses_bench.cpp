@@ -9,6 +9,12 @@
 
 namespace aiz {
 
+BenchEntry::BenchEntry(BenchSpec test) : spec(std::move(test)), title(spec.title()) {
+  auto status = bench::availability(spec);
+  available = status.ok;
+  unavailableReason = std::move(status.summary);
+}
+
 bool BenchmarkView::canExport() const {
   if (active) return false;
   for (const auto& device : devices) {

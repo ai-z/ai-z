@@ -7,7 +7,7 @@ namespace aiz::platform {
 struct DesktopGpuReading {
   std::string id, name;
   std::optional<metrics::GpuTelemetry> sensors;
-  metrics::WindowsAdapterCounters counters;
+  std::optional<double> sharedGiB;
 };
 
 // Own the reader and its per-adapter baselines for one DXGI topology.

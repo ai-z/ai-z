@@ -66,7 +66,7 @@ Group `i` also shows free VRAM in MiB (`free`) and the maximum configurable card
 
 `memrd` and `memwr` use decimal MB/s. `membw` divides their sum by peak bandwidth and stays unavailable when the driver omits the peak. `vram` measures occupied capacity. `xerx` and `xetx` sum reporting Xe Link ports. `pkgpwr` and `pkgmj` cover the GPU package. Keep them separate from card power and energy. `reason` can combine multiple GPU clock limits, such as `PL1+thermal`.
 
-For native Level Zero execution unit profiling, open **F4 → Sampling → Intel EU profiling**, press **Space** to enable it, then **S** to save and restart AI-Z. You can also set `intelEuProfiling=true` in `config.ini`. It defaults to off and applies to dashboards, `dmon` group `i` and snapshots.
+For native Level Zero execution unit profiling on Linux, open **F4 → Sampling → Intel EU profiling**, press **Space** to enable it, then **S** to save and restart AI-Z. You can also set `intelEuProfiling=true` in `config.ini`. It defaults to off and applies to dashboards, `dmon` group `i` and snapshots.
 
 An explicit `ZET_ENABLE_METRICS=0` or `ZET_ENABLE_METRICS=1` overrides the saved setting at startup. The driver must expose a compatible time-based metric group and grant access to GPU performance counters. A competing profiler may already hold them. See [Linux Xe permissions](gpus/intel.md#linux-xe-permissions) for a one-time test.
 
@@ -90,6 +90,8 @@ ai-z --snapshot > snapshot.json
 
 The JSON object contains a UTC `timestamp` and a `devices` array. Select entries by `device_type`. Readings include unit strings and absent fields mean unavailable data. For GPUs, `vram_util` and the legacy `mem_util` describe occupied capacity. `memory_activity` describes memory controller activity.
 
+AI-Z measures CPU, disk and network changes over a short interval before writing the first snapshot. Invalid intervals leave gaps. Disk and network rates and directional PCIe fields use MiB/s (1,048,576 bytes per second). Older builds labeled those values MB/s. The numbers and field names are unchanged.
+
 On supported GPUs, `energy` is in mJ, throttling durations such as `power_cap_time` are in ns, and `bar1_used` and `bar1_total` are in bytes.
 
 Intel snapshots include per-engine `engine_*` percentages, per-port `xe_link_port_*` rates in MB/s and `ras_*` integer counts. `memory_bandwidth_util` reports bandwidth saturation.
@@ -104,7 +106,7 @@ for device in sample["devices"]:
         print(device["device_name"], device.get("gpu_util", "unavailable"))
 ```
 
-Use `ai-z --snapshot --snapshot-loop 1000` to refresh the display once per second until **Ctrl+C**. The interval defaults to 500 ms. This mode clears the terminal between samples. For machine-readable logs, use individual snapshots or the [Python sampler](python.md#log-a-short-run).
+Use `ai-z --snapshot --snapshot-loop 1000` or `ai-z --snapshot --snapshot-loop=1000` to sample once per second until **Ctrl+C**. The default interval is 500 ms and the minimum is 10 ms. A terminal refreshes in place. Redirected output contains one JSON object per line, so you can write a log with `ai-z --snapshot --snapshot-loop 1000 > samples.jsonl`.
 
 ## Reports
 

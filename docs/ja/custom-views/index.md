@@ -143,7 +143,7 @@ DMON のグループは [`ai-z dmon -s all`](../cli.md#gpu-monitoring) と共通
 
 `ai-z --view dashboard.json` でインポートせずにプレビューできます。`--debug` を加えると模擬データを使います。共有には JSON ファイルか HTTPS 直接リンクを使います。
 
-カスタムビューではメモリコントローラー稼働率（`gpu.memory.activity`）と VRAM 占有率を分けて表示します。メモリクロック（`gpu.memory.clock`、MHz）と PCIe スループット（`gpu.pcie.rx`、`gpu.pcie.tx`、MB/s）もあります。どれも `value` と `timeline` に対応し、メモリ稼働率は `bar` も使えます。
+カスタムビューではメモリコントローラー稼働率（`gpu.memory.activity`）と VRAM 占有率を分けて表示します。メモリクロック（`gpu.memory.clock`、MHz）と PCIe スループット（`gpu.pcie.rx`、`gpu.pcie.tx`、MiB/s）もあります。どれも `value` と `timeline` に対応し、メモリ稼働率は `bar` も使えます。
 
 ## LLM 推論 {#llm-inference}
 
@@ -165,10 +165,10 @@ Linux では 5 秒ごとにユーザーのプロセスを調べ、待ち受け�
 
 ### 設定とログ {#settings-and-logs}
 
-**F4 → Inference** を開きます。矢印で選び、スペースか Enter で変更します。Enter でテキストを適用、Ctrl+U で消去、Esc で編集を取り消し、**S** で設定を保存します。
+Linux では **F4 → Inference** を開きます。矢印で選び、スペースか Enter で変更します。Enter でテキストを適用、Ctrl+U で消去、Esc で編集を取り消し、**S** で設定を保存します。
 
 - **Monitoring** は推論の全ポーリング、**Local discovery** は Linux のプロセススキャンを制御します。手動ソースだけを監視する場合は自動検出を切ります。
-- **Server URL** に `http://127.0.0.1:8000` などの HTTP(S) ベース URL を追加します。コンテナの公開ポート、別ユーザーのサービス、リモートホスト、Windows に使います。信頼できる接続先を選んでください。短いタイムアウトの読み取り専用リクエストでプロキシを迂回し、リダイレクトを追いません。認証情報、クエリ、フラグメントを含む URL は拒否します。認証が必要な接続先には非対応です。
+- **Server URL** に `http://127.0.0.1:8000` などの HTTP(S) ベース URL を追加します。コンテナの公開ポート、別ユーザーのサービス、リモートホストに使います。信頼できる接続先を選んでください。短いタイムアウトの読み取り専用リクエストでプロキシを迂回し、リダイレクトを追いません。認証情報、クエリ、フラグメントを含む URL は拒否します。認証が必要な接続先には非対応です。
 - **Read timing logs** で llama.cpp の完了済み計時と vLLM の直近の平均スループット 2 値を取得します。Linux では開いている `--log-file`、stderr/stdout のリダイレクト先の通常ファイル、サービスの systemd ジャーナルを調べます。ジャーナルには読み取り権限と `libsystemd.so.0` が必要です。初回は一致する最大 512 件またはファイルの 128 KiB まで検索します。数値の計時だけを保持し、端末やパイプの出力には触れません。
 - **Timing log path** は llama.cpp または vLLM の計時行を含む通常ファイルを指定します。単独でもサーバー URL と併用でも使えます。コンテナではエクスポートしたログを指定できます。Docker ソケットにはアクセスしません。
 - **Generation counter** と **Prompt counter** は手動の Prometheus エンドポイントを 2 種のライブ速度に対応付けます。内蔵エンジンでは空欄にします。
@@ -260,7 +260,7 @@ DMON は各 GPU の確立したリンクと転送量を表示します。例え�
 | --- | --- | --- |
 | `gpu.pcie.link` | `value` | 現在の世代とレーン数（例 Gen4 x16） |
 | `gpu.pcie.capacity` | `value` | 現在のリンク速度での片方向理論帯域幅（GB/s） |
-| `gpu.pcie.rx`, `gpu.pcie.tx` | `value`, `timeline` | GPU の受信量と送信量（MB/s） |
+| `gpu.pcie.rx`, `gpu.pcie.tx` | `value`, `timeline` | GPU の受信量と送信量（MiB/s） |
 | `gpu.pcie.total` | `value`, `timeline` | 双方向合計の転送量（GB/s） |
 | `gpu.pcie.status` | `value` | 利用可能なカウンター、推定状態、転送量が取得できない理由 |
 
@@ -270,7 +270,7 @@ Linux では AMD GPU ファームウェアのリンク情報を優先し、次�
 - **Combined only** はファームウェアが瞬間帯域幅を整数の GB/s で報告することを示します。この種の Instinct GPU では `gpu.pcie.total` を使います。RX と TX は `N/A` のままです。
 - **No traffic counters** は対応する値がないことを示します。例えば `gpu_metrics` v1.3 で `pcie_bw` のない Radeon AI PRO R9700 が該当します。リンクと容量は表示される場合があります。
 
-RX と TX は従来どおり 1 MB が 1,048,576 バイトの MB/s です。容量と合計は 10 進 GB/s を使います。RX と TX は 10 進 GB/s に換算して合計します。
+RX と TX の単位は MiB/s（毎秒 1,048,576 バイト）です。旧版で MB/s と表示していた値と数値は同じです。容量と合計は 10 進 GB/s を使います。AI-Z は RX と TX を 10 進 GB/s に換算してから合計します。
 
 Timelines と H. Bars で PCIe の片方を有効にすると、個別カウンターがない GPU では合算速度か診断も表示します。方向別の合計には RX と TX を個別に報告する GPU だけを含めます。
 

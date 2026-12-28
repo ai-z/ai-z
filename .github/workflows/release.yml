@@ -1,14 +1,16 @@
 name: Release
 
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to publish (e.g. v0.1.11). Create/push the tag first; this workflow will not create it."
+        description: "Existing tag to publish (e.g. v0.5.1)"
         required: true
         type: string
       build_installer:
-        description: "Also build a Windows installer (.exe) using Inno Setup"
+        description: "Build the Windows installer (required for new releases)"
         required: false
         default: true
         type: boolean
@@ -16,17 +18,43 @@ on:
     types: [published]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-${{ inputs.tag || github.event.release.tag_name }}
+  group: release-${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
   cancel-in-progress: false
 
-env:
-  TAG: ${{ inputs.tag || github.event.release.tag_name }}
-
 jobs:
+  source:
+    name: Resolve the tag once
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      installer: ${{ github.event_name != 'workflow_dispatch' || inputs.build_installer }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: packaging
+          persist-credentials: false
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
+        run: python3 packaging/release.py resolve >> "$GITHUB_OUTPUT"
+
+  build-python:
+    needs: source
+    uses: ./.github/workflows/python-build.yml
+    with:
+      source_sha: ${{ needs.source.outputs.sha }}
+      tag: ${{ needs.source.outputs.tag }}
+
   build-windows:
+    needs: source
+    env:
+      TAG: ${{ needs.source.outputs.tag }}
     name: Build Windows zip
     runs-on: windows-2025
 
@@ -34,14 +62,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.TAG }}
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
           submodules: recursive
           fetch-depth: 0
 
       - name: Checkout Windows packaging scripts from the workflow revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
           path: release-tools
           sparse-checkout: packaging/windows
 
@@ -57,11 +87,13 @@ jobs:
 
       - name: Configure
         run: |
-          $version = "${{ env.TAG }}" -replace '^v', ''
+          $version = $env:TAG -replace '^v', ''
           $guiArgs = @()
           if (Test-Path 'gui/win/Aiz.Gui.csproj') { $guiArgs += '-DAI_Z_BUILD_WIN_GUI=ON' }
           cmake -S . -B build-release -A x64 `
             @guiArgs `
+            -DBUILD_TESTING=ON `
+            -DAI_Z_TEST_BACKEND=minitest `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake" `
             -DAI_Z_VERSION_OVERRIDE="$version" `
@@ -71,6 +103,9 @@ jobs:
       - name: Build
         run: cmake --build build-release --config Release
 
+      - name: Test tagged Windows build
+        run: ctest --test-dir build-release -C Release --output-on-failure --no-tests=error
+
       - name: Package and test portable zip
         shell: pwsh
         run: |
@@ -78,59 +113,54 @@ jobs:
           ./release-tools/packaging/windows/stage-portable.ps1 -BuildDir build-release -InstallPrefix dist -Archive $zip
           $legacy = !(Test-Path 'gui/win/Aiz.Gui.csproj')
           ./release-tools/packaging/windows/test-portable.ps1 -Archive $zip -Destination (Join-Path $env:RUNNER_TEMP 'ai-z-release-smoke') -LegacyCli:$legacy -ExpectedVersion ($env:TAG -replace '^v', '')
-          Copy-Item $zip (Join-Path $PWD 'dist/ai-z-windows-x64.zip')
 
       - name: Build installer (Inno Setup)
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_installer) || github.event_name == 'release' }}
+        if: needs.source.outputs.installer == 'true'
         shell: pwsh
         run: |
           choco install innosetup -y
 
-          $version = "${{ env.TAG }}" -replace '^v', ''
+          $version = $env:TAG -replace '^v', ''
 
           $iscc = & ./release-tools/packaging/windows/find-iscc.ps1
 
           $outDir = Join-Path $PWD "dist"
           $sourceDir = Join-Path $PWD "dist/bin"
           $iconFile = Join-Path $PWD "packaging\windows\ai-z.ico"
-          
+
           $isccArgs = @(
             "/DAppVersion=$version"
             "/DSourceDir=$sourceDir"
             "/DOutputDir=$outDir"
-            "/DOutputBaseFilename=ai-z-${{ env.TAG }}-windows-x64-setup"
+            "/DOutputBaseFilename=ai-z-$env:TAG-windows-x64-setup"
           )
           if (Test-Path $iconFile) {
             $isccArgs += "/DIconFile=$iconFile"
           }
           $isccArgs += "packaging\windows\ai-z.iss"
-          
+
           & $iscc @isccArgs
           if ($LASTEXITCODE) { throw "ISCC failed ($LASTEXITCODE)" }
-
-          # Also emit a stable filename for /releases/latest/download/...
-          Copy-Item -Force (Join-Path $outDir "ai-z-${{ env.TAG }}-windows-x64-setup.exe") (Join-Path $outDir "ai-z-windows-x64-setup.exe")
 
       - name: Upload artifact (zip)
         uses: actions/upload-artifact@v4
         with:
           name: release-windows
-          path: |
-            dist/ai-z-${{ env.TAG }}-windows-x64.zip
-            dist/ai-z-windows-x64.zip
+          path: dist/ai-z-${{ env.TAG }}-windows-x64.zip
           if-no-files-found: error
 
       - name: Upload artifact (installer)
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_installer) || github.event_name == 'release' }}
+        if: needs.source.outputs.installer == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: release-windows-installer
-          path: |
-            dist/ai-z-${{ env.TAG }}-windows-x64-setup.exe
-            dist/ai-z-windows-x64-setup.exe
+          path: dist/ai-z-${{ env.TAG }}-windows-x64-setup.exe
           if-no-files-found: error
 
   build-linux:
+    needs: source
+    env:
+      TAG: ${{ needs.source.outputs.tag }}
     name: Build Linux .deb and portable archive
     # Build on Ubuntu 22.04 so the .deb installs on Ubuntu 22.04+.
     runs-on: ubuntu-22.04
@@ -139,9 +169,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.TAG }}
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
           submodules: recursive
           fetch-depth: 0
+
+      - name: Checkout the portable packaging script from the workflow revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-tools
+          sparse-checkout: packaging/linux
+          persist-credentials: false
 
       - name: Install dependencies
         run: |
@@ -171,13 +210,17 @@ jobs:
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake \
             -DAI_Z_VERSION_OVERRIDE="$version" \
-            -DBUILD_TESTING=OFF \
+            -DBUILD_TESTING=ON \
+            -DAI_Z_TEST_BACKEND=minitest \
             -DAI_Z_ENABLE_CUDA=ON \
             -DAI_Z_ENABLE_OPENCL=ON \
             -DAI_Z_ENABLE_VULKAN=ON
 
       - name: Build
         run: cmake --build build-release
+
+      - name: Test tagged Linux build
+        run: ctest --test-dir build-release -C Release --output-on-failure --no-tests=error
 
       - name: Package (.deb)
         run: |
@@ -186,17 +229,11 @@ jobs:
 
       - name: Package and test portable Linux binary
         run: |
-          # Use this workflow's packaging script even when targeting an older tag.
-          git show "$GITHUB_SHA:packaging/linux/portable.sh" > "$RUNNER_TEMP/portable.sh"
-          bash "$RUNNER_TEMP/portable.sh" build-release dist
-          cp dist/ai-z-linux-amd64.tar.gz "dist/ai-z-${TAG}-linux-amd64.tar.gz"
+          bash release-tools/packaging/linux/portable.sh build-release dist
+          mv dist/ai-z-linux-amd64.tar.gz "dist/ai-z-${TAG}-linux-amd64.tar.gz"
 
-      - name: Collect artifacts
-        run: |
-          mkdir -p dist
-          deb_path="$(ls -1 build-release/*.deb | head -n 1)"
-          cp -v "$deb_path" "dist/ai-z-${TAG}-linux-amd64.deb"
-          cp -v "$deb_path" "dist/ai-z-linux-amd64.deb"
+      - name: Collect Debian package
+        run: cp build-release/*.deb "dist/ai-z-${TAG}-linux-amd64.deb"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -208,105 +245,36 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish GitHub Release
+    name: Verify and publish GitHub Release
     runs-on: ubuntu-latest
-    needs: [build-windows, build-linux]
+    needs: [source, build-windows, build-linux, build-python]
+    permissions:
+      contents: write
     outputs:
       stable: ${{ steps.assets.outputs.stable }}
-
     steps:
-      - name: Verify tag exists (safety check)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ env.TAG }}
-        run: |
-          set -euo pipefail
-          # Fail fast if the tag doesn't exist on the remote (avoid accidentally creating it).
-          gh api -H 'Accept: application/vnd.github+json' \
-            "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" > /dev/null
-
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: packaging
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
         with:
           path: dist
-
-      - name: List files
-        run: |
-          set -euo pipefail
-          find dist -type f -maxdepth 3 -print
-
-      - name: Create missing GitHub release (manual runs)
-        if: github.event_name == 'workflow_dispatch'
+      - id: assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # The release list includes drafts that the public tag endpoint omits.
-          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
-          if ! grep -Fxq -- "$TAG" <<< "$tags"; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-              --title "AI-Z ${TAG#v}" --generate-notes
-          fi
-
-      - name: Upload missing assets to GitHub Release
-        id: assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-
-          release=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets)
-          stable=$(jq -r '(.isDraft == false) and (.isPrerelease == false)' <<< "$release")
-          echo "stable=$stable" >> "$GITHUB_OUTPUT"
-
-          # Chocolatey pins the ZIP digest. Never overwrite a published file, even
-          # when rerunning a build of the same commit produces different bytes.
-          has_asset() {
-            jq -e --arg name "$1" 'any(.assets[]; .name == $name and .state == "uploaded")' <<< "$release" >/dev/null
-          }
-          # A failed upload can reserve the filename with an empty "starter" asset.
-          # Delete only that placeholder by ID, never a replacement with the same name.
-          remove_starter() {
-            local id
-            id=$(jq -r --arg name "$1" '.assets[] |
-              select(.name == $name and .state == "starter" and .size == 0) |
-              .apiUrl | split("/")[-1]' <<< "$release")
-            if [[ "$id" =~ ^[0-9]+$ ]]; then
-              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
-            fi
-          }
-          upload_pair() {
-            local dir="$1" name="ai-z-$TAG-$2" alias="ai-z-$2"
-            if has_asset "$name" && has_asset "$alias"; then
-              echo "Keeping published $name and $alias"
-              return
-            fi
-            remove_starter "$name"
-            remove_starter "$alias"
-            # Recover a partial upload by copying the published bytes to the missing name.
-            if has_asset "$name"; then
-              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --output - > "$dir/$alias"
-              gh release upload "$TAG" "$dir/$alias" --repo "$GITHUB_REPOSITORY"
-            elif has_asset "$alias"; then
-              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$alias" --output - > "$dir/$name"
-              gh release upload "$TAG" "$dir/$name" --repo "$GITHUB_REPOSITORY"
-            else
-              gh release upload "$TAG" "$dir/$name" "$dir/$alias" --repo "$GITHUB_REPOSITORY"
-            fi
-          }
-          upload_pair dist/release-windows windows-x64.zip
-          upload_pair dist/release-linux linux-amd64.deb
-          upload_pair dist/release-linux linux-amd64.tar.gz
-          if [[ -d dist/release-windows-installer ]]; then
-            upload_pair dist/release-windows-installer windows-x64-setup.exe
-          fi
+          TAG: ${{ needs.source.outputs.tag }}
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+          INSTALLER: ${{ needs.source.outputs.installer }}
+        run: python3 packaging/release.py publish >> "$GITHUB_OUTPUT"
 
   chocolatey:
-    needs: publish
+    needs: [source, publish]
     if: github.repository == 'ai-z/ai-z' && needs.publish.outputs.stable == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/chocolatey.yml
     with:
-      tag: ${{ inputs.tag || github.event.release.tag_name }}
+      tag: ${{ needs.source.outputs.tag }}
       publish: true

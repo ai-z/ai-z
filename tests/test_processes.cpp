@@ -136,19 +136,19 @@ TEST_CASE("Process selection follows PID and GPU across refresh, pinning and exi
   REQUIRE(ui.selected().gpuIndex == 1);
   REQUIRE(ui.view.selected == 2);
   ui.key('P');
-  REQUIRE(ui.view.pinnedPid == 12);
+  REQUIRE(ui.view.pinned == ui.selected().lifetime());
   REQUIRE(ui.selected().gpuIndex == 1);
   REQUIRE(ui.view.selected == 1);
   ui.key('1');
   REQUIRE(ui.selected().pid == 12);
   ui.key('p');
-  REQUIRE(!ui.view.pinnedPid);
+  REQUIRE(!ui.view.pinned);
   REQUIRE(ui.view.rows[ui.view.visible.front()].pid == 27);
   ui.key('p');
   ui.key(Command::Activate);
   ui.rows.erase(ui.rows.begin(), ui.rows.begin() + 2);
   ui.refresh();
-  REQUIRE(!ui.view.pinnedPid);
+  REQUIRE(!ui.view.pinned);
   REQUIRE(!ui.view.details);
   REQUIRE(ui.view.history.size() == 2);
   REQUIRE(ui.selected().pid == 27);
@@ -279,3 +279,26 @@ TEST_CASE("Processes renders tiny terminals, long search strings and both themes
 }
 
 }  // namespace
+
+TEST_CASE("PID reuse clears retained process data, details and pinning across adapters") {
+  Processes ui;
+  ui.key('p');
+  ui.key(Command::Activate);
+  REQUIRE(ui.view.pinned);
+  REQUIRE(ui.view.details);
+  const auto old = ui.selected().key();
+  for (auto& row : ui.rows) {
+    if (row.pid != 12) continue;
+    row.startTicks = 101;
+    row.gpuUtilPct = 0;
+  }
+  ui.refresh();
+  REQUIRE(!ui.view.pinned);
+  REQUIRE(!ui.view.details);
+  REQUIRE(!ui.view.history.contains(old));
+  for (const auto& row : ui.rows) {
+    if (row.pid != 12) continue;
+    REQUIRE(ui.view.history.at(row.key()).utilization.size() == 1);
+    REQUIRE(ui.view.history.at(row.key()).utilization.max() == 0);
+  }
+}

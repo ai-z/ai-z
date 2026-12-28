@@ -136,8 +136,8 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
       return gpu && gpu->eccUncorrectable ? text(std::to_string(*gpu->eccUncorrectable)) : Reading{};
     case ViewMetric::GpuEccDeferred:
       return gpu && gpu->eccDeferred ? text(std::to_string(*gpu->eccDeferred)) : Reading{};
-    case ViewMetric::GpuPcieRx: return gpu ? number(gpu->pcieRxMBps, "MB/s") : Reading{};
-    case ViewMetric::GpuPcieTx: return gpu ? number(gpu->pcieTxMBps, "MB/s") : Reading{};
+    case ViewMetric::GpuPcieRx: return gpu ? number(gpu->pcieRxMBps, units::mebibytesPerSecond) : Reading{};
+    case ViewMetric::GpuPcieTx: return gpu ? number(gpu->pcieTxMBps, units::mebibytesPerSecond) : Reading{};
     case ViewMetric::GpuPcieLink: return gpu ? text(pcieLinkText(*gpu)) : Reading{};
     case ViewMetric::GpuPcieCapacity: return gpu ? number(gpu->pcieCapacityGBps(), "GB/s") : Reading{};
     case ViewMetric::GpuPcieTotal: return gpu ? number(gpu->pcieTotalGBps(), "GB/s") : Reading{};
@@ -224,7 +224,7 @@ struct CustomCanvas {
 
   bool showScale(int w, int height) const { return overview && w >= 36 && height >= 4; }
 
-  void graph(int x, int y, int w, int height, const Timeline& history, double maxValue,
+  void graph(int x, int y, int w, int height, const DashboardSeries& history, double maxValue,
              const Config& cfg, TimelineGraphStyle style, Style accent, bool percent = false,
              ViewMetric metric = ViewMetric::LlmGeneration, std::size_t gpu = 0) const {
     if (!visible(y, height) || w <= 0) return;
@@ -394,15 +394,16 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   }
 
   const auto* series = timelineFor(state, metric, binding);
-  const Timeline* history = series;
-  std::optional<Timeline> converted;
+  const DashboardSeries* history = series;
+  std::optional<DashboardSeries> converted;
   if (history && convert) {
     converted.emplace(history->capacity());
+    converted->gpuClock = history->gpuClock;
     for (const auto sample : history->values()) converted->push(displayTemperature(sample, cfg));
     history = &*converted;
   }
   const bool percent = isPercentViewMetric(node.metric);
-  const auto sampleWindow = std::clamp(cfg.timelineSamples, 1u, 4096u);
+  const auto sampleWindow = std::clamp(cfg.timelineSamples, 1u, Config::maxTimelineSamples);
   const double peak = history && !percent ? history->maxLast(sampleWindow) : 0;
   double maxValue = percent ? 100.0 : std::max(1.0, peak);
   if (series && !percent && !canvas.samples.times.empty()) {
@@ -415,10 +416,10 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   auto heading = title;
   if (gpuChart && binding.gpu < state.latest.gpus.size()) {
     const auto& gpu = state.latest.gpus[binding.gpu];
-    if (gpu.vramUsedGiB && gpu.vramTotalGiB && *gpu.vramTotalGiB > 0) {
+    if (const auto free = gpu.vramFreeGiB()) {
       const auto memory = numberText(*gpu.vramUsedGiB) + L"/" + numberText(*gpu.vramTotalGiB, "GiB");
       if (!appendIfFits(heading, L"VRAM " + memory, w)) appendIfFits(heading, memory, w);
-      appendIfFits(heading, numberText(std::max(0., *gpu.vramTotalGiB - *gpu.vramUsedGiB)) + L" free", w);
+      appendIfFits(heading, numberText(*free) + L" free", w);
     }
     if (binding.gpu < state.gpuDeviceNames.size()) appendIfFits(heading, wideText(state.gpuDeviceNames[binding.gpu]), w);
   }

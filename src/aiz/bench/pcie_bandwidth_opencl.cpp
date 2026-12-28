@@ -4,6 +4,7 @@
 #ifdef AI_Z_ENABLE_OPENCL
 
 #include "gpu_devices.h"
+#include "opencl_helpers.h"
 
 #include <CL/cl.h>
 
@@ -20,56 +21,6 @@
 
 namespace aiz {
 namespace {
-
-static std::string clErrToString(cl_int e) {
-  switch (e) {
-    case CL_SUCCESS: return "CL_SUCCESS";
-    case CL_DEVICE_NOT_FOUND: return "CL_DEVICE_NOT_FOUND";
-    case CL_DEVICE_NOT_AVAILABLE: return "CL_DEVICE_NOT_AVAILABLE";
-    case CL_COMPILER_NOT_AVAILABLE: return "CL_COMPILER_NOT_AVAILABLE";
-    case CL_MEM_OBJECT_ALLOCATION_FAILURE: return "CL_MEM_OBJECT_ALLOCATION_FAILURE";
-    case CL_OUT_OF_RESOURCES: return "CL_OUT_OF_RESOURCES";
-    case CL_OUT_OF_HOST_MEMORY: return "CL_OUT_OF_HOST_MEMORY";
-    case CL_PROFILING_INFO_NOT_AVAILABLE: return "CL_PROFILING_INFO_NOT_AVAILABLE";
-    case CL_MEM_COPY_OVERLAP: return "CL_MEM_COPY_OVERLAP";
-    case CL_IMAGE_FORMAT_MISMATCH: return "CL_IMAGE_FORMAT_MISMATCH";
-    case CL_IMAGE_FORMAT_NOT_SUPPORTED: return "CL_IMAGE_FORMAT_NOT_SUPPORTED";
-    case CL_BUILD_PROGRAM_FAILURE: return "CL_BUILD_PROGRAM_FAILURE";
-    case CL_INVALID_VALUE: return "CL_INVALID_VALUE";
-    case CL_INVALID_DEVICE: return "CL_INVALID_DEVICE";
-    case CL_INVALID_CONTEXT: return "CL_INVALID_CONTEXT";
-    case CL_INVALID_MEM_OBJECT: return "CL_INVALID_MEM_OBJECT";
-    case CL_INVALID_COMMAND_QUEUE: return "CL_INVALID_COMMAND_QUEUE";
-    case CL_INVALID_EVENT: return "CL_INVALID_EVENT";
-    case CL_INVALID_OPERATION: return "CL_INVALID_OPERATION";
-    default: break;
-  }
-  return "CL_ERROR(" + std::to_string(static_cast<int>(e)) + ")";
-}
-
-static std::optional<double> eventSeconds(cl_event ev, std::string& err) {
-  const auto* cl = ::aiz::dyn::opencl::api(&err);
-  if (!cl) return std::nullopt;
-
-  cl_ulong start = 0;
-  cl_ulong end = 0;
-  cl_int e = cl->clGetEventProfilingInfo(ev, CL_PROFILING_COMMAND_START, sizeof(start), &start, nullptr);
-  if (e != CL_SUCCESS) {
-    err = "clGetEventProfilingInfo(START) failed: " + clErrToString(e);
-    return std::nullopt;
-  }
-  e = cl->clGetEventProfilingInfo(ev, CL_PROFILING_COMMAND_END, sizeof(end), &end, nullptr);
-  if (e != CL_SUCCESS) {
-    err = "clGetEventProfilingInfo(END) failed: " + clErrToString(e);
-    return std::nullopt;
-  }
-  if (end <= start) {
-    err = "profiling timestamps invalid";
-    return std::nullopt;
-  }
-  const double ns = static_cast<double>(end - start);
-  return ns * 1e-9;
-}
 
 class OpenClPcieBandwidth final : public IBenchmark {
 public:
@@ -113,28 +64,19 @@ public:
 
     cl_int e = CL_SUCCESS;
     cl_context ctx = cl->clCreateContext(nullptr, 1, &dev, nullptr, nullptr, &e);
-    if (!ctx || e != CL_SUCCESS) return BenchResult{false, "clCreateContext failed: " + clErrToString(e)};
+    if (!ctx || e != CL_SUCCESS) return BenchResult{false, "clCreateContext failed: " + bench::clErrToString(e)};
 
-#if defined(CL_VERSION_2_0)
-    cl_command_queue q{};
-    if (cl->clCreateCommandQueueWithProperties) {
-      const cl_queue_properties props[] = {CL_QUEUE_PROPERTIES, CL_QUEUE_PROFILING_ENABLE, 0};
-      q = cl->clCreateCommandQueueWithProperties(ctx, dev, props, &e);
-    }
-    if (!q) q = cl->clCreateCommandQueue(ctx, dev, CL_QUEUE_PROFILING_ENABLE, &e);
-#else
-    cl_command_queue q = cl->clCreateCommandQueue(ctx, dev, CL_QUEUE_PROFILING_ENABLE, &e);
-#endif
+    cl_command_queue q = bench::profilingQueue(*cl, ctx, dev, e);
     if (!q || e != CL_SUCCESS) {
       cl->clReleaseContext(ctx);
-      return BenchResult{false, "clCreateCommandQueue failed: " + clErrToString(e)};
+      return BenchResult{false, "clCreateCommandQueue failed: " + bench::clErrToString(e)};
     }
 
     cl_mem buf = cl->clCreateBuffer(ctx, CL_MEM_READ_WRITE, bytes, nullptr, &e);
     if (!buf || e != CL_SUCCESS) {
       cl->clReleaseCommandQueue(q);
       cl->clReleaseContext(ctx);
-      return BenchResult{false, "clCreateBuffer failed: " + clErrToString(e)};
+      return BenchResult{false, "clCreateBuffer failed: " + bench::clErrToString(e)};
     }
 
     auto measure = [&](bool h2d, double& gbpsOut) -> bool {
@@ -146,7 +88,7 @@ public:
           e = cl->clEnqueueReadBuffer(q, buf, CL_TRUE, 0, bytes, host.data(), 0, nullptr, nullptr);
         }
         if (e != CL_SUCCESS) {
-          err = std::string("enqueue warmup failed: ") + clErrToString(e);
+          err = std::string("enqueue warmup failed: ") + bench::clErrToString(e);
           return false;
         }
       }
@@ -164,16 +106,16 @@ public:
           e = cl->clEnqueueReadBuffer(q, buf, CL_FALSE, 0, bytes, host.data(), 0, nullptr, &ev);
         }
         if (e != CL_SUCCESS || !ev) {
-          err = std::string("enqueue timed failed: ") + clErrToString(e);
+          err = std::string("enqueue timed failed: ") + bench::clErrToString(e);
           return false;
         }
         e = cl->clWaitForEvents(1, &ev);
         if (e != CL_SUCCESS) {
           cl->clReleaseEvent(ev);
-          err = std::string("clWaitForEvents failed: ") + clErrToString(e);
+          err = std::string("clWaitForEvents failed: ") + bench::clErrToString(e);
           return false;
         }
-        auto sec = eventSeconds(ev, err);
+        auto sec = bench::eventSeconds(*cl, ev, err);
         cl->clReleaseEvent(ev);
         if (!sec) return false;
         totalSec += *sec;

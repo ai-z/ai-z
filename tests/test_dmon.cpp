@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "../src/aiz/dmon.h"
+#include "../src/aiz/snapshot/gpu_snapshot.h"
 #if defined(AI_Z_PLATFORM_LINUX)
 #include "../src/aiz/metrics/gpu_reader.h"
 #include <filesystem>
@@ -17,6 +18,10 @@ using aiz::metrics::GpuTelemetry;
 
 std::string parseArgs(Options& opts, std::initializer_list<std::string_view> args) {
   return aiz::dmon::parse({args.begin(), args.size()}, opts);
+}
+
+auto fixedPoll(aiz::dmon::ReadGpu read) {
+  return [read] { return read; };
 }
 
 aiz::GpuInventory mixedGpus() {
@@ -77,7 +82,13 @@ TEST_CASE("dmon prints the header first and samples only requested devices once 
     gpu.vramTotalGiB = 8;
     return gpu;
   };
-  REQUIRE(monitor(opts, mixedGpus(), read, out, error) == 0);
+  std::vector<std::size_t> starts;
+  auto beginPoll = [&] {
+    starts.push_back(calls.size());
+    return read;
+  };
+  REQUIRE(monitor(opts, mixedGpus(), beginPoll, out, error) == 0);
+  REQUIRE((starts == std::vector<std::size_t>{0, 2}));
   REQUIRE(error.str().empty());
   REQUIRE((calls == std::vector<unsigned>{2, 0, 2, 0}));
   const std::string sample = "2,-,-,-,-,-,-,-,-,-,-\n0,0,12,-,-,-,-,38.5,1536,8192,18.8\n";
@@ -102,7 +113,7 @@ TEST_CASE("dmon distinguishes measured, combined and estimated PCIe readings and
     }
     return gpu;
   };
-  REQUIRE(monitor(opts, mixedGpus(), read, out, error) == 0);
+  REQUIRE(monitor(opts, mixedGpus(), fixedPoll(read), out, error) == 0);
   REQUIRE(out.str() == "gpu,rxpci,txpci,pcie,est,ecc_cor,ecc_unc,ecc_def,throt\n"
                        "0,1024.0,0.0,1.074,0,-,-,-,-\n"
                        "1,-,-,2.500,0,9007199254740993,0,-,0\n"
@@ -115,10 +126,13 @@ TEST_CASE("dmon validates the whole device list before writing or polling") {
   opts.ids = {0, 3};
   std::ostringstream out, error;
   int calls = 0;
-  auto read = [&](unsigned) { ++calls; return GpuTelemetry{}; };
-  REQUIRE(monitor(opts, {0, {}}, read, out, error) != 0);
+  auto beginPoll = [&] {
+    ++calls;
+    return [](unsigned) { return GpuTelemetry{}; };
+  };
+  REQUIRE(monitor(opts, {0, {}}, beginPoll, out, error) != 0);
   REQUIRE(error.str().find("No GPUs") != std::string::npos);
-  REQUIRE(monitor(opts, mixedGpus(), read, out, error) != 0);
+  REQUIRE(monitor(opts, mixedGpus(), beginPoll, out, error) != 0);
   REQUIRE(error.str().find("GPU index 3") != std::string::npos);
   REQUIRE(out.str().empty());
   REQUIRE(calls == 0);
@@ -151,12 +165,12 @@ TEST_CASE("dmon lists all GPUs once before sampling and keeps only the index in 
     gpu.fanPct = 0;
     return gpu;
   };
-  REQUIRE(monitor(opts, inventory, read, out, error) == 0);
+  REQUIRE(monitor(opts, inventory, fixedPoll(read), out, error) == 0);
   REQUIRE(calls == 2);
   REQUIRE(out.str() == header + sample + sample);
   out.str("");
   REQUIRE(parseArgs(opts, {"--format=noheader", "-c", "1"}).empty());
-  REQUIRE(monitor(opts, inventory, read, out, error) == 0);
+  REQUIRE(monitor(opts, inventory, fixedPoll(read), out, error) == 0);
   REQUIRE(out.str() == sample);
 }
 
@@ -181,7 +195,7 @@ TEST_CASE("dmon maps AMD and Intel sysfs devices after NVML and rereads live cou
   std::ofstream(amd / "gpu_busy_percent") << "0";
   std::ofstream(amd / "mem_busy_percent") << "13";
   std::ofstream(intel / "gt_busy_percent") << "41";
-  aiz::metrics::GpuReader reader(inventory.nvmlCount, inventory.drm, {.pcieTraffic = false});
+  aiz::metrics::GpuReader reader(inventory, {.pcieTraffic = false});
   Options opts;
   REQUIRE(parseArgs(opts, {"-c", "2", "-d", "0.01", "-s", "u", "-i", "2,1", "--format=csv,noheader"}).empty());
   std::ostringstream out, error;
@@ -190,7 +204,7 @@ TEST_CASE("dmon maps AMD and Intel sysfs devices after NVML and rereads live cou
     if (id == 1) std::ofstream(amd / "gpu_busy_percent") << "55";
     return gpu;
   };
-  REQUIRE(monitor(opts, inventory, read, out, error) == 0);
+  REQUIRE(monitor(opts, inventory, fixedPoll(read), out, error) == 0);
   REQUIRE(out.str() == "2,41,-,-,-,-,-,-\n1,0,13,-,-,-,-,-\n"
                        "2,41,-,-,-,-,-,-\n1,55,13,-,-,-,-,-\n");
 }
@@ -219,15 +233,15 @@ TEST_CASE("dmon exposes extra board counters only in selected groups and preserv
     gpu.pcieLinkGen = 4;
     gpu.pcieLinkWidth = 8;
     gpu.pcieReplayCount = 42;
-    gpu.bar1UsedBytes = 1048576;
+    gpu.bar1UsedBytes = 1572864;
     gpu.bar1TotalBytes = 1ULL << 34;
     return gpu;
   };
-  REQUIRE(monitor(opts, mixedGpus(), read, out, error) == 0);
+  REQUIRE(monitor(opts, mixedGpus(), fixedPoll(read), out, error) == 0);
   REQUIRE(out.str() == "gpu,pstate,limit[W],avgpwr[W],instpwr[W],energy[mJ],pwrcap[ns],thermal[ns],"
                        "swtherm[ns],hwtherm[ns],hwbrake[ns],jpeg[%],ofa[%],vclk[MHz],gen,lanes,"
                        "replays[count],bar1[MiB],bar1total[MiB]\n"
-                       "0,P2,165.000,34.123,40.250,9007199254740993,123456789000,0,0,-,0,0,10,2100,4,8,42,1.00,16384.00\n"
+                       "0,P2,165.000,34.123,40.250,9007199254740993,123456789000,0,0,-,0,0,10,2100,4,8,42,1.50,16384.00\n"
                        "1,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-\n");
 }
 
@@ -264,7 +278,7 @@ TEST_CASE("dmon reports AMD power policy, firmware cycles and board measurements
     gpu.gttTotalGiB = 4;
     return gpu;
   };
-  REQUIRE(monitor(opts, mixedGpus(), read, out, error) == 0);
+  REQUIRE(monitor(opts, mixedGpus(), fixedPoll(read), out, error) == 0);
   REQUIRE(out.str() == "gpu,pstate,limit[W],avgpwr[W],instpwr[W],energy[mJ],jpeg[%],ofa[%],vclk[MHz],"
                        "samples[cycles],prochot[cycles],ppt[cycles],socketthm[cycles],vrthm[cycles],hbmthm[cycles],"
                        "volt[mV],socvolt[mV],memvolt[mV],vrgfx[C],vrsoc[C],vrmem[C],socclk[MHz],fclk[MHz],dclk[MHz],"
@@ -298,7 +312,7 @@ TEST_CASE("Intel dmon preserves units, missing engines and exact RAS counts acro
     }
     return gpu;
   };
-  REQUIRE(monitor(opts, mixedGpus(), read, out, err) == 0);
+  REQUIRE(monitor(opts, mixedGpus(), fixedPoll(read), out, err) == 0);
   std::istringstream csv(out.str());
   std::string line;
   REQUIRE(std::getline(csv, line));
@@ -311,4 +325,45 @@ TEST_CASE("Intel dmon preserves units, missing engines and exact RAS counts acro
   REQUIRE(line.starts_with("2,0.0,-,-,-,-,12.5,-,-,101.2,0.0,-,-,500.0,-,9007199254740993,-,-,-,52,"
                            "PL1+thermal,clients,300.0,0,-,0,9007199254740993,"));
   REQUIRE(!std::getline(csv, line));
+}
+
+TEST_CASE("dmon and snapshot agree on idle, missing and inconsistent GPU readings") {
+  Options opts;
+  REQUIRE(parseArgs(opts, {"-c", "1", "-s", "mt", "--csv"}).empty());
+  std::ostringstream out, error;
+  auto read = [](unsigned id) {
+    GpuTelemetry gpu;
+    if (id == 1) return gpu;
+    gpu.memActivityPct = 8;
+    gpu.vramUsedGiB = id == 0 ? 0 : 9;
+    gpu.vramTotalGiB = 8;
+    gpu.pcieRxMBps = 1024;
+    gpu.pcieTxMBps = 0;
+    return gpu;
+  };
+  REQUIRE(monitor(opts, mixedGpus(), fixedPoll(read), out, error) == 0);
+  REQUIRE(out.str() == "gpu,used[MiB],total[MiB],vram[%],rxpci[MiB/s],txpci[MiB/s],pcie[GB/s],est\n"
+                       "0,0,8192,0.0,1024.0,0.0,1.074,0\n"
+                       "1,-,-,-,-,-,-,-\n"
+                       "2,9216,8192,-,1024.0,0.0,1.074,0\n");
+  for (unsigned id = 0; id < 3; ++id) {
+    aiz::GpuTelemetry gpu;
+    static_cast<aiz::GpuSensors&>(gpu) = read(id);
+    const auto dev = aiz::gpuSnapshot(gpu);
+    REQUIRE(dev.vram_util == dev.mem_util);
+    if (id == 0) REQUIRE(dev.vram_util == "0%");
+    else REQUIRE(!dev.vram_util);
+    if (id == 1) {
+      REQUIRE(!dev.memory_activity);
+      REQUIRE(!dev.pcie_rx);
+    } else {
+      REQUIRE(dev.memory_activity == "8%");
+      REQUIRE(dev.pcie_rx == "1024.0 MiB/s");
+      REQUIRE(dev.pcie_tx == "0.0 MiB/s");
+    }
+    if (id == 2) {
+      REQUIRE(dev.vram_used == "9.0GiB");
+      REQUIRE(!dev.vram_free);
+    }
+  }
 }

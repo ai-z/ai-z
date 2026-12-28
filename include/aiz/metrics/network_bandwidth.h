@@ -1,9 +1,7 @@
 #pragma once
 
-#include <aiz/metrics/collectors.h>
+#include <aiz/metrics/bandwidth.h>
 
-#include <chrono>
-#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -21,14 +19,13 @@ public:
 
   std::string name() const override { return "Network bandwidth"; }
   std::optional<Sample> sample() override;
+  BandwidthSample sampleBoth();
 
 private:
   NetworkBandwidthMode mode_;
   std::string ifacePrefix_;
 
-  bool hasPrev_ = false;
-  std::uint64_t prevBytes_ = 0;
-  std::chrono::steady_clock::time_point prevTime_{};
+  detail::BandwidthTracker tracker_;
 };
 
 }  // namespace aiz

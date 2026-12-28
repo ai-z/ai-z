@@ -1,10 +1,12 @@
 #include "dmon.h"
+#include "metrics/polling.h"
 #include "dmon_columns.h"
 #include "hw/nvidia_specs.h"
 #include "metrics/intel_gpu.h"
 #include "metrics/gpu_reader.h"
 
 #include <aiz/config/config.h>
+#include <aiz/metrics/units.h>
 
 #include <algorithm>
 #include <charconv>
@@ -55,7 +57,8 @@ A dash means the device did not report a reading.
                          i  Intel engines, execution units, memory bandwidth, free VRAM, Xe Link,
                             package power and energy, limits, temperatures and throttle reasons
                             engsrc=clients covers only readable Linux DRM clients
-                            Enable Intel EU profiling in F4 > Sampling or set ZET_ENABLE_METRICS=1
+                            Set ZET_ENABLE_METRICS=1 for Intel EU profiling
+                            On Linux you can also enable it in F4 > Sampling
                          q  Intel RAS errors, offline pages, ECC mode and device health
   -o, --options DT     Include local date (D), time (T) or both (DT)
       --format LIST    Combine csv, noheader and nounit with commas
@@ -90,6 +93,10 @@ std::string decimal(std::optional<double> value, int precision = 0, double scale
   std::ostringstream out;
   out << std::fixed << std::setprecision(precision) << *value * scale;
   return out.str();
+}
+
+std::string mebibytes(std::optional<std::uint64_t> bytes) {
+  return bytes ? decimal(static_cast<double>(*bytes) / units::bytesPerMiB, 2) : "-";
 }
 
 std::string gpuDescription(const GpuInventory& inventory, unsigned index) {
@@ -162,14 +169,13 @@ void metricFields(std::string_view selected, const GpuTelemetrySnapshot& gpu, co
       case 'm': {
         field(7, "used", "MiB", decimal(gpu.vramUsedGiB, 0, 1024));
         field(7, "total", "MiB", decimal(gpu.vramTotalGiB, 0, 1024));
-        const auto total = gpu.vramTotalGiB.value_or(0);
-        field(5, "vram", "%", total > 0 && std::isfinite(total) ? decimal(gpu.vramUsedGiB, 1, 100 / total) : "-");
+        field(5, "vram", "%", decimal(gpu.vramPercent(), 1));
         break;
       }
       case 't': {
         const auto total = gpu.pcieTotalGBps();
-        field(9, "rxpci", "MiB/s", decimal(gpu.pcieRxMBps, 1));
-        field(9, "txpci", "MiB/s", decimal(gpu.pcieTxMBps, 1));
+        field(9, "rxpci", units::mebibytesPerSecond, decimal(gpu.pcieRxMBps, 1));
+        field(9, "txpci", units::mebibytesPerSecond, decimal(gpu.pcieTxMBps, 1));
         field(7, "pcie", "GB/s", decimal(total, 3));
         field(3, "est", "-", !total ? "-" : gpu.pcieEstimated ? "1" : "0");
         break;
@@ -205,8 +211,8 @@ void metricFields(std::string_view selected, const GpuTelemetrySnapshot& gpu, co
         field(3, "gen", "-", integer(gpu.pcieLinkGen));
         field(5, "lanes", "-", integer(gpu.pcieLinkWidth));
         field(10, "replays", "count", integer(gpu.pcieReplayCount));
-        field(10, "bar1", "MiB", decimal(gpu.bar1UsedBytes, 2, 1.0 / (1 << 20)));
-        field(10, "bar1total", "MiB", decimal(gpu.bar1TotalBytes, 2, 1.0 / (1 << 20)));
+        field(10, "bar1", "MiB", mebibytes(gpu.bar1UsedBytes));
+        field(10, "bar1total", "MiB", mebibytes(gpu.bar1TotalBytes));
         break;
       case 'a':
         field(4, "jpeg", "%", decimal(gpu.jpegUtilPct));
@@ -357,9 +363,8 @@ std::tm localTime(std::time_t now) {
 
 }  // namespace
 
-std::string sampleTime() {
+std::string sampleTime(std::chrono::system_clock::time_point now) {
   using namespace std::chrono;
-  const auto now = system_clock::now();
   const auto secondsPart = floor<seconds>(now);
   const auto stamp = localTime(system_clock::to_time_t(secondsPart));
   const auto ms = duration_cast<milliseconds>(now - secondsPart).count();
@@ -441,7 +446,7 @@ std::string parse(std::span<const std::string_view> args, Options& opts) {
   return {};
 }
 
-int monitor(const Options& opts, const GpuInventory& inventory, const ReadGpu& read,
+int monitor(const Options& opts, const GpuInventory& inventory, const BeginPoll& beginPoll,
             std::ostream& out, std::ostream& error) {
   if (!inventory.size()) {
     error << "ai-z dmon: No GPUs detected.\n";
@@ -479,6 +484,7 @@ int monitor(const Options& opts, const GpuInventory& inventory, const ReadGpu& r
       rows = 0;
     }
     const auto stamp = opts.date || opts.time ? localTime(std::time(nullptr)) : std::tm{};
+    const auto read = beginPoll();
     for (auto id : ids) {
       if (interrupted) break;
       const auto gpu = read(id);
@@ -489,9 +495,7 @@ int monitor(const Options& opts, const GpuInventory& inventory, const ReadGpu& r
     if (opts.count && round + 1 == opts.count) break;
 
     // Account for the time spent reading sensors. Skip missed deadlines.
-    next += opts.delay;
-    const auto done = steady_clock::now();
-    if (next < done) next = done;
+    next = metrics::nextPoll(next, opts.delay);
     while (!interrupted && steady_clock::now() < next)
       std::this_thread::sleep_until(std::min(next, steady_clock::now() + 50ms));
   }
@@ -523,7 +527,7 @@ int run(int argc, char** argv) {
   const auto selected = [&](char group) { return opts.groups.find(group) != std::string::npos; };
   if (selected('i')) configureIntelEuProfiling(Config::load().intelEuProfiling);
   const auto inventory = detectBenchmarkGpus();
-  metrics::GpuReader reader(inventory.nvmlCount, inventory.drm,
+  metrics::GpuReader reader(inventory,
                             {.smActivity = selected('u'),
                              .pcieTraffic = selected('t') || selected('x'),
                              .intelBandwidth = selected('i'), .intelRas = selected('e') || selected('q'),
@@ -531,7 +535,7 @@ int run(int argc, char** argv) {
                              .counters = {.power = selected('b'), .durations = selected('r'),
                                           .pcieLink = selected('l') || selected('x'), .media = selected('a'),
                                           .fan = selected('f'), .throttling = selected('v')}});
-  const int result = monitor(opts, inventory, [&](unsigned id) { return reader.read(id); }, std::cout, std::cerr);
+  const int result = monitor(opts, inventory, [&] { return reader.beginPoll(); }, std::cout, std::cerr);
   if (previous != SIG_ERR) std::signal(SIGINT, previous);
   return result;
 }

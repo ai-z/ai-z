@@ -33,9 +33,14 @@ static std::once_flag g_once;
 static Api g_api;
 static std::string g_err;
 static bool g_ok = false;
+#if defined(AI_Z_ENABLE_CUDA)
 static std::unique_ptr<platform::DynamicLibrary> g_lib;
+#endif
 
 static void initOnce() {
+#if !defined(AI_Z_ENABLE_CUDA)
+  g_err = "CUDA disabled at build time";
+#else
   std::vector<const char*> candidates;
   candidates.push_back(platform::cudaLibraryName());
 #if defined(AI_Z_PLATFORM_LINUX)
@@ -96,6 +101,7 @@ static void initOnce() {
 
   g_api = api;
   g_ok = true;
+#endif
 }
 
 }  // namespace

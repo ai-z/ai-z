@@ -1,5 +1,7 @@
 #pragma once
 
+#include <aiz/metrics/units.h>
+
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -114,6 +116,7 @@ struct GpuSensors : GpuDeviceCounters {
   // Best-effort textual state.
   std::string pstate;
 
+  // MiB/s. Field names retain their original spelling for API compatibility.
   std::optional<double> pcieRxMBps;
   std::optional<double> pcieTxMBps;
   // Firmware may expose only the sum of both directions.
@@ -162,8 +165,7 @@ struct GpuSensors : GpuDeviceCounters {
   std::optional<double> pcieTotalGBps() const {
     if (pcieCombinedGBps) return pcieCombinedGBps;
     if (!pcieRxMBps || !pcieTxMBps) return std::nullopt;
-    // Existing RX and TX readings use 1024^2 bytes per displayed MB.
-    return (*pcieRxMBps + *pcieTxMBps) * (1024.0 * 1024.0 / 1e9);
+    return units::toGigabytesPerSecond(*pcieRxMBps + *pcieTxMBps);
   }
 };
 

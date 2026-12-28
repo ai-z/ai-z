@@ -13,9 +13,11 @@ On Linux, the Overview and Timelines charts show **Clients** when Intel device-w
 
 ## Enable EU profiling
 
-To see how much time execution units (EUs) spend running, stalled or idle, open **F4 → Sampling → Intel EU profiling**. Press **Space** to turn it on, press **S** to save, then restart AI-Z. This sets `intelEuProfiling=true` in [config.ini](../cli.md#configuration-files). Profiling defaults to off. An explicit `ZET_ENABLE_METRICS=1` or `ZET_ENABLE_METRICS=0` overrides the saved setting for that process.
+EU profiling shows how much time execution units (EUs) spend running, stalled or idle. On Linux, open **F4 → Sampling → Intel EU profiling**. Press **Space** to turn it on, press **S** to save, then restart AI-Z. This sets `intelEuProfiling=true` in [config.ini](../cli.md#configuration-files). Profiling defaults to off. An explicit `ZET_ENABLE_METRICS=1` or `ZET_ENABLE_METRICS=0` overrides the saved setting for that process.
 
-Try a single run without saving a preference.
+On Windows, set `$env:ZET_ENABLE_METRICS = "1"` in PowerShell and run `ai-z dmon -s i -c 3 -d 0.5 --csv` in the same session.
+
+For a single run on Linux, set the variable on the command line.
 
 ```sh
 ZET_ENABLE_METRICS=1 ai-z dmon -s i -c 3 -d 0.5 --csv

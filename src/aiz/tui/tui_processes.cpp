@@ -38,7 +38,7 @@ bool matches(const ProcessView& view, const ProcessEntry& row) {
 }
 
 bool before(const ProcessView& view, const ProcessEntry& a, const ProcessEntry& b) {
-  if ((a.pid == view.pinnedPid) != (b.pid == view.pinnedPid)) return a.pid == view.pinnedPid;
+  if ((a.lifetime() == view.pinned) != (b.lifetime() == view.pinned)) return a.lifetime() == view.pinned;
   auto numeric = [&](auto x, auto y) {
     if (x == y) return a.key() < b.key();
     return view.descending ? x > y : x < y;
@@ -151,12 +151,12 @@ void updateProcesses(TuiState& state, std::vector<ProcessEntry> rows) {
   for (const auto& llm : state.latest.inference)
     if (llm.pid > 0) view.inference.emplace(llm.pid, llm);
 
-  // Retain history only across consecutive observations of the same PID and adapter.
+  // Retain history only across consecutive observations of the same process lifetime and adapter.
   auto previous = std::move(view.history);
   view.history.clear();
   bool pinned = false;
   for (const auto& row : rows) {
-    if (row.pid == view.pinnedPid) pinned = true;
+    if (row.lifetime() == view.pinned) pinned = true;
     if (row.gpuIndex && *row.gpuIndex >= static_cast<int>(view.devices.size()))
       view.devices.resize(*row.gpuIndex + 1);
     if (auto node = previous.extract(row.key())) view.history.insert(std::move(node));
@@ -165,7 +165,7 @@ void updateProcesses(TuiState& state, std::vector<ProcessEntry> rows) {
     history.utilization.push(row.gpuIndex ? row.gpuUtilPct.value_or(gap) : row.cpuPct);
     history.memory.push(row.gpuIndex ? row.vramUsedGiB.value_or(gap) : row.ramBytes / 1073741824.0);
   }
-  if (!pinned) view.pinnedPid.reset();
+  if (!pinned) view.pinned.reset();
   if (view.device && (view.devices.size() < 2 || *view.device >= static_cast<int>(view.devices.size())))
     view.device.reset();
   view.rows = std::move(rows);
@@ -205,8 +205,8 @@ bool handleProcessCommand(ProcessView& view, Command cmd, const Viewport& vp) {
     case Command::PinProcess:
       if (row) {
         const auto key = row->key();
-        if (view.pinnedPid == row->pid) view.pinnedPid.reset();
-        else view.pinnedPid = row->pid;
+        if (view.pinned == row->lifetime()) view.pinned.reset();
+        else view.pinned = row->lifetime();
         refreshOrder(view, key);
         view.followSelection = true;
       }
@@ -520,7 +520,7 @@ void tableLine(Frame& out, const Layout& layout, const Columns& columns, const P
   };
   if (row) {
     if (selected) drawText(out, x, y, L">", Style::Hot);
-    if (view.pinnedPid == row->pid) drawText(out, x + 1, y, L"*", Style::Hot);
+    if (view.pinned == row->lifetime()) drawText(out, x + 1, y, L"*", Style::Hot);
   }
   x += 2;
   if (!row) header(label(MsgId::CustomProcessName), columns.name, Command::SortProcessName, false);
@@ -597,7 +597,7 @@ void footer(Frame& out, const ProcessView& view, const Layout& layout) {
   const auto* row = selection(view);
   if (row) {
     item(L"Enter", view.details ? MsgId::BenchSummary : MsgId::BenchDetails);
-    item(L"P", view.pinnedPid == row->pid ? MsgId::ProcUnpin : MsgId::ProcPin);
+    item(L"P", view.pinned == row->lifetime() ? MsgId::ProcUnpin : MsgId::ProcPin);
   }
   if (view.sampled) item(L"Space", view.paused ? MsgId::ProcResume : MsgId::ProcPause);
   item(L"Esc", !view.details && !view.query.empty() ? MsgId::ProcClear : MsgId::BenchBack);

@@ -12,8 +12,8 @@
 | `cpu_max_core_pct` | 可选 float | 最忙逻辑 CPU 的使用率（%） |
 | `ram` | 可选 `RamUsage` | 系统内存 |
 | `gpus` | `GpuTelemetry` 列表 | 各设备的传感器读数 |
-| `disk_read_mbps`, `disk_write_mbps` | 可选 float | 磁盘读写速率（MB/s） |
-| `network_rx_mbps`, `network_tx_mbps` | 可选 float | 网络收发速率（MB/s） |
+| `disk_read_mbps`, `disk_write_mbps` | 可选 float | 磁盘读写速率（MiB/s） |
+| `network_rx_mbps`, `network_tx_mbps` | 可选 float | 网络收发速率（MiB/s） |
 
 返回类型为 `MetricsSample`。从 0.5.1 开始，`aiz.snapshot()` 采集新样本并返回相同的键。`aiz.to_dict(value)` 转换已有样本或单条记录，无需再次采样。两者都返回兼容 JSON 的字典，保留数值，厂商名用 `Nvidia` 等字符串表示，缺失值或非有限值用 `None` 表示。CLI 的 `--snapshot` 采用独立的显示格式。
 
@@ -26,10 +26,10 @@
 | `aiz.sample_cpu_cores()` | 以逻辑 CPU 序号为键、忙碌百分比为值的字典。各核心首次采样为 `None`，基线与 `sample_cpu_max_core()` 相互独立。 |
 | `aiz.sample_cpu_temperatures()` | 可用的 CPU 封装温度（°C），无数据时返回空列表 |
 | `aiz.sample_ram()` | 含 `used_gib`、`total_gib` 和 `used_pct` 的 `RamUsage`，或 `None` |
-| `aiz.sample_disk_read()`, `aiz.sample_disk_write()` | 读取或写入速率（MB/s），或 `None` |
-| `aiz.sample_network_rx()`, `aiz.sample_network_tx()` | 接收或发送速率（MB/s），或 `None` |
+| `aiz.sample_disk_read()`, `aiz.sample_disk_write()` | 读取或写入速率（MiB/s），或 `None` |
+| `aiz.sample_network_rx()`, `aiz.sample_network_tx()` | 接收或发送速率（MiB/s），或 `None` |
 
-单独使用速率函数时，请先分别调用一次，建立各自的基线。内存读数为瞬时值。
+使用单独的 I/O 函数时，请间隔一段时间调用同一函数两次。首次调用会建立基线并返回 `None`。这些函数的基线与 `Metrics.sample()` 相互独立。为保持兼容，磁盘、网络和 PCIe 单向速率沿用 `_mbps` 后缀，单位为 MiB/s（每秒 1,048,576 字节）。内存用量是瞬时值。
 
 ## GPU 发现 {#gpu-discovery}
 

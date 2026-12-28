@@ -28,7 +28,7 @@ inline constexpr Param reports[] = {
     {"--bench-report", "Run tests, save HTML", "Run all benchmarks and write an HTML report"},
     {"--snapshot", "Print JSON telemetry", "Print a JSON snapshot of all device telemetry and exit"},
     {"--format FMT", "Snapshot type (json)", "Snapshot format (only json is supported)"},
-    {"--snapshot-loop [MS]", "Loop, default 500 ms", "Repeat --snapshot at this interval (default 500 ms)"},
+    {"--snapshot-loop [MS]", "Loop, default 500 ms", "Refresh the terminal or stream JSON lines (500 ms by default, 10 ms minimum)"},
 };
 
 }  // namespace aiz::cli

@@ -6,7 +6,16 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <sstream>
 #include <string>
+
+#if defined(AI_Z_PLATFORM_LINUX)
+#include <csignal>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -177,3 +186,90 @@ TEST_CASE("Saving an older config drops retired dashboard keys and retains activ
   REQUIRE(upgraded.viewOptions == oldDmon.viewOptions);
   fs::remove_all(temp);
 }
+
+TEST_CASE("Display keys keep their order, legacy defaults and bounded sampling values") {
+  const auto temp = makeTempDir();
+  setEnvVar("XDG_CONFIG_HOME", temp.string());
+  fs::create_directories(temp / "ai-z");
+  const auto path = temp / "ai-z/config.ini";
+  std::ofstream(path) << "showCpuHot=true\nshowCpu=false\nshowCpuBars=false\n"
+                         "showPcie=false\nshowPcieRx=true\nshowNetRxBars=false\n"
+                         "refreshMs=4294967295\ntimelineSamples=0\n";
+  auto cfg = aiz::Config::load();
+  REQUIRE(cfg.refreshMs == aiz::Config::maxRefreshMs);
+  REQUIRE(cfg.timelineSamples == 1);
+  REQUIRE(!cfg.showCpu);
+  REQUIRE(cfg.showCpuHot);
+  REQUIRE(!cfg.showCpuHotBars);
+  REQUIRE(cfg.showPcieRx);
+  REQUIRE(!cfg.showPcieTx);
+  REQUIRE(!cfg.showNetRxBars);
+  REQUIRE(cfg.save());
+  std::ostringstream expected, actual;
+  cfg.write(expected);
+  aiz::Config::load().write(actual);
+  REQUIRE(expected.str() == actual.str());
+  std::ofstream(path) << "refreshMs=0\ntimelineSamples=8000\n";
+  cfg = aiz::Config::load();
+  REQUIRE(cfg.refreshMs == aiz::Config::minRefreshMs);
+  REQUIRE(cfg.timelineSamples == aiz::Config::maxTimelineSamples);
+  fs::remove_all(temp);
+}
+
+TEST_CASE("Saving refuses non-file destinations and leaves the draft retryable") {
+  const auto temp = makeTempDir();
+  setEnvVar("XDG_CONFIG_HOME", temp.string());
+  const auto dir = temp / "ai-z";
+  const auto path = dir / "config.ini";
+  fs::create_directories(path);
+  aiz::Config cfg;
+  cfg.language = "zh-CN";
+  REQUIRE(!cfg.save());
+  REQUIRE(fs::is_directory(path));
+  REQUIRE(std::distance(fs::directory_iterator(dir), fs::directory_iterator{}) == 1);
+  fs::remove(path);
+  REQUIRE(cfg.save());
+  REQUIRE(aiz::Config::load().language == cfg.language);
+  fs::remove_all(temp);
+}
+
+#if defined(AI_Z_PLATFORM_LINUX)
+TEST_CASE("A short config write preserves the original bytes and removes the staging file") {
+  const auto temp = makeTempDir();
+  setEnvVar("XDG_CONFIG_HOME", temp.string());
+  const auto dir = temp / "ai-z";
+  const auto path = dir / "config.ini";
+  aiz::Config cfg;
+  REQUIRE(cfg.save());
+  const auto contents = [&]() {
+    std::ifstream in(path);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  const auto original = contents();
+  REQUIRE(original.size() > 100);
+  cfg.language = "zh-CN";
+  // Apply the size limit only in this short-lived, single-threaded test child.
+  const auto pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    std::signal(SIGXFSZ, SIG_IGN);
+    const rlimit cap{100, 100};
+    if (::setrlimit(RLIMIT_FSIZE, &cap) != 0) ::_exit(2);
+    ::_exit(cfg.save() ? 1 : 0);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  REQUIRE(status == 0);
+  REQUIRE(contents() == original);
+  REQUIRE(std::distance(fs::directory_iterator(dir), fs::directory_iterator{}) == 1);
+  const auto linked = temp / "linked.ini";
+  fs::rename(path, linked);
+  fs::permissions(linked, fs::perms::owner_read | fs::perms::owner_write);
+  fs::create_symlink(linked, path);
+  REQUIRE(cfg.save());
+  REQUIRE(fs::is_symlink(path));
+  REQUIRE(fs::status(linked).permissions() == (fs::perms::owner_read | fs::perms::owner_write));
+  REQUIRE(aiz::Config::load().language == cfg.language);
+  fs::remove_all(temp);
+}
+#endif

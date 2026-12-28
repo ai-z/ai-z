@@ -1,47 +1,40 @@
 #pragma once
 
 #include "../metrics/gpu_reader.h"
-#include <atomic>
-#include <mutex>
+
+#include <chrono>
+#include <functional>
 #include <thread>
 
 namespace aiz::ncurses {
 
-struct GpuPcieThroughput {
-  double rxMBps = 0.0;
-  double txMBps = 0.0;
-  std::string source;
+struct GpuPoll {
+  std::uint64_t sequence = 0;
+  std::chrono::steady_clock::time_point acquired;
+  std::chrono::system_clock::time_point wallTime;
+  std::vector<std::optional<metrics::GpuTelemetry>> devices;
 };
 
+// The worker delivers every completed poll once, independent of redraws.
+// Its owner must outlive the callback and any state captured by it.
 class GpuTelemetrySampler {
 public:
-  GpuTelemetrySampler(unsigned int gpuCount, unsigned int nvmlCount, std::vector<LinuxGpuDevice> linuxGpus);
-  ~GpuTelemetrySampler();
+  static constexpr auto interval = std::chrono::milliseconds(500);
+  using Read = std::function<std::optional<metrics::GpuTelemetry>(unsigned)>;
+  using Publish = std::function<void(GpuPoll)>;
 
+  GpuTelemetrySampler(unsigned gpuCount, GpuInventory inventory, Read read = {});
   GpuTelemetrySampler(const GpuTelemetrySampler&) = delete;
   GpuTelemetrySampler& operator=(const GpuTelemetrySampler&) = delete;
-
-  void start();
+  void start(Publish publish);
   void stop();
 
-  void snapshot(std::vector<std::optional<metrics::GpuTelemetry>>& outGpu,
-                std::optional<GpuPcieThroughput>& outPcie) const;
-
-  static bool isPcieThroughputSupported();
-
 private:
-  void run();
-
-  unsigned int gpuCount_ = 0;
-  unsigned int nvmlCount_ = 0;
-  std::vector<LinuxGpuDevice> linuxGpus_;
-
-  mutable std::mutex mu_;
-  std::vector<std::optional<metrics::GpuTelemetry>> cachedGpu_;
-  std::optional<GpuPcieThroughput> cachedPcie_;
-
-  std::atomic<bool> stop_{false};
-  std::thread thread_;
+  unsigned gpuCount_;
+  GpuInventory inventory_;
+  Read read_;
+  std::uint64_t sequence_ = 0;
+  std::jthread worker_;
 };
 
 }  // namespace aiz::ncurses

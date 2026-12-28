@@ -83,7 +83,7 @@ GPU 稼働率には有効なサンプルが 2 つ必要です。グラフィッ�
 | `gtt_used_gib`, `gtt_total_gib` | GPU にマップしたシステムメモリ（GiB） |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | デバイスまたはメモリコントローラーのエラー数 |
 | `pcie_link_gen`, `pcie_link_width`, `pcie_capacity_gbps` | 確立したリンクと方向別の理論帯域幅（10 進 GB/s） |
-| `pcie_rx_mbps`, `pcie_tx_mbps` | AI-Z の MB/s 単位の速度。1 単位は毎秒 1,048,576 バイト |
+| `pcie_rx_mbps`, `pcie_tx_mbps` | 方向別の速度。単位は MiB/s（毎秒 1,048,576 バイト） |
 | `pcie_total_gbps`, `pcie_estimated`, `pcie_status` | 双方向合計（10 進 GB/s）、推定フラグ、カウンターの可用性 |
 
 `pcie_bw` の読み取り中にパケット数を測る Linux ドライバーでは 1 回の測定に GPU ごとに約 1 秒かかる場合があります。

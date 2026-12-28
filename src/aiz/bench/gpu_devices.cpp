@@ -1,4 +1,7 @@
 #include "gpu_devices.h"
+#ifdef AI_Z_ENABLE_VULKAN
+#include "vulkan_helpers.h"
+#endif
 
 #include <aiz/dyn/cuda.h>
 #if defined(AI_Z_ENABLE_OPENCL) && __has_include(<CL/cl_ext.h>)
@@ -135,8 +138,9 @@ static std::optional<PciAddress> vulkanAddress(const dyn::vulkan::Api& vk, VkPhy
     return std::string_view(e.extensionName) == VK_EXT_PCI_BUS_INFO_EXTENSION_NAME;
   });
   if (!supported) return std::nullopt;
-  VkPhysicalDevicePCIBusInfoPropertiesEXT pci{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT};
-  VkPhysicalDeviceProperties2 info{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+  auto pci = vkInfo<VkPhysicalDevicePCIBusInfoPropertiesEXT>(
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT);
+  auto info = vkInfo<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
   info.pNext = &pci;
   vk.vkGetPhysicalDeviceProperties2(pd, &info);
   return PciAddress{pci.pciDomain, pci.pciBus, pci.pciDevice, pci.pciFunction};
@@ -152,10 +156,10 @@ VulkanDevices::VulkanDevices() {
   if (vk->vkEnumerateInstanceVersion && vk->vkEnumerateInstanceVersion(&version) != VK_SUCCESS) return;
   version = std::min(version, VK_MAKE_VERSION(1, 3, 0));
 #endif
-  VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+  auto app = vkInfo<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
   app.pApplicationName = "ai-z";
   app.apiVersion = version;
-  VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+  auto ci = vkInfo<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
   ci.pApplicationInfo = &app;
   VkInstance created{};
   if (vk->vkCreateInstance(&ci, nullptr, &created) != VK_SUCCESS) return;
@@ -173,8 +177,8 @@ VulkanDevices::VulkanDevices() {
     id.pci = vulkanAddress(*vk, pd, version);
 #if defined(AI_Z_PLATFORM_WINDOWS) && defined(VK_VERSION_1_1)
     if (version >= VK_API_VERSION_1_1 && props.apiVersion >= VK_API_VERSION_1_1 && vk->vkGetPhysicalDeviceProperties2) {
-      VkPhysicalDeviceIDProperties ids{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
-      VkPhysicalDeviceProperties2 details{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+      auto ids = vkInfo<VkPhysicalDeviceIDProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES);
+      auto details = vkInfo<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
       details.pNext = &ids;
       vk->vkGetPhysicalDeviceProperties2(pd, &details);
       if (ids.deviceLUIDValid) id.luid = readLuid(ids.deviceLUID);

@@ -35,7 +35,7 @@ for gpu in sample["gpus"]:
 print(json.dumps(aiz.to_dict(sample), allow_nan=False))
 ```
 
-Call `prime()` and `sample()` on the same thread. Missing sensor readings can be `None`. Zero is a valid measurement. You can also call individual functions such as `aiz.sample_ram()`, `aiz.sample_gpu(0)` and `aiz.sample_all_gpus()`.
+Call `prime()` and `sample()` on the same thread. CPU utilization and I/O rates return `None` until a baseline is available. Zero is a valid measurement. Disk, network and directional PCIe rates use MiB/s and retain the existing `_mbps` names. You can also call individual functions such as `aiz.sample_ram()`, `aiz.sample_gpu(0)` and `aiz.sample_all_gpus()`.
 
 ## Stream GPU counters
 

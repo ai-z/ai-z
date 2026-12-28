@@ -1,18 +1,68 @@
-#include <aiz/metrics/npu_info.h>
+#include "npu_devices.h"
 #include <aiz/dyn/onnxruntime.h>
 
-#include <algorithm>
+#include <iomanip>
+#include <memory>
 #include <sstream>
-#include <string>
+#include <string_view>
+#include <utility>
 
-#if defined(_WIN32)
-  #define WIN32_LEAN_AND_MEAN
-  #include <windows.h>
-#else
-  #include <dlfcn.h>
+#if defined(AI_Z_HAS_ONNXRUNTIME_C_API)
+#include <onnxruntime_c_api.h>
 #endif
 
 namespace aiz {
+
+NpuVendor detail::npuVendorForId(std::uint32_t vendorId) {
+  if (vendorId == 0x8086) return NpuVendor::Intel;
+  if (vendorId == 0x1002 || vendorId == 0x1022) return NpuVendor::AMD;
+  return NpuVendor::Unknown;
+}
+
+const detail::NpuModel* detail::findNpuModel(NpuVendor vendor, std::uint32_t device) {
+  static constexpr NpuModel models[] = {
+      {NpuVendor::Intel, 0x7D1D, "Intel AI Boost (Meteor Lake NPU)", 10},
+      {NpuVendor::Intel, 0xAD1D, "Intel AI Boost (Arrow Lake NPU)", 13},
+      {NpuVendor::Intel, 0xB01D, "Intel AI Boost (Lunar Lake NPU)", 48},
+      {NpuVendor::Intel, 0x643E, "Intel AI Boost (Panther Lake NPU)", 60},
+      {NpuVendor::AMD, 0x1502, "AMD Ryzen AI (Phoenix/Hawk Point NPU)", 10},
+      {NpuVendor::AMD, 0x17F0, "AMD Ryzen AI (Strix Point NPU)", 50},
+      {NpuVendor::AMD, 0x17F1, "AMD Ryzen AI (Strix Point NPU)", 50},
+      {NpuVendor::AMD, 0x17E0, "AMD Ryzen AI (Strix Halo NPU)", 50},
+      {NpuVendor::AMD, 0x17F8, "AMD Ryzen AI (Kraken Point NPU)", 55},
+  };
+  for (const auto& model : models) {
+    if (model.vendor == vendor && model.device == device) return &model;
+  }
+  return nullptr;
+}
+
+void detail::describeNpu(NpuDeviceInfo& info) {
+  if (const auto* model = findNpuModel(info.vendor, info.deviceId)) {
+    if (info.name.empty()) info.name = model->name;
+    info.peakTops = model->tops;
+  }
+  if (info.name.empty())
+    info.name = info.vendor == NpuVendor::Intel ? "Intel Neural Processing Unit" : "AMD Ryzen AI NPU";
+
+  // Keep the existing labels and precision in each platform's hardware report.
+  std::ostringstream number, tops;
+#if defined(AI_Z_PLATFORM_WINDOWS)
+  number << std::uppercase;
+  tops << std::fixed << std::setprecision(1);
+  const char* driver = " Driver Version: ";
+#else
+  const char* driver = " Driver: ";
+#endif
+  number << " Device ID: 0x" << std::hex << info.deviceId;
+  info.detailLines.push_back(number.str());
+  if (info.peakTops) {
+    tops << " Peak Performance: " << *info.peakTops << " TOPS (INT8)";
+    info.detailLines.push_back(tops.str());
+  }
+  if (!info.driverVersion.empty()) info.detailLines.push_back(driver + info.driverVersion);
+  if (info.vendor == NpuVendor::AMD) info.detailLines.push_back(" Architecture: AMD XDNA");
+}
 
 std::string npuVendorToString(NpuVendor vendor) {
   switch (vendor) {
@@ -34,35 +84,13 @@ std::string npuStatusToString(NpuStatus status) {
 
 NpuAvailability probeNpuDevices() {
   NpuAvailability result;
-  result.status = NpuStatus::NoDevice;
-  
-  std::ostringstream diag;
-  diag << "NPU Probe Results:\n";
-  
-  // Probe Intel NPU
-  NpuAvailability intelResult = detail::probeIntelNpu();
-  if (intelResult.status == NpuStatus::Available) {
-    for (auto& dev : intelResult.devices) {
-      result.devices.push_back(std::move(dev));
-    }
-    result.status = NpuStatus::Available;
-  } else if (intelResult.status == NpuStatus::NoDriver && result.status != NpuStatus::Available) {
+  auto [intel, amd] = detail::probePlatformNpus();
+  result.devices = std::move(intel.devices);
+  for (auto& device : amd.devices) result.devices.push_back(std::move(device));
+  if (!result.devices.empty()) result.status = NpuStatus::Available;
+  else if (intel.status == NpuStatus::NoDriver || amd.status == NpuStatus::NoDriver)
     result.status = NpuStatus::NoDriver;
-  }
-  diag << "  Intel: " << intelResult.diagnostics << "\n";
-  
-  // Probe AMD NPU
-  NpuAvailability amdResult = detail::probeAmdNpu();
-  if (amdResult.status == NpuStatus::Available) {
-    for (auto& dev : amdResult.devices) {
-      result.devices.push_back(std::move(dev));
-    }
-    result.status = NpuStatus::Available;
-  } else if (amdResult.status == NpuStatus::NoDriver && result.status != NpuStatus::Available) {
-    result.status = NpuStatus::NoDriver;
-  }
-  diag << "  AMD: " << amdResult.diagnostics << "\n";
-  
+
   // Set overall diagnostics
   if (result.devices.empty()) {
     if (result.status == NpuStatus::NoDriver) {
@@ -79,86 +107,37 @@ NpuAvailability probeNpuDevices() {
     }
     result.diagnostics = summary.str();
   }
-  
+
   return result;
 }
 
 OrtNpuProvider probeOrtNpuProviders() {
   OrtNpuProvider result;
-  
-  // Check if ONNX Runtime is available at all
-  std::string err;
-  const OrtApi* ort = dyn::onnxruntime::api(&err);
-  if (!ort) {
-    return result;  // ORT not available
-  }
-  
 #if defined(AI_Z_HAS_ONNXRUNTIME_C_API)
-  // Get available execution providers
-  // Note: The exact provider names and availability depend on the ORT build
-  
-  // Intel NPU providers:
-  // - "OpenVINOExecutionProvider" - Intel OpenVINO EP (supports Intel NPU via AUTO:NPU device)
-  // - "NPUExecutionProvider" - Direct Intel NPU EP (newer ORT builds)
-  // - "QNNExecutionProvider" - Qualcomm NPU (not Intel, but for completeness)
-  
-  // AMD NPU providers:
-  // - "VitisAIExecutionProvider" - AMD Vitis AI EP (supports AMD XDNA NPU)
-  // - "AMDNPUExecutionProvider" - Direct AMD NPU EP (potential future provider)
-  
-  // To properly detect available providers, we would need to:
-  // 1. Create a session options object
-  // 2. Try to append each execution provider
-  // 3. Check if the operation succeeds
-  
-  // However, a simpler approach is to check for the provider DLLs/SOs
-  
-  // For now, we use a heuristic based on symbol availability
-  // This could be enhanced with actual provider enumeration
-  
-#if defined(_WIN32)
-  // On Windows, check for provider-specific DLLs
-  {
-    HMODULE hOpenVino = LoadLibraryW(L"onnxruntime_providers_openvino.dll");
-    if (hOpenVino) {
-      result.intelNpuAvailable = true;
-      result.intelProviderName = "OpenVINOExecutionProvider";
-      FreeLibrary(hOpenVino);
-    }
-    
-    HMODULE hVitisAI = LoadLibraryW(L"onnxruntime_providers_vitisai.dll");
-    if (hVitisAI) {
-      result.amdNpuAvailable = true;
-      result.amdProviderName = "VitisAIExecutionProvider";
-      FreeLibrary(hVitisAI);
-    }
+  const auto* ort = dyn::onnxruntime::api();
+  if (!ort) return result;
+  int count = 0;
+  char** names = nullptr;
+  if (auto* status = ort->GetAvailableProviders(&names, &count)) {
+    ort->ReleaseStatus(status);
+    return result;
   }
-#else
-  // On Linux, check for provider shared objects
-  {
-    void* hOpenVino = dlopen("libonnxruntime_providers_openvino.so", RTLD_NOW | RTLD_LOCAL);
-    if (hOpenVino) {
-      result.intelNpuAvailable = true;
-      result.intelProviderName = "OpenVINOExecutionProvider";
-      dlclose(hOpenVino);
-    }
-    
-    void* hVitisAI = dlopen("libonnxruntime_providers_vitisai.so", RTLD_NOW | RTLD_LOCAL);
-    if (hVitisAI) {
-      result.amdNpuAvailable = true;
-      result.amdProviderName = "VitisAIExecutionProvider";
-      dlclose(hVitisAI);
-    }
+  const auto release = [ort, count](char** list) {
+    if (auto* status = ort->ReleaseAvailableProviders(list, count)) ort->ReleaseStatus(status);
+  };
+  std::unique_ptr<char*, decltype(release)> providers(names, release);
+  for (int i = 0; i < count; ++i) {
+    const std::string_view name(names[i]);
+    if (name == "OpenVINOExecutionProvider") result.intelProviderName = name;
+    if (name == "VitisAIExecutionProvider") result.amdProviderName = name;
   }
+  // Availability requires a verified session on the requested device.
 #endif
-  
-#endif  // AI_Z_HAS_ONNXRUNTIME_C_API
-  
   return result;
 }
 
 // Stub implementations for platforms where the specific probe isn't available
-#if !defined(__linux__) && !defined(_WIN32)
+#if !defined(AI_Z_PLATFORM_LINUX) && !defined(AI_Z_PLATFORM_WINDOWS)
 
 namespace detail {
 

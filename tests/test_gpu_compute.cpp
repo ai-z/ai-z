@@ -66,6 +66,33 @@ TEST_CASE("GPU matching uses PCI addresses across runtime permutations and visib
   REQUIRE(matchGpu(amd, {noAddress}, true) == noGpu);
 }
 
+TEST_CASE("Partial NVML visibility preserves distinct OS adapters in their original order") {
+  const NvmlAdapter first{.name = "NVML card", .pciSlotName = "00000000:0A:00.0"};
+  LinuxGpuDevice visible, hidden, amd;
+  visible.vendor = hidden.vendor = GpuVendor::Nvidia;
+  visible.pciSlotName = "0000:0a:00.0";
+  hidden.pciSlotName = "0001:0a:00.0";
+  amd.vendor = GpuVendor::Amd;
+  const GpuInventory partial({first}, {amd, visible, hidden});
+  REQUIRE(partial.size() == 3);
+  REQUIRE(!partial.device(0));
+  REQUIRE(partial.device(1)->vendor == GpuVendor::Amd);
+  REQUIRE(partial.device(2)->pciSlotName == hidden.pciSlotName);
+
+  // A missing identity could belong to the second card.
+  const GpuInventory uncertain({first, NvmlAdapter{}}, {visible, hidden});
+  REQUIRE(uncertain.drm.empty());
+  hidden.pciSlotName.clear();
+  const GpuInventory missing({first}, {hidden});
+  REQUIRE(missing.drm.empty());
+
+  visible.luid = 17;
+  hidden.luid = 23;
+  const GpuInventory windows({NvmlAdapter{.luid = 17}}, {visible, hidden});
+  REQUIRE(windows.size() == 2);
+  REQUIRE(windows.device(1)->luid == 23);
+}
+
 TEST_CASE("AMD OpenCL topology must be unique across PCI domains and visible devices") {
   using namespace bench;
   const LinuxGpuDevice first{.pciSlotName = "0001:89:00.0", .vendor = GpuVendor::Amd};
@@ -85,10 +112,10 @@ TEST_CASE("AMD OpenCL topology must be unique across PCI domains and visible dev
 
 #ifdef AI_Z_ENABLE_VULKAN
 TEST_CASE("Vulkan prefers a transfer-only queue over compute and graphics queues") {
-  const VkQueueFamilyProperties graphics{VK_QUEUE_GRAPHICS_BIT, 1};
-  const VkQueueFamilyProperties compute{VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1};
-  const VkQueueFamilyProperties copy{VK_QUEUE_TRANSFER_BIT, 1};
-  const VkQueueFamilyProperties empty{VK_QUEUE_TRANSFER_BIT, 0};
+  const VkQueueFamilyProperties graphics{VK_QUEUE_GRAPHICS_BIT, 1, 0, {}};
+  const VkQueueFamilyProperties compute{VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1, 0, {}};
+  const VkQueueFamilyProperties copy{VK_QUEUE_TRANSFER_BIT, 1, 0, {}};
+  const VkQueueFamilyProperties empty{VK_QUEUE_TRANSFER_BIT, 0, 0, {}};
   REQUIRE(bench::transferQueueFamily({graphics, compute, copy}) == 2);
   REQUIRE(bench::transferQueueFamily({copy, compute, graphics}) == 0);
   REQUIRE(bench::transferQueueFamily({empty, graphics, compute}) == 2);
@@ -99,7 +126,7 @@ TEST_CASE("Vulkan prefers a transfer-only queue over compute and graphics queues
 
 TEST_CASE("Intel benchmark rows exclude unrelated vendor backends") {
   const LinuxGpuDevice intel{.pciSlotName = "0000:01:00.0", .vendor = GpuVendor::Intel};
-  const auto tests = makeGpuBenchmarks(0, {0, {intel}}, 1);
+  const auto tests = makeGpuBenchmarks(0, {0, {intel}});
   unsigned native = 0, matrices = 0;
   for (const auto& test : tests) {
     REQUIRE(test.benchmark);
@@ -133,7 +160,7 @@ TEST_CASE("Intel runtime identity requires an unambiguous adapter LUID") {
 TEST_CASE("NVIDIA matrix rows belong to CUDA alone") {
   const LinuxGpuDevice nvidia{.pciSlotName = "ffff:fe:00.0", .vendor = GpuVendor::Nvidia};
   unsigned matrices = 0;
-  for (const auto& test : makeGpuBenchmarks(0, {0, {nvidia}}, 1)) {
+  for (const auto& test : makeGpuBenchmarks(0, {0, {nvidia}})) {
     if (!bench::matrix::isGemm(test.metric)) continue;
     ++matrices;
     REQUIRE(test.backend == "CUDA");
@@ -213,7 +240,7 @@ TEST_CASE("Kernel timing excludes warmup, rejects bad samples and uses the media
 }
 
 TEST_CASE("Each GPU compute backend has one entry per measurement, including disabled builds") {
-  const auto tests = makeGpuBenchmarks(0, {0, {}}, 1);
+  const auto tests = makeGpuBenchmarks(0, {0, {}});
   for (const auto* backend : {"CUDA", "OpenCL", "Vulkan"}) {
     for (auto metric : {BenchMetric::Pcie, BenchMetric::VramRead, BenchMetric::VramWrite, BenchMetric::VramCopy,
                         BenchMetric::Fp16, BenchMetric::Fp32, BenchMetric::Fp64, BenchMetric::Int8, BenchMetric::Int4}) {
@@ -349,7 +376,7 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
     index = bench::noGpu;
     for (unsigned i = 0; i < inventory.size(); ++i) {
       const auto* dev = inventory.device(i);
-      const auto address = dev ? dev->pciSlotName : readNvmlPciBusIdForGpu(i).value_or("");
+      const auto address = dev ? dev->pciSlotName : inventory.nvml[i].pciSlotName;
       if (bench::parsePciAddress(address) != pci) continue;
       REQUIRE(index == bench::noGpu);
       index = i;
@@ -357,7 +384,7 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
     REQUIRE(index != bench::noGpu);
   }
   unsigned matrices = 0;
-  for (const auto& test : makeGpuBenchmarks(index, inventory, std::max(1u, inventory.size()))) {
+  for (const auto& test : makeGpuBenchmarks(index, inventory)) {
     const auto requested = std::string_view(backend) == "HIP" ? "ROCm" : backend;
     if (test.backend != requested) continue;
     if (bench::matrix::isGemm(test.metric) && !test.benchmark->isAvailable()) continue;
@@ -387,3 +414,60 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
       requireMatrix && std::string_view(requireMatrix) == "1") REQUIRE(matrices == 3);
 }
 }  // namespace
+
+TEST_CASE("The benchmark catalog uses typed adapter identities and a single CPU suite") {
+  aiz::LinuxGpuDevice device;
+  device.vendor = aiz::GpuVendor::Intel;
+  device.name = "GPU4: Example (A:B) - Model";
+  device.pciSlotName = "0000:ab:00.0";
+  const auto catalog = aiz::bench::catalog({0, {device}}, "CPU0: Example");
+  REQUIRE(catalog.size() == 2);
+  REQUIRE(catalog[0].kind == aiz::bench::DevicePlan::Kind::Gpu);
+  REQUIRE(catalog[0].index == 0);
+  REQUIRE(catalog[0].name == device.name);
+  REQUIRE(!catalog[0].tests.empty());
+  REQUIRE(catalog[1].kind == aiz::bench::DevicePlan::Kind::Cpu);
+  REQUIRE(catalog[1].name == "CPU0: Example");
+  REQUIRE(catalog[1].tests.size() == 2);
+  REQUIRE(catalog[1].tests[0].metric == aiz::BenchMetric::MatMul);
+  REQUIRE(catalog[1].tests[1].metric == aiz::BenchMetric::Memory);
+  REQUIRE(aiz::bench::catalog({0, {}}, "").size() == 1);
+}
+
+#if defined(AI_Z_ENABLE_OPENCL)
+#include "../src/aiz/bench/opencl_helpers.h"
+
+namespace {
+cl_ulong eventStart = 0, eventEnd = 0;
+cl_int CL_API_CALL profilingStub(cl_event, cl_profiling_info key, size_t, void* output, size_t*) {
+  if (eventStart == 0) return CL_PROFILING_INFO_NOT_AVAILABLE;
+  *static_cast<cl_ulong*>(output) = key == CL_PROFILING_COMMAND_START ? eventStart : eventEnd;
+  return CL_SUCCESS;
+}
+}  // namespace
+
+TEST_CASE("OpenCL timing rejects unreadable, reversed and empty event intervals") {
+  aiz::dyn::opencl::Api cl;
+  cl.clGetEventProfilingInfo = profilingStub;
+  std::string error;
+  eventStart = 0;
+  REQUIRE(!aiz::bench::eventSeconds(cl, nullptr, error));
+  REQUIRE(error.find("CL_PROFILING_INFO_NOT_AVAILABLE") != std::string::npos);
+  eventStart = 2000;
+  eventEnd = 1999;
+  REQUIRE(!aiz::bench::eventSeconds(cl, nullptr, error));
+  eventEnd = 2000;
+  REQUIRE(!aiz::bench::eventSeconds(cl, nullptr, error));
+  eventEnd += 1000000000;
+  REQUIRE(aiz::bench::eventSeconds(cl, nullptr, error) == 1.0);
+}
+#endif
+
+#if defined(AI_Z_ENABLE_VULKAN)
+#include "../src/aiz/bench/vulkan_helpers.h"
+
+TEST_CASE("Vulkan benchmark failures identify the driver result") {
+  REQUIRE(aiz::bench::vkErrToString(VK_ERROR_DEVICE_LOST) == "VK_ERROR_DEVICE_LOST");
+  REQUIRE(aiz::bench::vkErrToString(static_cast<VkResult>(-13)) == "VK_ERROR(-13)");
+}
+#endif
