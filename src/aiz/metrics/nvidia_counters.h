@@ -17,8 +17,6 @@ struct CounterSelection {
   bool throttling = true;
 };
 
-std::optional<NvmlTelemetry> readTelemetry(unsigned index, CounterSelection selected);
-
 // Minimal nvml.h ABI for optional queries. These entry points can be missing
 // independently, even on drivers that implement the regular utilization API.
 using Device = struct nvmlDevice_st*;

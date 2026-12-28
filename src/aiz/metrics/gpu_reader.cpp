@@ -24,17 +24,11 @@ GpuReader::~GpuReader() {
 
 std::optional<GpuTelemetry> GpuReader::read(unsigned int index) {
   if (index < smCounters_.size()) {
-    auto gpu = readNvmlGpuTelemetry(index, options_.counters);
+    auto gpu = readNvmlGpuTelemetry(index, options_.counters, options_.pcieTraffic);
     if (options_.smActivity && gpu) {
       auto& counter = smCounters_[index];
       if (!counter) counter = makeNvmlSmSampler(index);
       if (*counter) gpu->smActivePct = (*counter)();
-    }
-    if (!options_.pcieTraffic) return gpu;
-    if (const auto pcie = readNvmlPcieThroughputForGpu(index)) {
-      if (!gpu) gpu.emplace().source = "nvml";
-      gpu->pcieRxMBps = pcie->rxMBps;
-      gpu->pcieTxMBps = pcie->txMBps;
     }
     return gpu;
   }

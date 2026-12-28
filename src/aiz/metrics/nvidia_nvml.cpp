@@ -2,7 +2,7 @@
 
 #include <aiz/platform/dynlib.h>
 #include "../hw/nvidia_specs.h"
-#include "nvidia_counters.h"
+#include "telemetry_readings.h"
 #include "nvidia_gpm.h"
 
 #if defined(AI_Z_PLATFORM_LINUX)
@@ -59,32 +59,6 @@ struct OptU32Msg {
   std::uint8_t has = 0;
   std::uint32_t v = 0;
 };
-
-struct OptTelemetryMsg {
-  GpuDeviceCounters counters;
-  std::uint8_t has = 0;
-  double gpuUtilPct = 0.0;
-  double memUtilPct = 0.0;
-  double memUsedGiB = 0.0;
-  double memTotalGiB = 0.0;
-  double powerWatts = 0.0;
-  double tempC = 0.0;
-  char pstate[16]{};
-  double encoderUtilPct = -1.0;
-  double decoderUtilPct = -1.0;
-
-  std::uint32_t gpuClockMHz = 0;
-  std::uint32_t memClockMHz = 0;
-  std::uint32_t memTransferRateMHz = 0;
-  std::uint32_t smMajor = 0;
-  std::uint32_t smMinor = 0;
-  std::uint32_t multiprocessorCount = 0;
-
-  double maxPowerLimitWatts = 0.0;
-  std::uint32_t memBusWidthBits = 0;
-  double maxMemBandwidthGBps = 0.0;
-};
-static_assert(std::is_trivially_copyable_v<OptTelemetryMsg>);
 
 struct OptPcieThroughputMsg {
   std::uint8_t has = 0;
@@ -210,6 +184,13 @@ struct nvmlMemory_t {
   std::uint64_t used;
 };
 
+// The unversioned ABI predates the two MIG identifiers. Its array stride
+// differs even when callers only need the first two fields.
+struct nvmlProcessInfo_v1_t {
+  unsigned int pid;
+  unsigned long long usedGpuMemory;
+};
+
 struct nvmlProcessInfo_t {
   unsigned int pid;
   unsigned long long usedGpuMemory;
@@ -253,8 +234,8 @@ using nvmlDeviceGetMemoryBusWidth_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned in
 using nvmlDeviceGetMultiProcessorCount_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int* /*count*/);
 using nvmlDeviceGetEncoderUtilization_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int* /*util*/, unsigned int* /*samplingPeriodUs*/);
 using nvmlDeviceGetDecoderUtilization_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int* /*util*/, unsigned int* /*samplingPeriodUs*/);
-using nvmlDeviceGetGraphicsRunningProcesses_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int* /*count*/, nvmlProcessInfo_t* /*infos*/);
-using nvmlDeviceGetComputeRunningProcesses_t = nvmlReturn_t (*)(nvmlDevice_t, unsigned int* /*count*/, nvmlProcessInfo_t* /*infos*/);
+template<class Info>
+using ProcessQuery = nvmlReturn_t (*)(nvmlDevice_t, unsigned int*, Info*);
 using nvmlDeviceGetProcessUtilization_t = nvmlReturn_t (*) (
   nvmlDevice_t, nvmlProcessUtilizationSample_t* /*samples*/, unsigned int* /*count*/, unsigned long long /*lastSeen*/);
 
@@ -290,12 +271,12 @@ struct NvmlApi {
   nvmlDeviceGetMultiProcessorCount_t nvmlDeviceGetMultiProcessorCount = nullptr;
   nvmlDeviceGetEncoderUtilization_t nvmlDeviceGetEncoderUtilization = nullptr;
   nvmlDeviceGetDecoderUtilization_t nvmlDeviceGetDecoderUtilization = nullptr;
-  nvmlDeviceGetGraphicsRunningProcesses_t nvmlDeviceGetGraphicsRunningProcesses = nullptr;
-  nvmlDeviceGetGraphicsRunningProcesses_t nvmlDeviceGetGraphicsRunningProcesses_v2 = nullptr;
-  nvmlDeviceGetGraphicsRunningProcesses_t nvmlDeviceGetGraphicsRunningProcesses_v3 = nullptr;
-  nvmlDeviceGetComputeRunningProcesses_t nvmlDeviceGetComputeRunningProcesses = nullptr;
-  nvmlDeviceGetComputeRunningProcesses_t nvmlDeviceGetComputeRunningProcesses_v2 = nullptr;
-  nvmlDeviceGetComputeRunningProcesses_t nvmlDeviceGetComputeRunningProcesses_v3 = nullptr;
+  ProcessQuery<nvmlProcessInfo_v1_t> nvmlDeviceGetGraphicsRunningProcesses = nullptr;
+  ProcessQuery<nvmlProcessInfo_t> nvmlDeviceGetGraphicsRunningProcesses_v2 = nullptr;
+  ProcessQuery<nvmlProcessInfo_t> nvmlDeviceGetGraphicsRunningProcesses_v3 = nullptr;
+  ProcessQuery<nvmlProcessInfo_v1_t> nvmlDeviceGetComputeRunningProcesses = nullptr;
+  ProcessQuery<nvmlProcessInfo_t> nvmlDeviceGetComputeRunningProcesses_v2 = nullptr;
+  ProcessQuery<nvmlProcessInfo_t> nvmlDeviceGetComputeRunningProcesses_v3 = nullptr;
   nvmlDeviceGetProcessUtilization_t nvmlDeviceGetProcessUtilization = nullptr;
 
   bool ok() const {
@@ -318,6 +299,9 @@ static void* loadSym(platform::DynamicLibrary* lib, const char* name) {
 static NvmlApi loadNvmlApi() {
   NvmlApi a;
 
+#if !defined(AI_Z_ENABLE_NVML)
+  return a;
+#else
   std::vector<const char*> candidates;
   candidates.push_back(platform::nvmlLibraryName());
 #if defined(AI_Z_PLATFORM_LINUX)
@@ -375,17 +359,17 @@ static NvmlApi loadNvmlApi() {
       loadSym(a.lib.get(), "nvmlDeviceGetEncoderUtilization"));
   a.nvmlDeviceGetDecoderUtilization = reinterpret_cast<nvmlDeviceGetDecoderUtilization_t>(
       loadSym(a.lib.get(), "nvmlDeviceGetDecoderUtilization"));
-    a.nvmlDeviceGetGraphicsRunningProcesses_v3 = reinterpret_cast<nvmlDeviceGetGraphicsRunningProcesses_t>(
+    a.nvmlDeviceGetGraphicsRunningProcesses_v3 = reinterpret_cast<ProcessQuery<nvmlProcessInfo_t>>(
       loadSym(a.lib.get(), "nvmlDeviceGetGraphicsRunningProcesses_v3"));
-    a.nvmlDeviceGetGraphicsRunningProcesses_v2 = reinterpret_cast<nvmlDeviceGetGraphicsRunningProcesses_t>(
+    a.nvmlDeviceGetGraphicsRunningProcesses_v2 = reinterpret_cast<ProcessQuery<nvmlProcessInfo_t>>(
       loadSym(a.lib.get(), "nvmlDeviceGetGraphicsRunningProcesses_v2"));
-    a.nvmlDeviceGetGraphicsRunningProcesses = reinterpret_cast<nvmlDeviceGetGraphicsRunningProcesses_t>(
+    a.nvmlDeviceGetGraphicsRunningProcesses = reinterpret_cast<ProcessQuery<nvmlProcessInfo_v1_t>>(
       loadSym(a.lib.get(), "nvmlDeviceGetGraphicsRunningProcesses"));
-    a.nvmlDeviceGetComputeRunningProcesses_v3 = reinterpret_cast<nvmlDeviceGetComputeRunningProcesses_t>(
+    a.nvmlDeviceGetComputeRunningProcesses_v3 = reinterpret_cast<ProcessQuery<nvmlProcessInfo_t>>(
       loadSym(a.lib.get(), "nvmlDeviceGetComputeRunningProcesses_v3"));
-    a.nvmlDeviceGetComputeRunningProcesses_v2 = reinterpret_cast<nvmlDeviceGetComputeRunningProcesses_t>(
+    a.nvmlDeviceGetComputeRunningProcesses_v2 = reinterpret_cast<ProcessQuery<nvmlProcessInfo_t>>(
       loadSym(a.lib.get(), "nvmlDeviceGetComputeRunningProcesses_v2"));
-    a.nvmlDeviceGetComputeRunningProcesses = reinterpret_cast<nvmlDeviceGetComputeRunningProcesses_t>(
+    a.nvmlDeviceGetComputeRunningProcesses = reinterpret_cast<ProcessQuery<nvmlProcessInfo_v1_t>>(
       loadSym(a.lib.get(), "nvmlDeviceGetComputeRunningProcesses"));
     a.nvmlDeviceGetProcessUtilization = reinterpret_cast<nvmlDeviceGetProcessUtilization_t>(
       loadSym(a.lib.get(), "nvmlDeviceGetProcessUtilization"));
@@ -403,6 +387,7 @@ static NvmlApi loadNvmlApi() {
       loadSym(a.lib.get(), "nvmlDeviceGetCurrPcieLinkWidth"));
 
   return a;
+#endif
 }
 
 static NvmlApi& api() {
@@ -446,21 +431,6 @@ static std::optional<std::string> readNvmlGpuNameForGpuUnsafe(unsigned int index
 
 static double bytesToGiB(std::uint64_t b) {
   return static_cast<double>(b) / (1024.0 * 1024.0 * 1024.0);
-}
-
-static std::optional<unsigned int> parsePstateNumber(const std::string& p) {
-  if (p.size() < 2) return std::nullopt;
-  if (p[0] != 'P' && p[0] != 'p') return std::nullopt;
-  unsigned int v = 0;
-  bool any = false;
-  for (std::size_t i = 1; i < p.size(); ++i) {
-    const char c = p[i];
-    if (c < '0' || c > '9') return std::nullopt;
-    any = true;
-    v = v * 10u + static_cast<unsigned int>(c - '0');
-  }
-  if (!any) return std::nullopt;
-  return v;
 }
 
 static std::optional<unsigned int> maxSupportedMemoryClockMHz(nvmlDevice_t dev, NvmlApi& a) {
@@ -525,30 +495,45 @@ static unsigned maxMemoryTransferRateMTs(nvmlDevice_t dev, NvmlApi& a) {
   return hw::maxTransferRateMTs(modes.str);
 }
 
-static std::optional<NvmlTelemetry> readNvmlTelemetryWithSession(nvmlDevice_t dev, NvmlApi& a) {
-  if (!a.nvmlDeviceGetUtilizationRates || !a.nvmlDeviceGetMemoryInfo || !a.nvmlDeviceGetPowerUsage ||
-      !a.nvmlDeviceGetTemperature) return std::nullopt;
+// No owning pointers cross the Linux probe boundary. Keep presence on the
+// wire, including successful zero readings. Only the legacy API needs a
+// complete record and the extra hardware specifications.
+struct NvmlReading : GpuDeviceCounters {
+  std::optional<double> gpuUtilPct, memUtilPct, memUsedGiB, memTotalGiB, powerWatts, tempC;
+  std::optional<double> encoderUtilPct, decoderUtilPct;
+  std::optional<unsigned> pstate, gpuClockMHz, memClockMHz;
+  std::optional<NvmlPcieThroughput> traffic;
+  unsigned memTransferRateMHz = 0, smMajor = 0, smMinor = 0, multiprocessorCount = 0;
+  double maxPowerLimitWatts = 0, maxMemBandwidthGBps = 0;
+  unsigned memBusWidthBits = 0;
+
+  bool complete() const {
+    return gpuUtilPct && memUtilPct && memUsedGiB && memTotalGiB && powerWatts && tempC;
+  }
+};
+using OptReading = std::optional<NvmlReading>;
+static_assert(std::is_trivially_copyable_v<OptReading>);
+
+static NvmlReading readNvmlTelemetryWithSession(nvmlDevice_t dev, NvmlApi& a, bool specs) {
+  NvmlReading t;
   nvmlUtilization_t util{};
   nvmlMemory_t mem{};
-  unsigned int mw = 0;
-  unsigned int tc = 0;
-  unsigned int ps = 0;
-
-  if (a.nvmlDeviceGetUtilizationRates(dev, &util) != NVML_SUCCESS) return std::nullopt;
-  if (a.nvmlDeviceGetMemoryInfo(dev, &mem) != NVML_SUCCESS) return std::nullopt;
-  if (a.nvmlDeviceGetPowerUsage(dev, &mw) != NVML_SUCCESS) return std::nullopt;
-  if (a.nvmlDeviceGetTemperature(dev, NVML_TEMPERATURE_GPU, &tc) != NVML_SUCCESS) return std::nullopt;
-
-  NvmlTelemetry t;
-  t.gpuUtilPct = static_cast<double>(util.gpu);
-  t.memUtilPct = static_cast<double>(util.memory);
-  t.memUsedGiB = bytesToGiB(mem.used);
-  t.memTotalGiB = bytesToGiB(mem.total);
-  t.powerWatts = static_cast<double>(mw) / 1000.0;
-  t.tempC = static_cast<double>(tc);
+  unsigned mw = 0, tc = 0, ps = 0;
+  if (a.nvmlDeviceGetUtilizationRates && a.nvmlDeviceGetUtilizationRates(dev, &util) == NVML_SUCCESS) {
+    t.gpuUtilPct = util.gpu;
+    t.memUtilPct = util.memory;
+  }
+  if (a.nvmlDeviceGetMemoryInfo && a.nvmlDeviceGetMemoryInfo(dev, &mem) == NVML_SUCCESS) {
+    t.memUsedGiB = bytesToGiB(mem.used);
+    t.memTotalGiB = bytesToGiB(mem.total);
+  }
+  if (a.nvmlDeviceGetPowerUsage && a.nvmlDeviceGetPowerUsage(dev, &mw) == NVML_SUCCESS)
+    t.powerWatts = mw / 1000.0;
+  if (a.nvmlDeviceGetTemperature && a.nvmlDeviceGetTemperature(dev, NVML_TEMPERATURE_GPU, &tc) == NVML_SUCCESS)
+    t.tempC = tc;
   // NVML_PSTATE_UNKNOWN (32) is outside the valid P0 through P15 range.
   if (a.nvmlDeviceGetPowerState && a.nvmlDeviceGetPowerState(dev, &ps) == NVML_SUCCESS && ps <= 15)
-    t.pstate = "P" + std::to_string(ps);
+    t.pstate = ps;
   if (a.nvmlDeviceGetEncoderUtilization) {
     unsigned int utilEnc = 0;
     unsigned int periodUs = 0;
@@ -576,6 +561,7 @@ static std::optional<NvmlTelemetry> readNvmlTelemetryWithSession(nvmlDevice_t de
     }
   }
 
+  if (!specs) return t;
   t.memTransferRateMHz = maxMemoryTransferRateMTs(dev, a);
 
   if (a.nvmlDeviceGetCudaComputeCapability) {
@@ -637,7 +623,8 @@ static std::optional<unsigned int> nvmlGpuCountUnsafe() {
   return count;
 }
 
-static std::optional<NvmlTelemetry> readNvmlTelemetryForGpuUnsafe(unsigned int index, nvml::CounterSelection selected) {
+static OptReading readNvmlTelemetryForGpuUnsafe(unsigned index, nvml::CounterSelection selected,
+                                                bool traffic, bool specs) {
   NvmlApi& a = api();
   if (!a.ok()) return std::nullopt;
 
@@ -650,19 +637,19 @@ static std::optional<NvmlTelemetry> readNvmlTelemetryForGpuUnsafe(unsigned int i
 
   nvmlDevice_t dev{};
   if (a.nvmlDeviceGetHandleByIndex_v2(index, &dev) != NVML_SUCCESS) return std::nullopt;
-  auto telemetry = readNvmlTelemetryWithSession(dev, a);
-  if (!telemetry) return std::nullopt;
-  static_cast<GpuDeviceCounters&>(*telemetry) = nvml::readCounters(dev, a.counters, selected);
+  auto telemetry = readNvmlTelemetryWithSession(dev, a, specs);
+  static_cast<GpuDeviceCounters&>(telemetry) = nvml::readCounters(dev, a.counters, selected);
   if (selected.pcieLink) {
     if (const auto link = readNvmlPcieLinkWithSession(dev, a)) {
-      telemetry->pcieLinkGen = link->generation;
-      telemetry->pcieLinkWidth = link->width;
+      telemetry.pcieLinkGen = link->generation;
+      telemetry.pcieLinkWidth = link->width;
     }
   }
+  if (traffic) telemetry.traffic = readNvmlPcieThroughputWithSession(dev, a);
   return telemetry;
 }
 
-static std::optional<NvmlTelemetry> readNvmlTelemetryUnsafe() {
+static OptReading readNvmlTelemetryUnsafe() {
   NvmlApi& a = api();
   if (!a.ok()) return std::nullopt;
 
@@ -673,43 +660,21 @@ static std::optional<NvmlTelemetry> readNvmlTelemetryUnsafe() {
   if (a.nvmlDeviceGetCount_v2(&count) != NVML_SUCCESS) return std::nullopt;
   if (count == 0) return std::nullopt;
 
-  NvmlTelemetry agg;
-  double maxUtil = 0.0;
-  double maxMemUtil = 0.0;
-  double sumUsed = 0.0;
-  double sumTotal = 0.0;
-  double sumPower = 0.0;
-  double maxTemp = 0.0;
-  std::optional<unsigned int> bestP;
-
+  NvmlReading agg;
   for (unsigned int i = 0; i < count; ++i) {
     nvmlDevice_t dev{};
     if (a.nvmlDeviceGetHandleByIndex_v2(i, &dev) != NVML_SUCCESS) continue;
-
-    const auto t = readNvmlTelemetryWithSession(dev, a);
-    if (!t) continue;
-
-    maxUtil = std::max(maxUtil, t->gpuUtilPct);
-    maxMemUtil = std::max(maxMemUtil, t->memUtilPct);
-    sumUsed += t->memUsedGiB;
-    sumTotal += t->memTotalGiB;
-    sumPower += t->powerWatts;
-    maxTemp = std::max(maxTemp, t->tempC);
-
-    if (const auto p = parsePstateNumber(t->pstate)) {
-      if (!bestP || *p < *bestP) bestP = *p;
-    }
+    const auto t = readNvmlTelemetryWithSession(dev, a, false);
+    if (!t.complete()) continue;
+    agg.gpuUtilPct = std::max(agg.gpuUtilPct, t.gpuUtilPct);
+    agg.memUtilPct = std::max(agg.memUtilPct, t.memUtilPct);
+    agg.memUsedGiB = agg.memUsedGiB.value_or(0) + *t.memUsedGiB;
+    agg.memTotalGiB = agg.memTotalGiB.value_or(0) + *t.memTotalGiB;
+    agg.powerWatts = agg.powerWatts.value_or(0) + *t.powerWatts;
+    agg.tempC = std::max(agg.tempC, t.tempC);
+    if (t.pstate && (!agg.pstate || t.pstate < agg.pstate)) agg.pstate = t.pstate;
   }
-
-  if (sumTotal <= 0.0 && sumPower <= 0.0 && maxUtil <= 0.0) return std::nullopt;
-
-  agg.gpuUtilPct = maxUtil;
-  agg.memUtilPct = maxMemUtil;
-  agg.memUsedGiB = sumUsed;
-  agg.memTotalGiB = sumTotal;
-  agg.powerWatts = sumPower;
-  agg.tempC = maxTemp;
-  agg.pstate = bestP ? ("P" + std::to_string(*bestP)) : std::string{};
+  if (!agg.complete()) return std::nullopt;
   return agg;
 }
 
@@ -995,7 +960,7 @@ std::optional<hw::NvidiaSpecs> hw::readNvmlSpecs(unsigned index) {
 }
 
 std::optional<unsigned int> nvmlGpuCount() {
-#if defined(__linux__)
+#if defined(AI_Z_PLATFORM_LINUX)
   const auto msg = callWithTimeout<OptU32Msg>(
       [&](OptU32Msg& out) {
         if (const auto r = nvmlGpuCountUnsafe()) {
@@ -1016,129 +981,76 @@ std::optional<unsigned int> nvmlGpuCountNoFork() {
   return nvmlGpuCountUnsafe();
 }
 
-std::optional<NvmlTelemetry> readNvmlTelemetryForGpu(unsigned int index) {
-  return nvml::readTelemetry(index, {});
+static OptReading readDevice(unsigned index, nvml::CounterSelection selected, bool traffic, bool specs) {
+  const auto msg = callWithTimeout<OptReading>([&](OptReading& out) {
+    out = readNvmlTelemetryForGpuUnsafe(index, selected, traffic, specs);
+  }, kNvmlCallTimeout);
+  return msg.value_or(std::nullopt);
 }
 
-std::optional<NvmlTelemetry> nvml::readTelemetry(unsigned int index, CounterSelection selected) {
-#if defined(__linux__)
-  const auto msg = callWithTimeout<OptTelemetryMsg>(
-      [&](OptTelemetryMsg& out) {
-        if (const auto r = readNvmlTelemetryForGpuUnsafe(index, selected)) {
-          out.has = 1;
-          out.counters = *r;
-          out.gpuUtilPct = r->gpuUtilPct;
-          out.memUtilPct = r->memUtilPct;
-          out.memUsedGiB = r->memUsedGiB;
-          out.memTotalGiB = r->memTotalGiB;
-          out.powerWatts = r->powerWatts;
-          out.tempC = r->tempC;
-          std::strncpy(out.pstate, r->pstate.c_str(), sizeof(out.pstate) - 1);
-          out.pstate[sizeof(out.pstate) - 1] = '\0';
-          out.encoderUtilPct = r->encoderUtilPct;
-          out.decoderUtilPct = r->decoderUtilPct;
-
-          out.gpuClockMHz = static_cast<std::uint32_t>(r->gpuClockMHz);
-          out.memClockMHz = static_cast<std::uint32_t>(r->memClockMHz);
-          out.memTransferRateMHz = static_cast<std::uint32_t>(r->memTransferRateMHz);
-          out.smMajor = static_cast<std::uint32_t>(r->smMajor);
-          out.smMinor = static_cast<std::uint32_t>(r->smMinor);
-          out.multiprocessorCount = static_cast<std::uint32_t>(r->multiprocessorCount);
-
-          out.maxPowerLimitWatts = r->maxPowerLimitWatts;
-          out.memBusWidthBits = static_cast<std::uint32_t>(r->memBusWidthBits);
-          out.maxMemBandwidthGBps = r->maxMemBandwidthGBps;
-        }
-      },
-      kNvmlCallTimeout);
-  if (!msg || msg->has == 0) return std::nullopt;
-
-  NvmlTelemetry t;
-  static_cast<GpuDeviceCounters&>(t) = msg->counters;
-  t.gpuUtilPct = msg->gpuUtilPct;
-  t.memUtilPct = msg->memUtilPct;
-  t.memUsedGiB = msg->memUsedGiB;
-  t.memTotalGiB = msg->memTotalGiB;
-  t.powerWatts = msg->powerWatts;
-  t.tempC = msg->tempC;
-  t.pstate = std::string(msg->pstate);
-  t.encoderUtilPct = msg->encoderUtilPct;
-  t.decoderUtilPct = msg->decoderUtilPct;
-  t.gpuClockMHz = static_cast<unsigned int>(msg->gpuClockMHz);
-  t.memClockMHz = static_cast<unsigned int>(msg->memClockMHz);
-  t.memTransferRateMHz = static_cast<unsigned int>(msg->memTransferRateMHz);
-  t.smMajor = static_cast<unsigned int>(msg->smMajor);
-  t.smMinor = static_cast<unsigned int>(msg->smMinor);
-  t.multiprocessorCount = static_cast<unsigned int>(msg->multiprocessorCount);
-  t.maxPowerLimitWatts = msg->maxPowerLimitWatts;
-  t.memBusWidthBits = static_cast<unsigned int>(msg->memBusWidthBits);
-  t.maxMemBandwidthGBps = msg->maxMemBandwidthGBps;
+std::optional<metrics::GpuTelemetry> metrics::readNvmlGpuTelemetry(
+    unsigned index, nvml::CounterSelection selected, bool traffic) {
+  const auto nv = readDevice(index, selected, traffic, false);
+  if (!nv) return std::nullopt;
+  GpuTelemetry t;
+  static_cast<GpuDeviceCounters&>(t) = *nv;
+  t.source = "nvml";
+  t.utilPct = nv->gpuUtilPct;
+  t.memUtilPct = t.memActivityPct = nv->memUtilPct;
+  t.vramUsedGiB = nv->memUsedGiB;
+  t.vramTotalGiB = nv->memTotalGiB;
+  t.watts = nv->powerWatts;
+  t.tempC = nv->tempC;
+  if (nv->pstate) t.pstate = "P" + std::to_string(*nv->pstate);
+  t.gpuClockMHz = nv->gpuClockMHz;
+  t.memClockMHz = nv->memClockMHz;
+  t.encoderUtilPct = nv->encoderUtilPct;
+  t.decoderUtilPct = nv->decoderUtilPct;
+  if (nv->traffic) {
+    t.pcieRxMBps = nv->traffic->rxMBps;
+    t.pcieTxMBps = nv->traffic->txMBps;
+  }
   return t;
-#else
-  return readNvmlTelemetryForGpuUnsafe(index, selected);
-#endif
+}
+
+static std::optional<NvmlTelemetry> completeRecord(const OptReading& r) {
+  if (!r || !r->complete()) return std::nullopt;
+  NvmlTelemetry t;
+  static_cast<GpuDeviceCounters&>(t) = *r;
+  t.gpuUtilPct = *r->gpuUtilPct;
+  t.memUtilPct = *r->memUtilPct;
+  t.memUsedGiB = *r->memUsedGiB;
+  t.memTotalGiB = *r->memTotalGiB;
+  t.powerWatts = *r->powerWatts;
+  t.tempC = *r->tempC;
+  if (r->pstate) t.pstate = "P" + std::to_string(*r->pstate);
+  t.encoderUtilPct = r->encoderUtilPct.value_or(-1);
+  t.decoderUtilPct = r->decoderUtilPct.value_or(-1);
+  t.gpuClockMHz = r->gpuClockMHz.value_or(0);
+  t.memClockMHz = r->memClockMHz.value_or(0);
+  t.memTransferRateMHz = r->memTransferRateMHz;
+  t.smMajor = r->smMajor;
+  t.smMinor = r->smMinor;
+  t.multiprocessorCount = r->multiprocessorCount;
+  t.maxPowerLimitWatts = r->maxPowerLimitWatts;
+  t.memBusWidthBits = r->memBusWidthBits;
+  t.maxMemBandwidthGBps = r->maxMemBandwidthGBps;
+  return t;
+}
+
+std::optional<NvmlTelemetry> readNvmlTelemetryForGpu(unsigned int index) {
+  return completeRecord(readDevice(index, {}, false, true));
 }
 
 std::optional<NvmlTelemetry> readNvmlTelemetry() {
-#if defined(__linux__)
-  const auto msg = callWithTimeout<OptTelemetryMsg>(
-      [&](OptTelemetryMsg& out) {
-        if (const auto r = readNvmlTelemetryUnsafe()) {
-          out.has = 1;
-          out.gpuUtilPct = r->gpuUtilPct;
-          out.memUtilPct = r->memUtilPct;
-          out.memUsedGiB = r->memUsedGiB;
-          out.memTotalGiB = r->memTotalGiB;
-          out.powerWatts = r->powerWatts;
-          out.tempC = r->tempC;
-          std::strncpy(out.pstate, r->pstate.c_str(), sizeof(out.pstate) - 1);
-          out.pstate[sizeof(out.pstate) - 1] = '\0';
-
-          out.encoderUtilPct = r->encoderUtilPct;
-          out.decoderUtilPct = r->decoderUtilPct;
-
-          out.gpuClockMHz = static_cast<std::uint32_t>(r->gpuClockMHz);
-          out.memClockMHz = static_cast<std::uint32_t>(r->memClockMHz);
-          out.memTransferRateMHz = static_cast<std::uint32_t>(r->memTransferRateMHz);
-          out.smMajor = static_cast<std::uint32_t>(r->smMajor);
-          out.smMinor = static_cast<std::uint32_t>(r->smMinor);
-          out.multiprocessorCount = static_cast<std::uint32_t>(r->multiprocessorCount);
-
-          out.maxPowerLimitWatts = r->maxPowerLimitWatts;
-          out.memBusWidthBits = static_cast<std::uint32_t>(r->memBusWidthBits);
-          out.maxMemBandwidthGBps = r->maxMemBandwidthGBps;
-        }
-      },
-      kNvmlCallTimeout);
-  if (!msg || msg->has == 0) return std::nullopt;
-
-  NvmlTelemetry t;
-  t.gpuUtilPct = msg->gpuUtilPct;
-  t.memUtilPct = msg->memUtilPct;
-  t.memUsedGiB = msg->memUsedGiB;
-  t.memTotalGiB = msg->memTotalGiB;
-  t.powerWatts = msg->powerWatts;
-  t.tempC = msg->tempC;
-  t.pstate = std::string(msg->pstate);
-  t.encoderUtilPct = msg->encoderUtilPct;
-  t.decoderUtilPct = msg->decoderUtilPct;
-  t.gpuClockMHz = static_cast<unsigned int>(msg->gpuClockMHz);
-  t.memClockMHz = static_cast<unsigned int>(msg->memClockMHz);
-  t.memTransferRateMHz = static_cast<unsigned int>(msg->memTransferRateMHz);
-  t.smMajor = static_cast<unsigned int>(msg->smMajor);
-  t.smMinor = static_cast<unsigned int>(msg->smMinor);
-  t.multiprocessorCount = static_cast<unsigned int>(msg->multiprocessorCount);
-  t.maxPowerLimitWatts = msg->maxPowerLimitWatts;
-  t.memBusWidthBits = static_cast<unsigned int>(msg->memBusWidthBits);
-  t.maxMemBandwidthGBps = msg->maxMemBandwidthGBps;
-  return t;
-#else
-  return readNvmlTelemetryUnsafe();
-#endif
+  const auto msg = callWithTimeout<OptReading>([](OptReading& out) {
+    out = readNvmlTelemetryUnsafe();
+  }, kNvmlCallTimeout);
+  return completeRecord(msg.value_or(std::nullopt));
 }
 
 std::optional<NvmlPcieThroughput> readNvmlPcieThroughputForGpu(unsigned int index) {
-#if defined(__linux__)
+#if defined(AI_Z_PLATFORM_LINUX)
   const auto msg = callWithTimeout<OptPcieThroughputMsg>(
       [&](OptPcieThroughputMsg& out) {
         if (const auto r = readNvmlPcieThroughputForGpuUnsafe(index)) {
@@ -1155,7 +1067,7 @@ std::optional<NvmlPcieThroughput> readNvmlPcieThroughputForGpu(unsigned int inde
 }
 
 std::optional<NvmlPcieLink> readNvmlPcieLinkForGpu(unsigned int index) {
-#if defined(__linux__)
+#if defined(AI_Z_PLATFORM_LINUX)
   const auto msg = callWithTimeout<OptPcieLinkMsg>(
       [&](OptPcieLinkMsg& out) {
         if (const auto r = readNvmlPcieLinkForGpuUnsafe(index)) {
@@ -1172,7 +1084,7 @@ std::optional<NvmlPcieLink> readNvmlPcieLinkForGpu(unsigned int index) {
 }
 
 std::optional<NvmlPcieThroughput> readNvmlPcieThroughput() {
-#if defined(__linux__)
+#if defined(AI_Z_PLATFORM_LINUX)
   const auto msg = callWithTimeout<OptPcieThroughputMsg>(
       [&](OptPcieThroughputMsg& out) {
         if (const auto r = readNvmlPcieThroughputUnsafe()) {
@@ -1202,7 +1114,7 @@ std::optional<std::string> readNvmlPciBusIdForGpu(unsigned int index) {
 }
 
 std::optional<std::string> readNvmlGpuNameForGpu(unsigned int index) {
-#if defined(__linux__)
+#if defined(AI_Z_PLATFORM_LINUX)
   const auto msg = callWithTimeout<OptStringMsg>(
       [&](OptStringMsg& out) {
         if (const auto r = readNvmlGpuNameForGpuUnsafe(index)) {
@@ -1224,18 +1136,6 @@ std::optional<std::string> readNvmlGpuNameForGpu(unsigned int index) {
 std::optional<std::string> readNvmlGpuNameForGpuNoFork(unsigned int index) {
   auto guard = inProcessNvmlCall();
   return readNvmlGpuNameForGpuUnsafe(index);
-}
-
-static nvmlDeviceGetGraphicsRunningProcesses_t chooseGraphicsProcFn(const NvmlApi& a) {
-  if (a.nvmlDeviceGetGraphicsRunningProcesses_v3) return a.nvmlDeviceGetGraphicsRunningProcesses_v3;
-  if (a.nvmlDeviceGetGraphicsRunningProcesses_v2) return a.nvmlDeviceGetGraphicsRunningProcesses_v2;
-  return a.nvmlDeviceGetGraphicsRunningProcesses;
-}
-
-static nvmlDeviceGetComputeRunningProcesses_t chooseComputeProcFn(const NvmlApi& a) {
-  if (a.nvmlDeviceGetComputeRunningProcesses_v3) return a.nvmlDeviceGetComputeRunningProcesses_v3;
-  if (a.nvmlDeviceGetComputeRunningProcesses_v2) return a.nvmlDeviceGetComputeRunningProcesses_v2;
-  return a.nvmlDeviceGetComputeRunningProcesses;
 }
 
 static std::unordered_map<unsigned int, double> readNvmlProcessUtilMap(const NvmlApi& a, nvmlDevice_t dev) {
@@ -1263,9 +1163,6 @@ std::vector<NvmlProcessInfo> readNvmlProcessInfo() {
   unsigned int gpuCount = 0;
   if (a.nvmlDeviceGetCount_v2(&gpuCount) != NVML_SUCCESS || gpuCount == 0) return out;
 
-  const auto graphicsFn = chooseGraphicsProcFn(a);
-  const auto computeFn = chooseComputeProcFn(a);
-
   for (unsigned int gi = 0; gi < gpuCount; ++gi) {
     nvmlDevice_t dev{};
     if (a.nvmlDeviceGetHandleByIndex_v2(gi, &dev) != NVML_SUCCESS) continue;
@@ -1275,13 +1172,20 @@ std::vector<NvmlProcessInfo> readNvmlProcessInfo() {
     // Graphics and compute can report the same PID on this device. A PID
     // using two devices must retain both sets of utilization and VRAM readings.
     std::unordered_map<unsigned int, NvmlProcessInfo> merged;
-    auto addProcesses = [&](auto fn) {
+    auto addProcesses = [&]<class Info>(ProcessQuery<Info> fn) {
       if (!fn) return;
       unsigned int count = 0;
-      fn(dev, &count, nullptr);
-      if (count == 0) return;
-      std::vector<nvmlProcessInfo_t> infos(count);
-      if (fn(dev, &count, infos.data()) != NVML_SUCCESS) return;
+      constexpr nvmlReturn_t insufficientSize = 7;
+      auto status = fn(dev, &count, nullptr);
+      if ((status != NVML_SUCCESS && status != insufficientSize) || !count) return;
+      std::vector<Info> infos(count);
+      status = fn(dev, &count, infos.data());
+      if (status == insufficientSize && count > infos.size()) {
+        // The list can grow between the size query and the read.
+        infos.resize(count);
+        status = fn(dev, &count, infos.data());
+      }
+      if (status != NVML_SUCCESS || count > infos.size()) return;
       for (unsigned int i = 0; i < count; ++i) {
         const auto& info = infos[i];
         if (info.pid == 0) continue;
@@ -1296,15 +1200,21 @@ std::vector<NvmlProcessInfo> readNvmlProcessInfo() {
         if (const auto it = utilMap.find(info.pid); it != utilMap.end()) entry.gpuUtilPct = it->second;
       }
     };
-    addProcesses(graphicsFn);
-    addProcesses(computeFn);
+    auto query = [&](auto v3, auto v2, auto legacy) {
+      if (v3 || v2) addProcesses(v3 ? v3 : v2);
+      else addProcesses(legacy);
+    };
+    query(a.nvmlDeviceGetGraphicsRunningProcesses_v3, a.nvmlDeviceGetGraphicsRunningProcesses_v2,
+          a.nvmlDeviceGetGraphicsRunningProcesses);
+    query(a.nvmlDeviceGetComputeRunningProcesses_v3, a.nvmlDeviceGetComputeRunningProcesses_v2,
+          a.nvmlDeviceGetComputeRunningProcesses);
     for (const auto& kv : merged) out.push_back(kv.second);
   }
   return out;
 }
 
 std::optional<std::string> readNvmlLibraryVersion() {
-#if defined(__linux__)
+#if defined(AI_Z_PLATFORM_LINUX)
   const auto msg = callWithTimeout<OptStringMsg>(
       [&](OptStringMsg& out) {
         if (const auto r = readNvmlSystemStringUnsafe(api().nvmlSystemGetNVMLVersion)) {
@@ -1325,7 +1235,7 @@ std::optional<std::string> readNvmlLibraryVersion() {
 }
 
 std::optional<std::string> readNvmlDriverVersion() {
-#if defined(__linux__)
+#if defined(AI_Z_PLATFORM_LINUX)
   const auto msg = callWithTimeout<OptStringMsg>(
       [&](OptStringMsg& out) {
         if (const auto r = readNvmlSystemStringUnsafe(api().nvmlSystemGetDriverVersion)) {

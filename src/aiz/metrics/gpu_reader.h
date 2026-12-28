@@ -1,6 +1,8 @@
 #pragma once
 
 #include "telemetry_readings.h"
+#include "gpu_inventory.h"
+#include <aiz/metrics/gpu_sampler.h>
 #include "nvidia_gpm.h"
 #if defined(AI_Z_PLATFORM_LINUX)
 #include "amd_pcie.h"
@@ -35,7 +37,7 @@ public:
   std::optional<GpuTelemetry> read(unsigned int index);
 
 private:
-  const std::vector<LinuxGpuDevice>& devices_;
+  const std::vector<LinuxGpuDevice> devices_;
   GpuReadOptions options_;
   std::vector<std::optional<NvmlSmSampler>> smCounters_;
   std::vector<IntelGpuSampler> intel_;
@@ -44,6 +46,18 @@ private:
 #elif defined(AI_Z_PLATFORM_WINDOWS)
   bool coInited_ = false;
 #endif
+};
+
+// Reuse inventory and per-device baselines across polls. Only identity and
+// fallback source are cached. A lost sensor never repeats the previous value.
+class GpuSamplingSession {
+public:
+  explicit GpuSamplingSession(const GpuInventory& inventory = detectGpus());
+  std::vector<aiz::GpuTelemetry> sample();
+
+private:
+  GpuReader reader_;
+  std::vector<aiz::GpuTelemetry> devices_;
 };
 
 }  // namespace aiz::metrics

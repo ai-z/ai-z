@@ -28,33 +28,14 @@ std::unique_ptr<Session> makeSession() {
     return std::make_unique<Session>();
 }
 
-// GpuReader borrows the device list and owns each adapter's counter baselines.
-// Cache only identity fields so a failed read cannot repeat a previous value.
 class GpuSampler {
     std::mutex mutex_;
-    aiz::GpuInventory inventory_ = aiz::detectGpus();
-    aiz::metrics::GpuReader reader_{inventory_.nvmlCount, inventory_.drm};
-    std::vector<aiz::GpuTelemetry> devices_;
+    aiz::metrics::GpuSamplingSession session_;
 
 public:
-    GpuSampler() {
-        for (unsigned i = 0; i < inventory_.size(); ++i)
-            devices_.push_back(aiz::gpuMetadata(inventory_, i));
-    }
-
     std::vector<aiz::GpuTelemetry> sample() {
         std::lock_guard lock(mutex_);
-        auto result = devices_;
-        for (auto& gpu : result) {
-            if (auto reading = reader_.read(gpu.index)) {
-                gpu.powerWatts = reading->watts;
-                gpu.smActivePct = reading->smActivePct;
-                if (!reading->name.empty()) gpu.name = reading->name;
-                if (!reading->source.empty()) gpu.source = reading->source;
-                static_cast<aiz::GpuSensors&>(gpu) = std::move(*reading);
-            }
-        }
-        return result;
+        return session_.sample();
     }
 };
 

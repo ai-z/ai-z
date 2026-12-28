@@ -3,9 +3,7 @@
 
 #include "gpu_inventory.h"
 #include "../bench/gpu_identity.h"
-#if defined(AI_Z_PLATFORM_WINDOWS)
-#include "telemetry_readings.h"
-#endif
+#include "gpu_reader.h"
 
 namespace aiz {
 
@@ -32,16 +30,21 @@ GpuTelemetry gpuMetadata(const GpuInventory& inventory, unsigned int index) {
 
 namespace {
 
+void applyReading(GpuTelemetry& gpu, metrics::GpuTelemetry reading) {
+  gpu.powerWatts = reading.watts;
+  gpu.smActivePct = reading.smActivePct;
+  if (!reading.name.empty()) gpu.name = std::move(reading.name);
+  if (!reading.source.empty()) gpu.source = std::move(reading.source);
+  static_cast<GpuSensors&>(gpu) = std::move(reading);
+}
+
 GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
   auto t = gpuMetadata(inventory, index);
   if (const auto* dev = inventory.device(index)) {
 #if defined(AI_Z_PLATFORM_WINDOWS)
     if (dev->luid) {
-      if (const auto reading = metrics::readWindowsGpuTelemetry(index, dev->luid, dev->pciSlotName)) {
-        static_cast<GpuSensors&>(t) = *reading;
-        t.powerWatts = reading->watts;
-        t.source = reading->source;
-      }
+      if (auto reading = metrics::readWindowsGpuTelemetry(index, dev->luid, dev->pciSlotName))
+        applyReading(t, std::move(*reading));
     }
     if (!t.vramTotalGiB && dev->dedicatedBytes)
       t.vramTotalGiB = static_cast<double>(dev->dedicatedBytes) / (1ULL << 30);
@@ -56,31 +59,25 @@ GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
     return t;
   }
 
-  if (auto nvml = readNvmlTelemetryForGpu(index)) {
-    static_cast<GpuDeviceCounters&>(t) = *nvml;
-    t.utilPct = nvml->gpuUtilPct;
-    t.memActivityPct = nvml->memUtilPct;
-    t.vramUsedGiB = nvml->memUsedGiB;
-    t.vramTotalGiB = nvml->memTotalGiB;
-    t.powerWatts = nvml->powerWatts;
-    t.tempC = nvml->tempC;
-    t.pstate = nvml->pstate;
-    if (nvml->gpuClockMHz) t.gpuClockMHz = nvml->gpuClockMHz;
-    if (nvml->memClockMHz) t.memClockMHz = nvml->memClockMHz;
-    if (nvml->encoderUtilPct >= 0) t.encoderUtilPct = nvml->encoderUtilPct;
-    if (nvml->decoderUtilPct >= 0) t.decoderUtilPct = nvml->decoderUtilPct;
-  } else if (auto link = readNvmlPcieLinkForGpu(index)) {
-    t.pcieLinkGen = link->generation;
-    t.pcieLinkWidth = link->width;
-  }
-  if (auto rates = readNvmlPcieThroughputForGpu(index)) {
-    t.pcieRxMBps = rates->rxMBps;
-    t.pcieTxMBps = rates->txMBps;
-  }
+  if (auto reading = metrics::readNvmlGpuTelemetry(index, {}, true)) applyReading(t, std::move(*reading));
   return t;
 }
 
 }  // namespace
+
+metrics::GpuSamplingSession::GpuSamplingSession(const GpuInventory& inventory)
+    : reader_(inventory.nvmlCount, inventory.drm) {
+  devices_.reserve(inventory.size());
+  for (unsigned i = 0; i < inventory.size(); ++i) devices_.push_back(gpuMetadata(inventory, i));
+}
+
+std::vector<GpuTelemetry> metrics::GpuSamplingSession::sample() {
+  auto result = devices_;
+  for (auto& gpu : result) {
+    if (auto reading = reader_.read(gpu.index)) applyReading(gpu, std::move(*reading));
+  }
+  return result;
+}
 
 unsigned int gpuCount() { return detectGpus().size(); }
 

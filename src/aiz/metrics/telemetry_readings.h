@@ -37,7 +37,7 @@ struct GpuTelemetry : GpuTelemetrySnapshot {
   std::string name;
 };
 
-std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, nvml::CounterSelection selected);
+std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, nvml::CounterSelection selected, bool traffic);
 #if defined(AI_Z_PLATFORM_WINDOWS)
 std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::optional<std::uint64_t> luid,
                                                      const std::string& pci = {}, IntelGpuSampler* sampler = nullptr,

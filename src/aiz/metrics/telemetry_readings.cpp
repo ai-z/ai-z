@@ -688,41 +688,6 @@ std::vector<double> readCpuTemperatures() {
   return temperatures;
 }
 
-std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, nvml::CounterSelection selected) {
-  GpuTelemetry t;
-  bool any = false;
-
-  if (const auto nv = nvml::readTelemetry(index, selected)) {
-    static_cast<GpuDeviceCounters&>(t) = *nv;
-    t.utilPct = nv->gpuUtilPct;
-    t.memUtilPct = nv->memUtilPct;
-    t.memActivityPct = nv->memUtilPct;
-    t.vramUsedGiB = nv->memUsedGiB;
-    t.vramTotalGiB = nv->memTotalGiB;
-    t.watts = nv->powerWatts;
-    t.tempC = nv->tempC;
-    t.pstate = nv->pstate;
-    if (nv->gpuClockMHz > 0) t.gpuClockMHz = nv->gpuClockMHz;
-    if (nv->memClockMHz > 0) t.memClockMHz = nv->memClockMHz;
-    if (nv->encoderUtilPct >= 0.0) t.encoderUtilPct = nv->encoderUtilPct;
-    if (nv->decoderUtilPct >= 0.0) t.decoderUtilPct = nv->decoderUtilPct;
-    t.source = "nvml";
-    any = true;
-  }
-
-  // Query PCIe link info independently: telemetry calls can fail while link queries still work.
-  if (!any && selected.pcieLink) {
-    if (const auto link = readNvmlPcieLinkForGpu(index)) {
-      t.pcieLinkWidth = link->width;
-      t.pcieLinkGen = link->generation;
-      any = true;
-    }
-  }
-
-  if (any) return t;
-  return std::nullopt;
-}
-
 #if defined(AI_Z_PLATFORM_WINDOWS)
 std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::optional<std::uint64_t> adapterId,
                                                      const std::string& pci, IntelGpuSampler* sampler,
