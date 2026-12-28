@@ -37,13 +37,15 @@ std::optional<DiskCounters> readDiskCounters(const std::string& deviceFilter) {
             &perf, sizeof(perf),
             &bytesReturned,
             nullptr)) {
-      result.readBytes += static_cast<std::uint64_t>(perf.BytesRead.QuadPart);
-      result.writeBytes += static_cast<std::uint64_t>(perf.BytesWritten.QuadPart);
+      if (perf.BytesRead.QuadPart >= 0 && perf.BytesWritten.QuadPart >= 0)
+        result.add(path, {static_cast<std::uint64_t>(perf.BytesRead.QuadPart),
+                          static_cast<std::uint64_t>(perf.BytesWritten.QuadPart)});
     }
 
     CloseHandle(hDevice);
   }
 
+  if (result.devices.empty()) return {};
   return result;
 }
 

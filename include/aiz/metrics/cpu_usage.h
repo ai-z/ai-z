@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aiz/metrics/collectors.h>
+#include <aiz/platform/metrics/cpu.h>
 
 #include <cstdint>
 #include <memory>
@@ -16,9 +17,7 @@ public:
   std::optional<Sample> sample() override;
 
 private:
-  bool hasPrev_ = false;
-  std::uint64_t prevIdle_ = 0;
-  std::uint64_t prevTotal_ = 0;
+  std::optional<platform::CpuTimes> previous_;
 };
 
 struct CpuCoreUsage {

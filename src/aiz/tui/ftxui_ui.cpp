@@ -571,10 +571,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
 
   CpuUsageCollector cpuCol;
   CpuCoreUsageCollector cpuCoreCol;
-  DiskBandwidthCollector diskReadCol(DiskBandwidthMode::Read);
-  DiskBandwidthCollector diskWriteCol(DiskBandwidthMode::Write);
-  NetworkBandwidthCollector netRxCol(NetworkBandwidthMode::Rx);
-  NetworkBandwidthCollector netTxCol(NetworkBandwidthMode::Tx);
+  DiskBandwidthCollector diskCol;
+  NetworkBandwidthCollector netCol(NetworkBandwidthMode::Rx);
   ProcessSampler procSampler;
 
   // Debug generators
@@ -1202,10 +1200,12 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       } else {
         cpu = cpuCol.sample();
         cpuCores = cpuCoreCol.sample();
-        diskRead = diskReadCol.sample();
-        diskWrite = diskWriteCol.sample();
-        netRx = netRxCol.sample();
-        netTx = netTxCol.sample();
+        auto io = diskCol.sampleBoth();
+        diskRead = std::move(io.input);
+        diskWrite = std::move(io.output);
+        auto net = netCol.sampleBoth();
+        netRx = std::move(net.input);
+        netTx = std::move(net.output);
         ram = readRamUsage();
         if (ram) ramPct = Sample{ram->usedPct, "%", "os"};
 

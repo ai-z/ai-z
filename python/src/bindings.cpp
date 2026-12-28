@@ -36,10 +36,15 @@ void bindSamplers(py::module_& m);
 thread_local aiz::CpuUsageCollector tl_cpuCollector;
 thread_local aiz::CpuCoreUsageCollector tl_coresCollector;
 thread_local aiz::CpuMaxCoreUsageCollector tl_cpuMaxCoreCollector;
-thread_local std::unique_ptr<aiz::DiskBandwidthCollector> tl_diskReadCollector;
-thread_local std::unique_ptr<aiz::DiskBandwidthCollector> tl_diskWriteCollector;
-thread_local std::unique_ptr<aiz::NetworkBandwidthCollector> tl_netRxCollector;
-thread_local std::unique_ptr<aiz::NetworkBandwidthCollector> tl_netTxCollector;
+thread_local aiz::DiskBandwidthCollector tl_diskReadCollector(aiz::DiskBandwidthMode::Read);
+thread_local aiz::DiskBandwidthCollector tl_diskWriteCollector(aiz::DiskBandwidthMode::Write);
+thread_local aiz::NetworkBandwidthCollector tl_netRxCollector(aiz::NetworkBandwidthMode::Rx);
+thread_local aiz::NetworkBandwidthCollector tl_netTxCollector(aiz::NetworkBandwidthMode::Tx);
+
+static std::optional<double> sampleValue(const std::optional<aiz::Sample>& value) {
+    if (value) return value->value;
+    return {};
+}
 
 PYBIND11_MODULE(_aiz_core, m) {
     m.doc() = "AI-Z hardware metrics library - Python bindings";
@@ -346,47 +351,24 @@ PYBIND11_MODULE(_aiz_core, m) {
     m.def("sample_ram", &aiz::readRamUsage,
         "Sample RAM usage. Returns RamUsage with used_gib, total_gib, used_pct.");
 
-    // --- Disk bandwidth sampling ---
-    m.def("sample_disk_read", []() -> std::optional<double> {
-        if (!tl_diskReadCollector) {
-            tl_diskReadCollector = std::make_unique<aiz::DiskBandwidthCollector>(
-                aiz::DiskBandwidthMode::Read);
-        }
-        auto s = tl_diskReadCollector->sample();
-        if (s) return s->value;
-        return std::nullopt;
-    }, "Sample disk read bandwidth in MB/s.");
-
-    m.def("sample_disk_write", []() -> std::optional<double> {
-        if (!tl_diskWriteCollector) {
-            tl_diskWriteCollector = std::make_unique<aiz::DiskBandwidthCollector>(
-                aiz::DiskBandwidthMode::Write);
-        }
-        auto s = tl_diskWriteCollector->sample();
-        if (s) return s->value;
-        return std::nullopt;
-    }, "Sample disk write bandwidth in MB/s.");
-
-    // --- Network bandwidth sampling ---
-    m.def("sample_network_rx", []() -> std::optional<double> {
-        if (!tl_netRxCollector) {
-            tl_netRxCollector = std::make_unique<aiz::NetworkBandwidthCollector>(
-                aiz::NetworkBandwidthMode::Rx);
-        }
-        auto s = tl_netRxCollector->sample();
-        if (s) return s->value;
-        return std::nullopt;
-    }, "Sample network receive bandwidth in MB/s.");
-
-    m.def("sample_network_tx", []() -> std::optional<double> {
-        if (!tl_netTxCollector) {
-            tl_netTxCollector = std::make_unique<aiz::NetworkBandwidthCollector>(
-                aiz::NetworkBandwidthMode::Tx);
-        }
-        auto s = tl_netTxCollector->sample();
-        if (s) return s->value;
-        return std::nullopt;
-    }, "Sample network transmit bandwidth in MB/s.");
+    // Independent calls retain their own baseline. Batch callers take one
+    // snapshot of each kernel table for both directions.
+    m.def("sample_disk_read", [] { return sampleValue(tl_diskReadCollector.sample()); },
+          "Sample disk read bandwidth in MiB/s.");
+    m.def("sample_disk_write", [] { return sampleValue(tl_diskWriteCollector.sample()); },
+          "Sample disk write bandwidth in MiB/s.");
+    m.def("sample_network_rx", [] { return sampleValue(tl_netRxCollector.sample()); },
+          "Sample network receive bandwidth in MiB/s.");
+    m.def("sample_network_tx", [] { return sampleValue(tl_netTxCollector.sample()); },
+          "Sample network transmit bandwidth in MiB/s.");
+    m.def("_sample_io", [] {
+        static thread_local aiz::DiskBandwidthCollector disk;
+        static thread_local aiz::NetworkBandwidthCollector network(aiz::NetworkBandwidthMode::Rx);
+        const auto io = disk.sampleBoth();
+        const auto net = network.sampleBoth();
+        return py::make_tuple(sampleValue(io.input), sampleValue(io.output),
+                              sampleValue(net.input), sampleValue(net.output));
+    });
 
     // --- GPU enumeration and sampling ---
     m.def("gpu_count", &aiz::gpuCount, py::call_guard<py::gil_scoped_release>(),

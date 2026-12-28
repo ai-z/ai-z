@@ -54,11 +54,7 @@ std::vector<CpuCoreUsage> ProcStatCoreSampler::sample(std::istream& stat) {
   for (const auto& [id, times] : current) {
     std::optional<double> busy;
     const auto prev = previous_.find(id);
-    if (prev != previous_.end() && times.total > prev->second.total && times.idle >= prev->second.idle) {
-      const auto totalDelta = times.total - prev->second.total;
-      const auto idleDelta = times.idle - prev->second.idle;
-      if (idleDelta <= totalDelta) busy = 100.0 * static_cast<double>(totalDelta - idleDelta) / totalDelta;
-    }
+    if (prev != previous_.end()) busy = times.busySince(prev->second);
     usage.push_back({0, id, busy});
   }
   previous_ = std::move(current);

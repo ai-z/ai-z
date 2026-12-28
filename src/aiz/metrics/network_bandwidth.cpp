@@ -9,32 +9,16 @@ NetworkBandwidthCollector::NetworkBandwidthCollector(NetworkBandwidthMode mode, 
 
 NetworkBandwidthCollector::~NetworkBandwidthCollector() = default;
 
+BandwidthSample NetworkBandwidthCollector::sampleBoth() {
+  auto counters = platform::readNetworkCounters(ifacePrefix_);
+  if (!counters) return tracker_.update({}, {});
+  if (counters->devices.empty()) counters->devices.emplace("", platform::IoBytes{counters->rxBytes, counters->txBytes});
+  return tracker_.update(std::move(counters->devices), ifacePrefix_);
+}
+
 std::optional<Sample> NetworkBandwidthCollector::sample() {
-  const auto counters = platform::readNetworkCounters(ifacePrefix_);
-  if (!counters) return std::nullopt;
-
-  const std::uint64_t bytesTotal = (mode_ == NetworkBandwidthMode::Rx)
-      ? counters->rxBytes
-      : counters->txBytes;
-
-  const auto now = std::chrono::steady_clock::now();
-  if (!hasPrev_) {
-    hasPrev_ = true;
-    prevBytes_ = bytesTotal;
-    prevTime_ = now;
-    return Sample{0.0, "MB/s", ""};
-  }
-
-  const auto dt = std::chrono::duration_cast<std::chrono::duration<double>>(now - prevTime_).count();
-  prevTime_ = now;
-
-  const std::uint64_t dbytes = bytesTotal - prevBytes_;
-  prevBytes_ = bytesTotal;
-
-  if (dt <= 0.0) return Sample{0.0, "MB/s", ""};
-
-  const double mbps = (static_cast<double>(dbytes) / (1024.0 * 1024.0)) / dt;
-  return Sample{mbps, "MB/s", ifacePrefix_.empty() ? "" : ifacePrefix_};
+  auto [rx, tx] = sampleBoth();
+  return mode_ == NetworkBandwidthMode::Rx ? rx : tx;
 }
 
 }  // namespace aiz
