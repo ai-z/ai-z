@@ -55,6 +55,8 @@ jobs:
         target: [CLI, GUI]
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-dotnet@v4
         if: matrix.target == 'GUI'
         with:
