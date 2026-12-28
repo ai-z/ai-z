@@ -158,18 +158,21 @@ void Subprocess::stop() {
     socket_ = -1;
   }
   if (!running()) return;
-  // EOF is the normal end of a probe session. Give the helper a bounded
-  // opportunity to release its driver handles before terminating it.
-  if (probe_) wait(Clock::now() + 10ms);
-  if (!running()) return;
-  // A shell may exit while a descendant still holds the output socket.
-  // Check ownership without reaping the group leader before signaling it.
-  siginfo_t info{};
-  int status;
-  do {
-    status = waitid(P_PID, pid_, &info, WEXITED | WNOHANG | WNOWAIT);
-  } while (status < 0 && errno == EINTR);
-  if (status == 0) kill(-pid_, SIGKILL);
+  // Give probes time to release driver handles after EOF. Keep the leader
+  // waitable until we stop any descendants that still hold the socket.
+  const auto deadline = Clock::now() + (probe_ ? 10ms : 0ms);
+  for (;;) {
+    siginfo_t info{};
+    if (waitid(P_PID, pid_, &info, WEXITED | WNOHANG | WNOWAIT) < 0) {
+      if (errno == EINTR) continue;
+      break;  // No longer our child. Its process group may have been reused.
+    }
+    if (info.si_pid || Clock::now() >= deadline) {
+      kill(-pid_, SIGKILL);
+      break;
+    }
+    std::this_thread::sleep_for(1ms);
+  }
   wait(Clock::now() + 10ms);
   if (running()) {
     reapLater(pid_);

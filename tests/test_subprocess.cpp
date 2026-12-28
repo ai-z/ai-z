@@ -20,7 +20,7 @@ TEST_CASE("Bounded subprocess output requires successful completion and fits the
   REQUIRE(!commandOutput({"/bin/sh", "-c", "exec 1>&-; exec sleep 30"}, 80ms));
 }
 
-TEST_CASE("Probes can clean up on EOF and command timeouts stop descendants") {
+TEST_CASE("Probes can clean up on EOF and timeouts stop descendants of both helper types") {
   char path[] = "/tmp/ai-z-probe-XXXXXX";
   const int fd = mkstemp(path);
   REQUIRE(fd >= 0);
@@ -43,6 +43,12 @@ TEST_CASE("Probes can clean up on EOF and command timeouts stop descendants") {
 
   // The shell exits first, leaving its background job holding stdout.
   REQUIRE(!commandOutput({"/bin/sh", "-c", R"((sleep 0.3; printf orphan >"$1") &)", "test", path}, 80ms));
+  // The probe's grace period must not reap the leader and lose the group.
+  REQUIRE(probe.start({"/bin/sh", "-c", R"((sleep 0.3; printf orphan >"$1") & printf R >&3)",
+                       "probe", path}, true));
+  REQUIRE(probe.receive(&ready, 1, Subprocess::Clock::now() + 2s));
+  REQUIRE(!probe.receive(&ready, 1, Subprocess::Clock::now() + 80ms));
+  probe.stop();
   std::this_thread::sleep_for(350ms);
   result.clear();
   std::ifstream(path) >> result;
