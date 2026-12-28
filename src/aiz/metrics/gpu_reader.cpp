@@ -22,6 +22,15 @@ GpuReader::~GpuReader() {
 #endif
 }
 
+bool GpuReader::matches(const GpuInventory& inventory) const {
+  return smCounters_.size() == inventory.nvmlCount &&
+      std::equal(devices_.begin(), devices_.end(), inventory.drm.begin(), inventory.drm.end(),
+                 [](const auto& a, const auto& b) {
+                   return a.pciSlotName == b.pciSlotName && a.drmCard == b.drmCard && a.luid == b.luid &&
+                          a.vendor == b.vendor && a.driver == b.driver && a.name == b.name;
+                 });
+}
+
 std::optional<GpuTelemetry> GpuReader::read(unsigned int index) {
   if (index < smCounters_.size()) {
     auto gpu = readNvmlGpuTelemetry(index, options_.counters, options_.pcieTraffic);

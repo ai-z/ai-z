@@ -184,3 +184,13 @@ if (AI_Z_ENABLE_WARNINGS)
   endif()
 endif()
 
+
+if (AI_Z_PLATFORM_LINUX AND TARGET ai-z)
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if (Python3_Interpreter_FOUND)
+    add_test(NAME ai-z-snapshot-cli COMMAND Python3::Interpreter
+      "${CMAKE_CURRENT_LIST_DIR}/snapshot_cli.py" "$<TARGET_FILE:ai-z>"
+      "$<TARGET_FILE_DIR:nvml-fixture-none>" "${AI_Z_ENABLE_NVML}")
+    set_tests_properties(ai-z-snapshot-cli PROPERTIES TIMEOUT 45)
+  endif()
+endif()

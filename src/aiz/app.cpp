@@ -16,6 +16,7 @@
 #include <aiz/tui/ui.h>
 #include <aiz/version.h>
 
+#include <charconv>
 #include <clocale>
 #include <cstdlib>
 #include <cstdio>
@@ -98,6 +99,43 @@ static void initUiLanguage(int argc, char** argv, const Config& config) {
   i18n::setLanguageTag(config.language.empty() ? i18n::systemLanguageTag() : config.language);
 }
 
+static int runSnapshot(int argc, char** argv) {
+  std::optional<int> interval;
+  bool formatSeen = false;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg(argv[i]);
+    if (arg == "--format" || arg.starts_with("--format=")) {
+      const auto value = arg == "--format" ? (++i < argc ? std::string_view(argv[i]) : std::string_view{})
+                                           : arg.substr(sizeof("--format=") - 1);
+      if (formatSeen || value != "json") {
+        std::cerr << "Expected --format json.\n";
+        return 1;
+      }
+      formatSeen = true;
+    } else if (arg == "--snapshot-loop" || arg.starts_with("--snapshot-loop=")) {
+      if (interval) {
+        std::cerr << "Specify --snapshot-loop only once.\n";
+        return 1;
+      }
+      interval = 500;
+      std::string_view value;
+      if (arg != "--snapshot-loop") value = arg.substr(sizeof("--snapshot-loop=") - 1);
+      else if (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")) value = argv[++i];
+      else continue;
+      const auto end = value.data() + value.size();
+      const auto [ptr, error] = std::from_chars(value.data(), end, *interval);
+      if (error != std::errc{} || ptr != end || *interval < 10) {
+        std::cerr << "Expected --snapshot-loop with an integer interval of at least 10 ms.\n";
+        return 1;
+      }
+    }
+  }
+  configureIntelEuProfiling(Config::load().intelEuProfiling);
+  if (interval) return runSnapshotLoop(*interval);
+  std::cout << snapshotToJson(captureSystemSnapshot()) << '\n';
+  return std::cout.flush() ? 0 : 1;
+}
+
 int App::run(int argc, char** argv) {
   if (argc > 1 && argv[1] && std::string_view(argv[1]) == "dmon") {
     return dmon::run(argc - 2, argv + 2);
@@ -140,35 +178,10 @@ int App::run(int argc, char** argv) {
     return 0;
   }
 
-  if (hasFlag(argc, argv, "--snapshot")) {
-    // Check format (only json supported for now)
-    auto format = flagValue(argc, argv, "--format").value_or("json");
-    if (format != "json") {
-      std::cerr << "Error: unsupported format '" << format << "'. Only 'json' is supported.\n";
-      return 1;
-    }
-
-    configureIntelEuProfiling(Config::load().intelEuProfiling);
-    // Check for loop mode
-    if (hasFlag(argc, argv, "--snapshot-loop")) {
-      auto loopVal = flagValue(argc, argv, "--snapshot-loop");
-      int intervalMs = 500;  // default
-      if (loopVal && !loopVal->empty()) {
-        try {
-          intervalMs = std::stoi(std::string(*loopVal));
-          if (intervalMs < 10) intervalMs = 10;  // minimum 10ms
-        } catch (...) {
-          std::cerr << "Error: invalid interval '" << *loopVal << "'. Using default 500ms.\n";
-          intervalMs = 500;
-        }
-      }
-      return runSnapshotLoop(intervalMs);
-    }
-
-    // Single snapshot mode
-    auto snapshot = captureSystemSnapshot();
-    std::cout << snapshotToJson(snapshot) << "\n";
-    return 0;
+  if (hasFlag(argc, argv, "--snapshot")) return runSnapshot(argc, argv);
+  if (hasFlag(argc, argv, "--snapshot-loop") || flagValue(argc, argv, "--snapshot-loop")) {
+    std::cerr << "--snapshot-loop requires --snapshot.\n";
+    return 1;
   }
 
   if (argc > 1 && std::string_view(argv[1]).starts_with("--diag-")) {

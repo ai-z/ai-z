@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Unit tests for snapshot JSON output
 
+#include "../src/aiz/metrics/polling.h"
+#include <aiz/metrics/bandwidth.h>
 #include "test_framework.h"
 #include <aiz/snapshot/json_writer.h>
 #include "../src/aiz/snapshot/gpu_snapshot.h"
@@ -209,4 +211,34 @@ TEST_CASE("Intel snapshots expose measured EU, engines, fabric and RAS without f
   REQUIRE(json.find("vram_free") == json.npos);
   REQUIRE(json.find(R"("power_max_limit": "275.000W")") != json.npos);
   REQUIRE(json.find("eu_active") == json.npos);
+}
+
+TEST_CASE("Polling deadlines include acquisition time without accumulating lag") {
+  using namespace std::chrono;
+  using aiz::metrics::nextPoll;
+  const steady_clock::time_point start{};
+  auto next = nextPoll(start, 100ms, start + 30ms);
+  REQUIRE(next == start + 100ms);
+  next = nextPoll(next, 100ms, next + 65ms);
+  REQUIRE(next == start + 200ms);
+  next = nextPoll(next, 100ms, next + 220ms);
+  REQUIRE(next == start + 420ms);
+}
+
+TEST_CASE("Interleaved I/O baselines stay independent across idle intervals and failed reads") {
+  using namespace std::chrono_literals;
+  using Tracker = aiz::detail::BandwidthTracker;
+  const Tracker::Clock::time_point start{};
+  Tracker first, second;
+  constexpr std::uint64_t bytes = 1 << 20;
+  REQUIRE(!first.update({{"a", {0, 0}}}, "", start).input);
+  REQUIRE(!second.update({{"a", {bytes, 0}}}, "", start + 1s).input);
+  const auto busy = first.update({{"a", {bytes, 0}}}, "", start + 2s);
+  REQUIRE(busy.input);
+  REQUIRE(busy.input->value == 0.5);
+  REQUIRE(!first.update({}, "", start + 3s).input);
+  const auto idle = second.update({{"a", {bytes, 0}}}, "", start + 4s);
+  REQUIRE(idle.input);
+  REQUIRE(idle.input->value == 0);
+  REQUIRE(!first.update({{"a", {2 * bytes, 0}}}, "", start + 5s).input);
 }

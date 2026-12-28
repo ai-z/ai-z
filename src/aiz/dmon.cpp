@@ -1,4 +1,5 @@
 #include "dmon.h"
+#include "metrics/polling.h"
 #include "dmon_columns.h"
 #include "hw/nvidia_specs.h"
 #include "metrics/intel_gpu.h"
@@ -488,9 +489,7 @@ int monitor(const Options& opts, const GpuInventory& inventory, const ReadGpu& r
     if (opts.count && round + 1 == opts.count) break;
 
     // Account for the time spent reading sensors. Skip missed deadlines.
-    next += opts.delay;
-    const auto done = steady_clock::now();
-    if (next < done) next = done;
+    next = metrics::nextPoll(next, opts.delay);
     while (!interrupted && steady_clock::now() < next)
       std::this_thread::sleep_until(std::min(next, steady_clock::now() + 50ms));
   }

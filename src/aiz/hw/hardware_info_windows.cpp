@@ -1,4 +1,5 @@
 #include <aiz/hw/hardware_info.h>
+#include "cpu_identity.h"
 #include "amd_specs.h"
 #include "nvidia_specs.h"
 #include "../bench/gpu_identity.h"
@@ -471,13 +472,18 @@ std::vector<std::string> HardwareInfo::toLines() const {
   return lines;
 }
 
+hw::CpuIdentity hw::cpuIdentity() {
+  return {probeCpuNameWindows(), probeCpuLogicalCoresWindows()};
+}
+
 HardwareInfo HardwareInfo::probe() {
   HardwareInfo info;
   info.osPretty = probeOsPrettyNameWindows();
   info.kernelVersion = probeKernelVersionWindows();
-  info.cpuName = probeCpuNameWindows();
+  const auto cpu = hw::cpuIdentity();
+  info.cpuName = cpu.name;
   info.cpuPhysicalCores = probeCpuPhysicalCoresWindows();
-  info.cpuLogicalCores = probeCpuLogicalCoresWindows();
+  info.cpuLogicalCores = cpu.logicalCores;
   info.cpuCacheL1 = kUnknown;
   info.cpuCacheL2 = kUnknown;
   info.cpuCacheL3 = kUnknown;

@@ -44,6 +44,12 @@ int nvmlDeviceGetHandleByIndex_v2(unsigned index, void** device) {
   return status("handle");
 }
 int nvmlDeviceGetName(void*, char* name, unsigned size) {
+  if (const char* path = std::getenv("AI_Z_FIXTURE_NAMES")) {
+    if (auto* file = std::fopen(path, "a")) {
+      std::fputc('.', file);
+      std::fclose(file);
+    }
+  }
   std::snprintf(name, size, "AI-Z fixture");
   return 0;
 }

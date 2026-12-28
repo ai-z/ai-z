@@ -35,6 +35,7 @@ public:
   GpuReader& operator=(const GpuReader&) = delete;
 
   std::optional<GpuTelemetry> read(unsigned int index);
+  bool matches(const GpuInventory& inventory) const;
 
 private:
   const std::vector<LinuxGpuDevice> devices_;
@@ -54,6 +55,7 @@ class GpuSamplingSession {
 public:
   explicit GpuSamplingSession(const GpuInventory& inventory = detectGpus());
   std::vector<aiz::GpuTelemetry> sample();
+  bool matches(const GpuInventory& inventory) const;
 
 private:
   GpuReader reader_;

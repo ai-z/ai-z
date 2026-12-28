@@ -71,6 +71,15 @@ metrics::GpuSamplingSession::GpuSamplingSession(const GpuInventory& inventory)
   for (unsigned i = 0; i < inventory.size(); ++i) devices_.push_back(gpuMetadata(inventory, i));
 }
 
+bool metrics::GpuSamplingSession::matches(const GpuInventory& inventory) const {
+  if (!reader_.matches(inventory)) return false;
+  for (unsigned i = 0; i < inventory.nvmlCount; ++i) {
+    const auto pci = readNvmlPciBusIdForGpu(i);
+    if (pci && bench::pciSlotName(*pci) != devices_[i].pciSlotName) return false;
+  }
+  return true;
+}
+
 std::vector<GpuTelemetry> metrics::GpuSamplingSession::sample() {
   auto result = devices_;
   for (auto& gpu : result) {

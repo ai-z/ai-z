@@ -9,9 +9,13 @@
 #include <aiz/metrics/disk_bandwidth.h>
 #include <aiz/metrics/network_bandwidth.h>
 #include <aiz/metrics/npu_info.h>
-#include <aiz/hw/hardware_info.h>
+#include "../hw/cpu_identity.h"
+#include "../metrics/gpu_reader.h"
+#include "../metrics/polling.h"
 
+#include <atomic>
 #include <chrono>
+#include <mutex>
 #include <cstdio>
 #include <cstdlib>
 #include <iomanip>
@@ -19,7 +23,7 @@
 #include <sstream>
 #include <thread>
 
-#if defined(_WIN32)
+#if defined(AI_Z_PLATFORM_WINDOWS)
   #include <windows.h>
 #else
   #include <csignal>
@@ -69,7 +73,7 @@ std::string getCurrentTimestamp() {
   auto now = std::chrono::system_clock::now();
   auto time = std::chrono::system_clock::to_time_t(now);
   std::tm tm{};
-#if defined(_WIN32)
+#if defined(AI_Z_PLATFORM_WINDOWS)
   gmtime_s(&tm, &time);
 #else
   gmtime_r(&time, &tm);
@@ -79,21 +83,38 @@ std::string getCurrentTimestamp() {
   return ss.str();
 }
 
-// Volatile flag for clean shutdown on Ctrl+C
-volatile bool g_running = true;
-
-#if defined(_WIN32)
+// Signal handlers are process-wide, unlike individual captures. Only one CLI
+// loop can own them, and all exit paths restore the previous handlers.
+std::mutex loopMutex;
+#if defined(AI_Z_PLATFORM_WINDOWS)
+std::atomic<bool> interrupted{false};
 BOOL WINAPI consoleHandler(DWORD signal) {
-  if (signal == CTRL_C_EVENT || signal == CTRL_BREAK_EVENT) {
-    g_running = false;
-    return TRUE;
-  }
-  return FALSE;
+  if (signal != CTRL_C_EVENT && signal != CTRL_BREAK_EVENT) return FALSE;
+  interrupted = true;
+  return TRUE;
 }
+struct InterruptHandlers {
+  InterruptHandlers() { SetConsoleCtrlHandler(consoleHandler, TRUE); }
+  ~InterruptHandlers() { SetConsoleCtrlHandler(consoleHandler, FALSE); }
+};
 #else
-void signalHandler(int) {
-  g_running = false;
-}
+volatile std::sig_atomic_t interrupted = 0;
+void signalHandler(int) { interrupted = 1; }
+struct InterruptHandlers {
+  struct sigaction oldInt{}, oldTerm{};
+  bool installedInt, installedTerm;
+  InterruptHandlers() {
+    struct sigaction sa{};
+    sa.sa_handler = signalHandler;
+    sigemptyset(&sa.sa_mask);
+    installedInt = sigaction(SIGINT, &sa, &oldInt) == 0;
+    installedTerm = sigaction(SIGTERM, &sa, &oldTerm) == 0;
+  }
+  ~InterruptHandlers() {
+    if (installedInt) sigaction(SIGINT, &oldInt, nullptr);
+    if (installedTerm) sigaction(SIGTERM, &oldTerm, nullptr);
+  }
+};
 #endif
 
 }  // namespace
@@ -215,127 +236,108 @@ DeviceSnapshot gpuSnapshot(const GpuTelemetry& gpu) {
   return dev;
 }
 
-SystemSnapshot captureSystemSnapshot() {
-  SystemSnapshot snapshot;
-  snapshot.timestamp = getCurrentTimestamp();
+namespace {
 
-  // Collect GPU telemetry
-  for (const auto& gpu : sampleAllGpuTelemetry()) snapshot.devices.push_back(gpuSnapshot(gpu));
-
-  // Collect CPU telemetry
-  {
-    static CpuUsageCollector cpuCollector;
-    auto cpuSample = cpuCollector.sample();
-
-    // Get CPU name from hardware info
-    auto hwInfo = HardwareInfo::probe();
-
-    DeviceSnapshot dev;
-    dev.device_type = "cpu";
-    dev.device_name = hwInfo.cpuName.empty() ? "CPU" : hwInfo.cpuName;
-
-    if (cpuSample) {
-      dev.cpu_util = formatPercent(cpuSample->value);
+std::vector<DeviceSnapshot> npuMetadata() {
+  std::vector<DeviceSnapshot> devices;
+  for (const auto& npu : probeNpuDevices().devices) {
+    auto& dev = devices.emplace_back();
+    dev.device_type = "npu";
+    dev.device_name = npu.name;
+    dev.npu_vendor = npuVendorToString(npu.vendor);
+    if (npu.peakTops) {
+      std::ostringstream ss;
+      ss << std::fixed << std::setprecision(1) << *npu.peakTops << " TOPS";
+      dev.peak_tops = ss.str();
     }
-    if (!hwInfo.cpuLogicalCores.empty()) {
-      dev.core_count = hwInfo.cpuLogicalCores;
-    }
+    if (!npu.driverVersion.empty()) dev.driver_version = npu.driverVersion;
+  }
+  return devices;
+}
 
-    snapshot.devices.push_back(std::move(dev));
+class SnapshotSession {
+  using Clock = std::chrono::steady_clock;
+  CpuUsageCollector cpu_;
+  DiskBandwidthCollector disk_;
+  NetworkBandwidthCollector network_{NetworkBandwidthMode::Rx};
+  hw::CpuIdentity identity_;
+  std::vector<DeviceSnapshot> npus_;
+  std::optional<metrics::GpuSamplingSession> stream_;
+  Clock::time_point refresh_{};
+
+public:
+  explicit SnapshotSession(bool streaming) {
+    cpu_.sample();
+    disk_.sampleBoth();
+    network_.sampleBoth();
+    const auto ready = Clock::now() + std::chrono::milliseconds(100);
+    identity_ = hw::cpuIdentity();
+    npus_ = npuMetadata();
+    if (streaming) {
+      stream_.emplace();
+      refresh_ = Clock::now() + std::chrono::seconds(5);
+    }
+    // Let discovery overlap the first interval. Do not discard a GPU sample.
+    std::this_thread::sleep_until(ready);
   }
 
-  // Collect RAM telemetry
-  {
-    auto ram = readRamUsage();
-    if (ram) {
-      DeviceSnapshot dev;
+  SystemSnapshot capture() {
+    if (stream_ && Clock::now() >= refresh_) {
+      const auto inventory = detectGpus();
+      if (!stream_->matches(inventory)) {
+        stream_.emplace(inventory);
+        npus_ = npuMetadata();
+      }
+      refresh_ = Clock::now() + std::chrono::seconds(5);
+    }
+    SystemSnapshot snapshot{getCurrentTimestamp(), {}};
+    // The one-shot Intel path takes its own short baseline. Streaming readers
+    // instead retain the last poll and expose gaps for unprimed device rates.
+    const auto gpus = stream_ ? stream_->sample() : sampleAllGpuTelemetry();
+    for (const auto& gpu : gpus) snapshot.devices.push_back(gpuSnapshot(gpu));
+    {
+      auto& dev = snapshot.devices.emplace_back();
+      dev.device_type = "cpu";
+      dev.device_name = identity_.name.empty() ? "CPU" : identity_.name;
+      if (auto cpu = cpu_.sample()) dev.cpu_util = formatPercent(cpu->value);
+      if (!identity_.logicalCores.empty()) dev.core_count = identity_.logicalCores;
+    }
+    if (auto ram = readRamUsage()) {
+      auto& dev = snapshot.devices.emplace_back();
       dev.device_type = "ram";
       dev.device_name = "System Memory";
       dev.ram_used = formatGiB(ram->usedGiB);
       dev.ram_total = formatGiB(ram->totalGiB);
       dev.ram_util = formatPercent(ram->usedPct);
-      snapshot.devices.push_back(std::move(dev));
     }
+    snapshot.devices.insert(snapshot.devices.end(), npus_.begin(), npus_.end());
+    const auto disk = disk_.sampleBoth();
+    if (disk.input || disk.output) {
+      auto& dev = snapshot.devices.emplace_back();
+      dev.device_type = "disk";
+      dev.device_name = "Disk I/O";
+      if (disk.input) dev.read_bw = formatBandwidth(disk.input->value, disk.input->unit);
+      if (disk.output) dev.write_bw = formatBandwidth(disk.output->value, disk.output->unit);
+    }
+    const auto net = network_.sampleBoth();
+    if (net.input || net.output) {
+      auto& dev = snapshot.devices.emplace_back();
+      dev.device_type = "network";
+      dev.device_name = "Network I/O";
+      if (net.input) dev.rx_bw = formatBandwidth(net.input->value, net.input->unit);
+      if (net.output) dev.tx_bw = formatBandwidth(net.output->value, net.output->unit);
+    }
+    return snapshot;
   }
+};
 
-  // Collect NPU telemetry
-  {
-    auto npuAvail = probeNpuDevices();
-    for (const auto& npu : npuAvail.devices) {
-      DeviceSnapshot dev;
-      dev.device_type = "npu";
-      dev.device_name = npu.name;
-      dev.npu_vendor = npuVendorToString(npu.vendor);
-      if (npu.peakTops) {
-        std::ostringstream ss;
-        ss << std::fixed << std::setprecision(1) << *npu.peakTops << " TOPS";
-        dev.peak_tops = ss.str();
-      }
-      if (!npu.driverVersion.empty()) {
-        dev.driver_version = npu.driverVersion;
-      }
-      snapshot.devices.push_back(std::move(dev));
-    }
-  }
+}  // namespace
 
-  // Collect Disk telemetry
-  // Note: Disk bandwidth requires delta between samples; first call may return nullopt
-  {
-    static DiskBandwidthCollector diskReadCollector(DiskBandwidthMode::Read);
-    static DiskBandwidthCollector diskWriteCollector(DiskBandwidthMode::Write);
-
-    auto readSample = diskReadCollector.sample();
-    auto writeSample = diskWriteCollector.sample();
-
-    DeviceSnapshot dev;
-    dev.device_type = "disk";
-    dev.device_name = "Disk I/O";
-
-    if (readSample) {
-      dev.read_bw = formatBandwidth(readSample->value, readSample->unit);
-    }
-    if (writeSample) {
-      dev.write_bw = formatBandwidth(writeSample->value, writeSample->unit);
-    }
-
-    // Only add if we have some data
-    if (readSample || writeSample) {
-      snapshot.devices.push_back(std::move(dev));
-    }
-  }
-
-  // Collect Network telemetry
-  {
-    static NetworkBandwidthCollector netRxCollector(NetworkBandwidthMode::Rx);
-    static NetworkBandwidthCollector netTxCollector(NetworkBandwidthMode::Tx);
-
-    auto rxSample = netRxCollector.sample();
-    auto txSample = netTxCollector.sample();
-
-    DeviceSnapshot dev;
-    dev.device_type = "network";
-    dev.device_name = "Network I/O";
-
-    if (rxSample) {
-      dev.rx_bw = formatBandwidth(rxSample->value, rxSample->unit);
-    }
-    if (txSample) {
-      dev.tx_bw = formatBandwidth(txSample->value, txSample->unit);
-    }
-
-    // Only add if we have some data
-    if (rxSample || txSample) {
-      snapshot.devices.push_back(std::move(dev));
-    }
-  }
-
-  return snapshot;
+SystemSnapshot captureSystemSnapshot() {
+  return SnapshotSession(false).capture();
 }
 
 std::string snapshotToJson(const SystemSnapshot& snapshot) {
-  json::ObjectBuilder root;
-  root.addString("timestamp", snapshot.timestamp);
-
   json::ArrayBuilder devicesArray;
   for (const auto& dev : snapshot.devices) {
     json::ObjectBuilder devObj;
@@ -472,61 +474,34 @@ std::string snapshotToJson(const SystemSnapshot& snapshot) {
 }
 
 void clearScreen() {
-#if defined(_WIN32)
-  // Use ANSI escape codes (supported in Windows 10+)
-  // Fall back to system("cls") if needed
-  HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+#if defined(AI_Z_PLATFORM_WINDOWS)
   DWORD mode = 0;
-  if (GetConsoleMode(hOut, &mode)) {
-    if (mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) {
-      std::fputs("\033[2J\033[H", stdout);
-      std::fflush(stdout);
-      return;
-    }
-  }
-  // Fallback for older Windows
-  std::system("cls");
+  if (!GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mode) ||
+      !(mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING)) return;
 #else
-  std::fputs("\033[2J\033[H", stdout);
-  std::fflush(stdout);
+  if (!::isatty(STDOUT_FILENO)) return;
 #endif
+  std::cout << "\033[2J\033[H";
 }
 
 int runSnapshotLoop(int intervalMs) {
-  // Set up signal handlers for clean shutdown
-#if defined(_WIN32)
-  SetConsoleCtrlHandler(consoleHandler, TRUE);
-#else
-  struct sigaction sa{};
-  sa.sa_handler = signalHandler;
-  sigemptyset(&sa.sa_mask);
-  sa.sa_flags = 0;
-  sigaction(SIGINT, &sa, nullptr);
-  sigaction(SIGTERM, &sa, nullptr);
-#endif
-
-  g_running = true;
-
-  // Prime the collectors by taking an initial sample
-  // (bandwidth collectors need two samples to compute delta)
-  (void)captureSystemSnapshot();
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
-  while (g_running) {
+  using namespace std::chrono;
+  std::unique_lock lock(loopMutex, std::try_to_lock);
+  if (!lock || intervalMs <= 0) return 1;
+  interrupted = false;
+  InterruptHandlers handlers;
+  SnapshotSession session(true);
+  auto next = steady_clock::now();
+  while (!interrupted) {
+    const auto line = snapshotToJson(session.capture());
+    if (interrupted) break;
     clearScreen();
-    auto snapshot = captureSystemSnapshot();
-    std::cout << snapshotToJson(snapshot) << std::endl;
-    
-    // Sleep in small increments to allow responsive Ctrl+C handling
-    int remaining = intervalMs;
-    while (remaining > 0 && g_running) {
-      int sleepMs = (remaining > 100) ? 100 : remaining;
-      std::this_thread::sleep_for(std::chrono::milliseconds(sleepMs));
-      remaining -= sleepMs;
-    }
+    std::cout << line << '\n';
+    if (!std::cout.flush()) return 1;
+    next = metrics::nextPoll(next, milliseconds(intervalMs));
+    while (!interrupted && steady_clock::now() < next)
+      std::this_thread::sleep_until(std::min(next, steady_clock::now() + 50ms));
   }
-
-  std::cout << "\n";  // Clean line after Ctrl+C
   return 0;
 }
 
