@@ -95,9 +95,9 @@ static std::optional<fs::path> findHwmonDir(const fs::path& devPath) {
   const fs::path hw = devPath / "hwmon";
   std::error_code ec;
   if (!fs::exists(hw, ec) || ec) return std::nullopt;
-  for (const auto& ent : fs::directory_iterator(hw, ec)) {
-    if (ec) break;
-    if (ent.is_directory()) return ent.path();
+  for (fs::directory_iterator entIt(hw, ec), end; !ec && entIt != end; entIt.increment(ec)) {
+    const auto& ent = *entIt;
+    if (ent.is_directory(ec)) return ent.path();
   }
   return std::nullopt;
 }
@@ -113,8 +113,9 @@ static void fillTempPowerFromHwmon(const fs::path& devPath, LinuxGpuTelemetry& t
     } else {
       std::optional<double> fallback;
       std::error_code ec;
-      for (const auto& ent : fs::directory_iterator(*hw, ec)) {
-        if (ec || !ent.is_regular_file()) continue;
+      for (fs::directory_iterator entIt(*hw, ec), end; !ec && entIt != end; entIt.increment(ec)) {
+        const auto& ent = *entIt;
+        if (!ent.is_regular_file(ec)) continue;
         const auto name = ent.path().filename().string();
         if (name.size() <= 10 || name.rfind("temp", 0) != 0 || name.substr(name.size() - 6) != "_input") continue;
 
@@ -291,7 +292,8 @@ static void fillIntelSysfs(const LinuxGpuDevice& device, LinuxGpuTelemetry& t, I
   };
   if (device.driver == "i915" && !device.drmCard.empty() && !t.throttled) {
     std::error_code ec;
-    for (const auto& gt : fs::directory_iterator(path / "drm" / device.drmCard / "gt", ec)) {
+    for (fs::directory_iterator gtIt(path / "drm" / device.drmCard / "gt", ec), end; !ec && gtIt != end; gtIt.increment(ec)) {
+      const auto& gt = *gtIt;
       if (gt.path().filename().string().starts_with("gt"))
         readThrottle(gt.path(), "throttle_reason_status", "throttle_reason_");
     }
@@ -300,9 +302,11 @@ static void fillIntelSysfs(const LinuxGpuDevice& device, LinuxGpuTelemetry& t, I
     std::optional<double> busiest;
     std::optional<unsigned> gpuClock, mediaClock;
     std::error_code ec;
-    for (const auto& tile : fs::directory_iterator(path, ec)) {
+    for (fs::directory_iterator tileIt(path, ec), end; !ec && tileIt != end; tileIt.increment(ec)) {
+      const auto& tile = *tileIt;
       if (!tile.path().filename().string().starts_with("tile")) continue;
-      for (const auto& gt : fs::directory_iterator(tile.path(), ec)) {
+      for (fs::directory_iterator gtIt(tile.path(), ec); !ec && gtIt != end; gtIt.increment(ec)) {
+        const auto& gt = *gtIt;
         if (!gt.path().filename().string().starts_with("gt")) continue;
         const auto freq = gt.path() / "freq0";
         const auto type = readTextFile(gt.path() / "type");
@@ -484,8 +488,8 @@ std::vector<LinuxGpuDevice> enumerateLinuxGpus() {
 
   // Collect cardN entries.
   std::vector<std::pair<unsigned int, fs::path>> cards;
-  for (const auto& ent : fs::directory_iterator(drm, ec)) {
-    if (ec) break;
+  for (fs::directory_iterator entIt(drm, ec), end; !ec && entIt != end; entIt.increment(ec)) {
+    const auto& ent = *entIt;
     const auto name = ent.path().filename().string();
     if (!isCardNodeName(name)) continue;
     try {

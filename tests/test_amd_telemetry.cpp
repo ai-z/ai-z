@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "../src/aiz/metrics/process_usage.h"
+#include "../src/aiz/metrics/telemetry_readings.h"
 #include "../src/aiz/bench/gpu_benchmarks.h"
 #include "../src/aiz/dyn/rocm_library.h"
 #include "../src/aiz/hw/amd_specs.h"
@@ -390,4 +391,18 @@ TEST_CASE("User process enrichment keeps only selected PIDs, per-adapter zeros a
   REQUIRE(rows[0].gpus[1].vramUsedGiB == 0);
   REQUIRE(!rows[0].gpus[2].vramUsedGiB);
   REQUIRE(rows[1].gpus.empty());
+}
+
+TEST_CASE("Hotplugged and unreadable hwmon entries do not suppress working sensors") {
+  Fixture hw;
+  hw.write("cpu/name", "k10temp");
+  hw.write("cpu/temp1_label", "Tctl");
+  hw.write("cpu/temp1_input", "61000");
+  fs::create_symlink("gone", hw.root / "gone");
+  fs::create_symlink("temp2_input", hw.root / "cpu/temp2_input");
+  const auto values = aiz::metrics::readCpuTemperatures(hw.root);
+  REQUIRE(values.size() == 1);
+  REQUIRE(values.front() == 61);
+  fs::remove_all(hw.root / "cpu");
+  REQUIRE(aiz::metrics::readCpuTemperatures(hw.root).empty());
 }

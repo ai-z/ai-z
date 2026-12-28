@@ -320,11 +320,17 @@ std::vector<WindowsGpuProcessInfo> readWindowsGpuProcessList() {
 #endif
 
 std::vector<double> readCpuTemperatures() {
-  std::vector<double> temperatures;
+#if defined(AI_Z_PLATFORM_LINUX)
+  return readCpuTemperatures("/sys/class/hwmon");
+#else
+  return {};
+#endif
+}
 
 #if defined(AI_Z_PLATFORM_LINUX)
+std::vector<double> readCpuTemperatures(const std::filesystem::path& hwmonRoot) {
   namespace fs = std::filesystem;
-  const fs::path hwmonRoot("/sys/class/hwmon");
+  std::vector<double> temperatures;
   std::error_code ec;
   if (!fs::exists(hwmonRoot, ec) || ec) return temperatures;
 
@@ -339,14 +345,16 @@ std::vector<double> readCpuTemperatures() {
            name == "cpu_thermal" || name == "soc_thermal";
   };
 
-  for (const auto& hwmon : fs::directory_iterator(hwmonRoot, ec)) {
-    if (ec || !hwmon.is_directory()) continue;
+  for (fs::directory_iterator hwmonIt(hwmonRoot, ec), end; !ec && hwmonIt != end; hwmonIt.increment(ec)) {
+    const auto& hwmon = *hwmonIt;
+    if (!hwmon.is_directory(ec)) continue;
     if (!isCpuHwmon(readLine(hwmon.path() / "name"))) continue;
 
     std::optional<double> fallback;
     std::optional<double> packageTemperature;
-    for (const auto& ent : fs::directory_iterator(hwmon.path(), ec)) {
-      if (ec || !ent.is_regular_file()) continue;
+    for (fs::directory_iterator entIt(hwmon.path(), ec); !ec && entIt != end; entIt.increment(ec)) {
+      const auto& ent = *entIt;
+      if (!ent.is_regular_file(ec)) continue;
       const auto fileName = ent.path().filename().string();
       if (fileName.size() <= 10 || fileName.rfind("temp", 0) != 0 ||
           fileName.substr(fileName.size() - 6) != "_input") {
@@ -375,10 +383,9 @@ std::vector<double> readCpuTemperatures() {
     if (packageTemperature) temperatures.push_back(*packageTemperature);
     else if (fallback) temperatures.push_back(*fallback);
   }
-#endif
-
   return temperatures;
 }
+#endif
 
 #if defined(AI_Z_PLATFORM_WINDOWS)
 std::optional<GpuTelemetry> readWindowsGpuTelemetry(std::uint64_t adapterId,

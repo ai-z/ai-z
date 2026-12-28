@@ -8,6 +8,7 @@
 #include <aiz/metrics/telemetry.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -52,5 +53,8 @@ std::optional<GpuTelemetry> readWindowsGpuTelemetry(std::uint64_t luid,
 
 // Returns one representative package temperature per detected CPU device.
 std::vector<double> readCpuTemperatures();
+#if defined(AI_Z_PLATFORM_LINUX)
+std::vector<double> readCpuTemperatures(const std::filesystem::path& hwmonRoot);
+#endif
 
 }  // namespace aiz::metrics

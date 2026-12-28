@@ -502,8 +502,9 @@ static std::string probeCpuCacheL1() {
   std::string l1d;
   std::string l1i;
 
-  for (const auto& e : fs::directory_iterator(base, ec)) {
-    if (ec || !e.is_directory()) continue;
+  for (fs::directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+    const auto& e = *it;
+    if (!e.is_directory(ec)) continue;
     const fs::path dir = e.path();
     const auto lvl = readTextFileTrim(dir / "level");
     const auto type = readTextFileTrim(dir / "type");
@@ -552,8 +553,9 @@ static std::string probeCpuCacheLevel(const std::string& level) {
     return n;
   };
 
-  for (const auto& e : fs::directory_iterator(base, ec)) {
-    if (ec || !e.is_directory()) continue;
+  for (fs::directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+    const auto& e = *it;
+    if (!e.is_directory(ec)) continue;
     const fs::path dir = e.path();
     const auto lvl = readTextFileTrim(dir / "level");
     const auto size = readTextFileTrim(dir / "size");
@@ -578,8 +580,8 @@ static std::vector<std::string> probePerNicLinesLinux() {
   if (!fs::exists(base, ec)) return {};
 
   std::vector<std::string> names;
-  for (const auto& e : fs::directory_iterator(base, ec)) {
-    if (ec) break;
+  for (fs::directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+    const auto& e = *it;
     const std::string n = e.path().filename().string();
     if (n.empty()) continue;
     if (n == "lo") continue;
@@ -644,8 +646,8 @@ static std::vector<std::string> probePerDiskLinesLinux() {
   if (!fs::exists(base, ec)) return {};
 
   std::vector<std::string> names;
-  for (const auto& e : fs::directory_iterator(base, ec)) {
-    if (ec) break;
+  for (fs::directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+    const auto& e = *it;
     const std::string n = e.path().filename().string();
     if (n.empty()) continue;
     if (n.rfind("loop", 0) == 0) continue;
