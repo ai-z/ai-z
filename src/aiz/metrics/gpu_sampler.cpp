@@ -84,16 +84,9 @@ bool metrics::GpuSamplingSession::matches(const GpuInventory& inventory) const {
 
 std::vector<GpuTelemetry> metrics::GpuSamplingSession::sample() {
   auto result = devices_;
-#if defined(AI_Z_PLATFORM_WINDOWS)
-  const auto counters = readWindowsAdapterCounters();
-#endif
+  const auto read = reader_.beginPoll();
   for (auto& gpu : result) {
-#if defined(AI_Z_PLATFORM_WINDOWS)
-    auto reading = reader_.read(gpu.index, counters);
-#else
-    auto reading = reader_.read(gpu.index);
-#endif
-    if (reading) applyReading(gpu, std::move(*reading));
+    if (auto reading = read(gpu.index)) applyReading(gpu, std::move(*reading));
   }
   return result;
 }

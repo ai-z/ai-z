@@ -40,6 +40,15 @@ public:
   GpuReader& operator=(const GpuReader&) = delete;
 
   std::optional<GpuTelemetry> read(unsigned int index);
+  // PDH advances all adapters' rate baselines together. Share that collection
+  // across the selected devices, regardless of the order in which they appear.
+  auto beginPoll() {
+#if defined(AI_Z_PLATFORM_WINDOWS)
+    return [this, counters = readWindowsAdapterCounters()](unsigned i) { return read(i, counters); };
+#else
+    return [this](unsigned i) { return read(i); };
+#endif
+  }
 #if defined(AI_Z_PLATFORM_WINDOWS)
   const WindowsAdapter& adapter(unsigned index) const { return adapters_.at(index); }
   std::optional<GpuTelemetry> read(unsigned index, const WindowsAdapterMap& counters);

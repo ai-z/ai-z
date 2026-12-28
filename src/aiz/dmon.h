@@ -28,9 +28,10 @@ struct Options {
 };
 
 using ReadGpu = std::function<std::optional<metrics::GpuTelemetry>(unsigned)>;
+using BeginPoll = std::function<ReadGpu()>;
 
 std::string parse(std::span<const std::string_view> args, Options& options);
-int monitor(const Options& options, const GpuInventory& inventory, const ReadGpu& read,
+int monitor(const Options& options, const GpuInventory& inventory, const BeginPoll& beginPoll,
             std::ostream& out, std::ostream& error);
 int run(int argc, char** argv);
 

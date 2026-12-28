@@ -440,7 +440,7 @@ std::string parse(std::span<const std::string_view> args, Options& opts) {
   return {};
 }
 
-int monitor(const Options& opts, const GpuInventory& inventory, const ReadGpu& read,
+int monitor(const Options& opts, const GpuInventory& inventory, const BeginPoll& beginPoll,
             std::ostream& out, std::ostream& error) {
   if (!inventory.size()) {
     error << "ai-z dmon: No GPUs detected.\n";
@@ -478,6 +478,7 @@ int monitor(const Options& opts, const GpuInventory& inventory, const ReadGpu& r
       rows = 0;
     }
     const auto stamp = opts.date || opts.time ? localTime(std::time(nullptr)) : std::tm{};
+    const auto read = beginPoll();
     for (auto id : ids) {
       if (interrupted) break;
       const auto gpu = read(id);
@@ -528,7 +529,7 @@ int run(int argc, char** argv) {
                              .counters = {.power = selected('b'), .durations = selected('r'),
                                           .pcieLink = selected('l') || selected('x'), .media = selected('a'),
                                           .fan = selected('f'), .throttling = selected('v')}});
-  const int result = monitor(opts, inventory, [&](unsigned id) { return reader.read(id); }, std::cout, std::cerr);
+  const int result = monitor(opts, inventory, [&] { return reader.beginPoll(); }, std::cout, std::cerr);
   if (previous != SIG_ERR) std::signal(SIGINT, previous);
   return result;
 }
