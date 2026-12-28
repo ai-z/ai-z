@@ -3,11 +3,19 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <unistd.h>
 #include <string_view>
 
 namespace {
 int status(std::string_view field) {
+  char state[32]{};
   const char* failure = std::getenv("AI_Z_FIXTURE_FAIL");
+  if (const auto* path = std::getenv("AI_Z_FIXTURE_CONTROL")) {
+    if (auto* file = std::fopen(path, "r")) {
+      if (std::fgets(state, sizeof(state), file)) failure = state;
+      std::fclose(file);
+    }
+  }
   return failure && field == failure ? 3 : 0;
 }
 struct Utilization { unsigned gpu, memory; };
@@ -35,7 +43,11 @@ int processes(unsigned* count, Process* out, bool graphics) {
 }  // namespace
 
 extern "C" {
-int nvmlInit_v2() { return status("init"); }
+int nvmlInit_v2() {
+  if (status("hang")) sleep(30);
+  if (status("crash")) _exit(17);
+  return status("init");
+}
 int nvmlShutdown() { return 0; }
 int nvmlDeviceGetCount_v2(unsigned* count) { *count = 1; return 0; }
 int nvmlDeviceGetHandleByIndex_v2(unsigned index, void** device) {

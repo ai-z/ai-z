@@ -7,11 +7,12 @@
 namespace aiz::metrics {
 
 GpuReader::GpuReader(unsigned int nvmlCount, const std::vector<LinuxGpuDevice>& devices, GpuReadOptions options)
-    : devices_(devices), options_(options), smCounters_(nvmlCount) {
+    : devices_(devices), options_(options), nvmlCount_(nvmlCount) {
   intel_.resize(devices.size());
 #if defined(AI_Z_PLATFORM_LINUX)
   amdPcie_.resize(devices.size());
 #elif defined(AI_Z_PLATFORM_WINDOWS)
+  smCounters_.resize(nvmlCount);
   adapters_ = windowsNvmlAdapters(nvmlCount);
   for (const auto& dev : devices_) adapters_.push_back({dev.luid, dev.dedicatedBytes});
   coInited_ = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
@@ -25,7 +26,7 @@ GpuReader::~GpuReader() {
 }
 
 bool GpuReader::matches(const GpuInventory& inventory) const {
-  return smCounters_.size() == inventory.nvmlCount &&
+  return nvmlCount_ == inventory.nvmlCount &&
       std::equal(devices_.begin(), devices_.end(), inventory.drm.begin(), inventory.drm.end(),
                  [](const auto& a, const auto& b) {
                    return a.pciSlotName == b.pciSlotName && a.drmCard == b.drmCard && a.luid == b.luid &&
@@ -58,7 +59,11 @@ std::optional<GpuTelemetry> GpuReader::read(unsigned index, const WindowsAdapter
 #endif
 
 std::optional<GpuTelemetry> GpuReader::readSensors(unsigned index) {
-  if (index < smCounters_.size()) {
+  if (index < nvmlCount_) {
+#if defined(AI_Z_PLATFORM_LINUX)
+    return readNvmlStream(nvmlClient_, index, options_.counters, options_.pcieTraffic,
+                          !options_.oneShot && options_.smActivity);
+#else
     auto gpu = readNvmlGpuTelemetry(index, options_.counters, options_.pcieTraffic);
     if (!options_.oneShot && options_.smActivity && gpu) {
       auto& counter = smCounters_[index];
@@ -66,9 +71,10 @@ std::optional<GpuTelemetry> GpuReader::readSensors(unsigned index) {
       if (*counter) gpu->smActivePct = (*counter)();
     }
     return gpu;
+#endif
   }
 
-  const auto local = index - static_cast<unsigned int>(smCounters_.size());
+  const auto local = index - static_cast<unsigned int>(nvmlCount_);
   const IntelReadOptions intelOptions{.pcieTraffic = options_.pcieTraffic,
                                      .engines = options_.smActivity || options_.intelBandwidth,
                                      .bandwidth = options_.intelBandwidth, .ras = options_.intelRas,

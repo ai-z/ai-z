@@ -31,7 +31,7 @@ TEST_CASE("NVIDIA hardware probes retain GPU details while the dashboard starts 
   REQUIRE(baseline.has_value());
 
   // Exercise the short-lived in-process NVML sessions that overlap the
-  // forked inventory and spec calls at startup, even on GPUs without GPM.
+  // isolated inventory and spec calls at startup, even on GPUs without GPM.
   std::jthread sampler([](std::stop_token stop) {
     while (!stop.stop_requested()) {
       auto sm = aiz::makeNvmlSmSampler(0);

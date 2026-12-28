@@ -150,6 +150,8 @@ set(AI_Z_CORE_SOURCES
 if (AI_Z_PLATFORM_LINUX)
   set(AI_Z_PLATFORM_SOURCES
     src/aiz/platform/linux/dynlib_linux.cpp
+    src/aiz/platform/linux/subprocess.cpp
+    src/aiz/platform/linux/metrics/driver_probe.cpp
     src/aiz/platform/linux/config_paths_linux.cpp
     src/aiz/platform/linux/process_linux.cpp
     src/aiz/platform/linux/metrics/cpu_linux.cpp
@@ -213,6 +215,8 @@ target_compile_definitions(aiz-core PUBLIC
 
 if (AI_Z_PLATFORM_LINUX)
   target_link_libraries(aiz-core PUBLIC dl)
+  add_executable(ai-z-probe src/aiz/platform/linux/metrics/probe_main.cpp)
+  target_link_libraries(ai-z-probe PRIVATE aiz-core)
   if (AI_Z_ENABLE_HIP)
     target_sources(aiz-core PRIVATE src/aiz/bench/gpu_hip.cpp)
     target_compile_definitions(aiz-core PRIVATE AI_Z_HAS_HIP)
@@ -284,6 +288,7 @@ if (AI_Z_BUILD_CLI)
   add_executable(ai-z src/main.cpp)
   target_link_libraries(ai-z PRIVATE aiz-core)
   if (AI_Z_PLATFORM_LINUX)
+    add_dependencies(ai-z ai-z-probe)
     target_sources(ai-z PRIVATE src/aiz/app.cpp src/aiz/platform/linux/clipboard_linux.cpp)
   elseif (AI_Z_PLATFORM_WINDOWS)
     target_sources(ai-z PRIVATE src/aiz/platform/windows/app_windows.cpp)
@@ -655,6 +660,9 @@ if (AI_Z_BUILD_CLI)
     set(AI_Z_INSTALL_BINDIR "bin")
   endif()
 
+  if (AI_Z_PLATFORM_LINUX)
+    install(TARGETS ai-z-probe RUNTIME DESTINATION "${AI_Z_INSTALL_BINDIR}")
+  endif()
   install(TARGETS ai-z
     RUNTIME DESTINATION "${AI_Z_INSTALL_BINDIR}"
   )

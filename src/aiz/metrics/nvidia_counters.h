@@ -17,6 +17,12 @@ struct CounterSelection {
   bool throttling = true;
 };
 
+struct Identity {
+  char name[128]{};
+  char pci[32]{};
+};
+std::optional<Identity> identity(unsigned index);
+
 struct Summary {
   unsigned devices;
   std::optional<double> utilization, memoryActivity, totalGiB;

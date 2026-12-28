@@ -11,7 +11,7 @@ Check the [collectors](../../../src/aiz/metrics/) for an existing reading before
 
 - The TUI and `dmon` share [`GpuReader::read`](../../../src/aiz/tui/ncurses_sampler.cpp). Reuse the reader across rounds so each GPU keeps its counter baselines. The dashboard worker polls in the background and `dmon` polls at the requested interval.
 - For the TUI, [`ftxui_ui.cpp`](../../../src/aiz/tui/ftxui_ui.cpp) publishes live and simulated readings into [`TelemetrySnapshot`](../../../include/aiz/tui/telemetry.h) and updates history. Follow the metric to the requested renderer or timeline.
-- On Linux with an NVIDIA GPU, run `AI_Z_TEST_NVML=1 ctest --test-dir build -C Release --output-on-failure` to check hardware detection during live sampling. Guard direct NVML calls with `inProcessNvmlCall()` so Linux cannot fork a probe while the driver holds a lock. The child already runs in isolation.
+- On Linux with an NVIDIA GPU, run `AI_Z_TEST_NVML=1 ctest --test-dir build -C Release --output-on-failure` to check hardware detection during live sampling. Keep Linux NVML and ROCm SMI calls in the isolated `ai-z-probe` helper. The streaming reader keeps a helper alive for consecutive GPM measurements. Exercise missing and failing driver APIs in the isolated fixtures too.
 - Trace [JSON snapshots](../../../src/aiz/snapshot/) and the [GPU sampler](../../../include/aiz/metrics/gpu_sampler.h) used by [Python](../../../python/src/bindings.cpp) separately. Update their tests and docs when their public output changes.
 
 ## Expose a metric in dmon

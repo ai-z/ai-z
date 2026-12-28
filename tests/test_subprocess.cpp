@@ -1,0 +1,51 @@
+#include "test_framework.h"
+#include "../src/aiz/platform/linux/subprocess.h"
+
+#include <csignal>
+#include <pthread.h>
+#include <thread>
+
+using namespace std::chrono_literals;
+using aiz::platform::Subprocess;
+using aiz::platform::commandOutput;
+
+TEST_CASE("Bounded subprocess output requires successful completion and fits the limit") {
+  REQUIRE(commandOutput({"/bin/sh", "-c", "printf hello"}) == "hello");
+  REQUIRE(!commandOutput({"/bin/sh", "-c", "printf partial; exit 17"}));
+  REQUIRE(!commandOutput({"/bin/sh", "-c", "head -c 65537 /dev/zero"}));
+  REQUIRE(!commandOutput({"/no/such/program"}));
+  REQUIRE(!commandOutput({"/bin/sh", "-c", "exec 1>&-; exec sleep 30"}, 80ms));
+}
+
+TEST_CASE("A short or interrupted reply cannot restart the probe deadline") {
+  using Clock = Subprocess::Clock;
+  char data[5]{};
+  Subprocess child;
+  REQUIRE(child.start({"/bin/sh", "-c", "printf ab"}));
+  REQUIRE(!child.receive(data, sizeof(data), Clock::now() + 1s));
+  child.stop();
+  REQUIRE(!child.running());
+
+  struct SignalGuard {
+    struct sigaction before{};
+    ~SignalGuard() { sigaction(SIGUSR1, &before, nullptr); }
+  } guard;
+  struct sigaction action{};
+  action.sa_handler = [](int) {};
+  sigemptyset(&action.sa_mask);
+  REQUIRE(sigaction(SIGUSR1, &action, &guard.before) == 0);
+  REQUIRE(child.start({"/bin/sh", "-c", "printf ab; exec sleep 30"}));
+  const auto start = Clock::now();
+  const auto target = pthread_self();
+  std::jthread signals([target](std::stop_token stop) {
+    while (!stop.stop_requested()) {
+      pthread_kill(target, SIGUSR1);
+      std::this_thread::sleep_for(5ms);
+    }
+  });
+  const bool complete = child.receive(data, sizeof(data), start + 80ms);
+  signals.request_stop();
+  child.stop();
+  REQUIRE(!complete);
+  REQUIRE(Clock::now() - start < 2s);
+}

@@ -170,16 +170,8 @@ std::vector<std::string> probeGpuNamesFast(unsigned int gpuCount, bool hasNvml) 
 #endif
 
   // Prefer NVML device names when available.
-  // Try the in-process variant first, but fall back to the fork/timeout wrapper:
-  // some NVML setups behave better when called in the isolated child.
   if (hasNvml) {
     for (unsigned int i = 0; i < gpuCount; ++i) {
-      if (const auto n = readNvmlGpuNameForGpuNoFork(i)) {
-        if (!n->empty() && *n != "--") {
-          names[static_cast<std::size_t>(i)] = *n;
-          continue;
-        }
-      }
       if (const auto n = readNvmlGpuNameForGpu(i)) {
         if (!n->empty() && *n != "--") names[static_cast<std::size_t>(i)] = *n;
       }

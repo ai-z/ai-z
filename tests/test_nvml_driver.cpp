@@ -1,9 +1,13 @@
 #include "test_framework.h"
+#include <aiz/metrics/amd_rocm_smi.h>
 #include <aiz/metrics/gpu_memory_util.h>
 #include <aiz/metrics/gpu_usage.h>
 #include "../src/aiz/metrics/gpu_reader.h"
 
+#include <chrono>
 #include <cstdlib>
+#include <fstream>
+#include <unistd.h>
 #include <map>
 #include <string_view>
 
@@ -13,11 +17,25 @@ using namespace aiz;
 TEST_CASE("NVML device counters fail independently in one-shot and streaming reads") {
   const char* omitted = std::getenv("AI_Z_FIXTURE_OMIT");
   REQUIRE(omitted);
-  unsetenv("AI_Z_FIXTURE_FAIL");
+  // A persistent helper inherits its environment once. Change the fake
+  // driver's state via a control file between consecutive reads.
+  char path[] = "/tmp/ai-z-nvml-XXXXXX";
+  const int fd = mkstemp(path);
+  REQUIRE(fd >= 0);
+  close(fd);
+  setenv("AI_Z_FIXTURE_CONTROL", path, 1);
+  struct Cleanup {
+    const char* path;
+    ~Cleanup() {
+      unsetenv("AI_Z_FIXTURE_CONTROL");
+      unlink(path);
+    }
+  } cleanup{path};
+  std::ofstream(path) << "none";
   REQUIRE(nvmlGpuCount() == 1);
   metrics::GpuSamplingSession session(GpuInventory{1, {}});
   for (const char* fail : {"none", "util", "memory", "power", "temp", "zero", "none"}) {
-    setenv("AI_Z_FIXTURE_FAIL", fail, 1);
+    std::ofstream(path) << fail;
     auto missing = [&](std::string_view field) { return field == fail || field == omitted; };
     auto check = [&](const GpuTelemetry& gpu) {
       REQUIRE(gpu.name == "AI-Z fixture");
@@ -47,11 +65,20 @@ TEST_CASE("NVML device counters fail independently in one-shot and streaming rea
     REQUIRE(readNvmlTelemetry().has_value() == complete);
   }
   for (const char* fail : {"init", "handle"}) {
-    setenv("AI_Z_FIXTURE_FAIL", fail, 1);
+    std::ofstream(path) << fail;
     REQUIRE(!metrics::readNvmlGpuTelemetry(0, {}, true));
     REQUIRE(!session.sample().at(0).utilPct);
   }
-  unsetenv("AI_Z_FIXTURE_FAIL");
+  if (std::string_view(omitted) == "none") {
+    for (const char* failure : {"crash", "hang"}) {
+      std::ofstream(path) << failure;
+      const auto start = std::chrono::steady_clock::now();
+      REQUIRE(!session.sample().at(0).utilPct);
+      REQUIRE(std::chrono::steady_clock::now() - start < std::chrono::seconds(3));
+      std::ofstream(path) << "none";
+      REQUIRE(session.sample().at(0).utilPct == 37);
+    }
+  }
 }
 
 TEST_CASE("NVML process lists use the driver ABI and merge by device and PID") {
@@ -79,3 +106,18 @@ TEST_CASE("Disabled NVML ignores even an installed working library") {
   REQUIRE(readNvmlProcessInfo().empty());
 }
 #endif
+
+TEST_CASE("ROCm probes resolve PCI identity and keep missing counters separate") {
+  REQUIRE(rocmSmiGpuCount() == 2);
+  const auto byIndex = readRocmSmiTelemetryForIndex(0);
+  REQUIRE(byIndex);
+  REQUIRE(byIndex->utilPct == 51);
+  REQUIRE(!byIndex->vramUsedGiB);
+  const auto byPci = readRocmSmiTelemetryForPciBusId("0000:03:00.0");
+  REQUIRE(byPci);
+  REQUIRE(byPci->utilPct == 0);
+  REQUIRE(byPci->vramPercent() == 25);
+  REQUIRE(!byPci->watts);
+  REQUIRE(!readRocmSmiTelemetryForIndex(2));
+  REQUIRE(!readRocmSmiTelemetryForPciBusId("0000:06:00.0"));
+}

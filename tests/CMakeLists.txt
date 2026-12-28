@@ -81,7 +81,7 @@ if (AI_Z_PLATFORM_WINDOWS)
 endif()
 
 if (AI_Z_PLATFORM_LINUX)
-  target_sources(ai-z-tests PRIVATE test_cpu_usage.cpp test_intel_pcie.cpp test_intel_telemetry.cpp test_amd_pcie.cpp test_amd_telemetry.cpp)
+  target_sources(ai-z-tests PRIVATE test_subprocess.cpp test_cpu_usage.cpp test_intel_pcie.cpp test_intel_telemetry.cpp test_amd_pcie.cpp test_amd_telemetry.cpp)
 endif()
 if (AI_Z_BUILD_CLI)
   target_link_libraries(ai-z-tests PRIVATE aiz-custom-view aiz-inference nlohmann_json::nlohmann_json)
@@ -144,6 +144,14 @@ if (AI_Z_PLATFORM_LINUX)
   # Load a different driver per process. Keep its search path out of regular
   # tests so AI_Z_TEST_NVML can still exercise the host GPU.
   add_executable(ai-z-test-nvml test_nvml_driver.cpp)
+  add_library(rocm-fixture SHARED fixtures/rocm.cpp)
+  set_target_properties(rocm-fixture PROPERTIES OUTPUT_NAME rocm_smi64 SOVERSION 1
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rocm-fixture")
+  add_dependencies(ai-z-test-nvml ai-z-probe rocm-fixture)
+  add_dependencies(ai-z-tests ai-z-probe)
+  # Test binaries live one directory below the build-tree helper.
+  add_custom_command(TARGET ai-z-tests POST_BUILD COMMAND "${CMAKE_COMMAND}" -E create_symlink
+      "$<TARGET_FILE:ai-z-probe>" "$<TARGET_FILE_DIR:ai-z-tests>/ai-z-probe" VERBATIM)
   target_link_libraries(ai-z-test-nvml PRIVATE aiz-core)
   target_compile_features(ai-z-test-nvml PRIVATE cxx_std_20)
   aiz_test_backend(ai-z-test-nvml)
@@ -156,12 +164,12 @@ if (AI_Z_PLATFORM_LINUX)
       LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${driver}")
     add_dependencies(ai-z-test-nvml ${driver})
     add_test(NAME ai-z-nvml-${omit} COMMAND ai-z-test-nvml)
-    set(path "$<TARGET_FILE_DIR:${driver}>")
+    set(path "$<TARGET_FILE_DIR:${driver}>:$<TARGET_FILE_DIR:rocm-fixture>")
     if (NOT "$ENV{LD_LIBRARY_PATH}" STREQUAL "")
       string(APPEND path ":$ENV{LD_LIBRARY_PATH}")
     endif()
     set_tests_properties(ai-z-nvml-${omit} PROPERTIES
-      ENVIRONMENT "LD_LIBRARY_PATH=${path};AI_Z_FIXTURE_OMIT=${omit}")
+      ENVIRONMENT "LD_LIBRARY_PATH=${path};AI_Z_FIXTURE_OMIT=${omit};AI_Z_PROBE_PATH=$<TARGET_FILE:ai-z-probe>")
   endfunction()
   aiz_nvml_fixture(none 3)
   if (AI_Z_ENABLE_NVML)

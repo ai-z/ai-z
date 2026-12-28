@@ -22,8 +22,9 @@ GpuTelemetry gpuMetadata(const GpuInventory& inventory, unsigned int index) {
   } else {
     t.vendor = GpuVendor::Nvidia;
     t.source = "nvml";
-    t.name = readNvmlGpuNameForGpu(index).value_or("NVIDIA GPU");
-    if (const auto pci = readNvmlPciBusIdForGpu(index)) t.pciSlotName = bench::pciSlotName(*pci);
+    const auto identity = nvml::identity(index);
+    t.name = identity && *identity->name ? identity->name : "NVIDIA GPU";
+    if (identity) t.pciSlotName = bench::pciSlotName(identity->pci);
   }
   return t;
 }

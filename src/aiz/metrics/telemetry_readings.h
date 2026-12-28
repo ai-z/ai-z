@@ -13,6 +13,10 @@
 #include <string>
 #include <vector>
 
+#if defined(AI_Z_PLATFORM_LINUX)
+namespace aiz::platform::probe { class Client; }
+#endif
+
 namespace aiz::metrics {
 
 #if defined(AI_Z_PLATFORM_WINDOWS)
@@ -37,7 +41,10 @@ struct GpuTelemetry : GpuTelemetrySnapshot {
 };
 
 std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, nvml::CounterSelection selected, bool traffic);
-#if defined(AI_Z_PLATFORM_WINDOWS)
+#if defined(AI_Z_PLATFORM_LINUX)
+std::optional<GpuTelemetry> readNvmlStream(platform::probe::Client& client, unsigned index,
+                                           nvml::CounterSelection selected, bool traffic, bool sm);
+#elif defined(AI_Z_PLATFORM_WINDOWS)
 std::optional<GpuTelemetry> readWindowsGpuTelemetry(std::uint64_t luid,
                                                      const std::string& pci = {}, IntelGpuSampler* sampler = nullptr,
                                                      IntelReadOptions options = {});

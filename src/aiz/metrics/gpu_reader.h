@@ -6,6 +6,7 @@
 #include "nvidia_gpm.h"
 #if defined(AI_Z_PLATFORM_LINUX)
 #include "amd_pcie.h"
+#include "../platform/linux/metrics/driver_probe.h"
 #endif
 
 #include <aiz/metrics/linux_gpu_sysfs.h>
@@ -46,11 +47,13 @@ private:
   std::optional<GpuTelemetry> readSensors(unsigned index);
   const std::vector<LinuxGpuDevice> devices_;
   GpuReadOptions options_;
-  std::vector<std::optional<NvmlSmSampler>> smCounters_;
+  unsigned nvmlCount_;
   std::vector<IntelGpuSampler> intel_;
 #if defined(AI_Z_PLATFORM_LINUX)
+  platform::probe::Client nvmlClient_;
   std::vector<AmdPcieSampler> amdPcie_;
 #elif defined(AI_Z_PLATFORM_WINDOWS)
+  std::vector<std::optional<NvmlSmSampler>> smCounters_;
   std::vector<WindowsAdapter> adapters_;
   bool coInited_ = false;
 #endif

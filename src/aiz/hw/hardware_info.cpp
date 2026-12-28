@@ -1,5 +1,6 @@
 #include <aiz/hw/hardware_info.h>
 #include "cpu_identity.h"
+#include "../platform/linux/subprocess.h"
 #include "../metrics/nvidia_counters.h"
 #include "amd_specs.h"
 #include "intel_specs_linux.h"
@@ -109,21 +110,9 @@ static std::optional<std::string> readOsPrettyName() {
 }
 
 static std::optional<std::string> runCommand(const std::string& cmd) {
-  std::array<char, 4096> buf{};
-  std::string out;
-
-  FILE* pipe = popen(cmd.c_str(), "r");
-  if (!pipe) return std::nullopt;
-
-  while (fgets(buf.data(), static_cast<int>(buf.size()), pipe) != nullptr) {
-    out += buf.data();
-    if (out.size() > 64 * 1024) break;
-  }
-
-  const int rc = pclose(pipe);
-  if (rc != 0) return std::nullopt;
-
-  out = trim(out);
+  const auto result = platform::commandOutput({"/bin/sh", "-c", cmd});
+  if (!result) return {};
+  auto out = trim(*result);
   if (out.empty()) return std::nullopt;
   return out;
 }
