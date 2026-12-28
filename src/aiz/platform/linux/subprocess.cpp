@@ -85,6 +85,7 @@ bool Subprocess::start(std::vector<std::string> args, bool probe) {
   }
   socket_ = pair[0];
   pid_ = pid;
+  probe_ = probe;
   return true;
 }
 
@@ -131,10 +132,18 @@ void Subprocess::stop() {
     socket_ = -1;
   }
   if (!running()) return;
-  // Never signal a PID that has already been reaped by an embedding host.
-  wait(Clock::now());
+  // EOF is the normal end of a probe session. Give the helper a bounded
+  // opportunity to release its driver handles before terminating it.
+  if (probe_) wait(Clock::now() + 10ms);
   if (!running()) return;
-  kill(-pid_, SIGKILL);
+  // A shell may exit while a descendant still holds the output socket.
+  // Check ownership without reaping the group leader before signaling it.
+  siginfo_t info{};
+  int status;
+  do {
+    status = waitid(P_PID, pid_, &info, WEXITED | WNOHANG | WNOWAIT);
+  } while (status < 0 && errno == EINTR);
+  if (status == 0) kill(-pid_, SIGKILL);
   wait(Clock::now() + 10ms);
   if (running()) {
     reapLater(pid_);

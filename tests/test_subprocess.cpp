@@ -2,8 +2,11 @@
 #include "../src/aiz/platform/linux/subprocess.h"
 
 #include <csignal>
+#include <cstdlib>
+#include <fstream>
 #include <pthread.h>
 #include <thread>
+#include <unistd.h>
 
 using namespace std::chrono_literals;
 using aiz::platform::Subprocess;
@@ -15,6 +18,35 @@ TEST_CASE("Bounded subprocess output requires successful completion and fits the
   REQUIRE(!commandOutput({"/bin/sh", "-c", "head -c 65537 /dev/zero"}));
   REQUIRE(!commandOutput({"/no/such/program"}));
   REQUIRE(!commandOutput({"/bin/sh", "-c", "exec 1>&-; exec sleep 30"}, 80ms));
+}
+
+TEST_CASE("Probes can clean up on EOF and command timeouts stop descendants") {
+  char path[] = "/tmp/ai-z-probe-XXXXXX";
+  const int fd = mkstemp(path);
+  REQUIRE(fd >= 0);
+  close(fd);
+  struct Cleanup {
+    const char* path;
+    ~Cleanup() { unlink(path); }
+  } file{path};
+
+  Subprocess probe;
+  REQUIRE(probe.start({"/bin/sh", "-c", R"(printf R >&3; read -r answer <&3 || printf done >"$1")",
+                       "probe", path}, true));
+  char ready{};
+  REQUIRE(probe.receive(&ready, 1, Subprocess::Clock::now() + 2s));
+  REQUIRE(ready == 'R');
+  probe.stop();
+  std::string result;
+  std::ifstream(path) >> result;
+  REQUIRE(result == "done");
+
+  // The shell exits first, leaving its background job holding stdout.
+  REQUIRE(!commandOutput({"/bin/sh", "-c", R"((sleep 0.3; printf orphan >"$1") &)", "test", path}, 80ms));
+  std::this_thread::sleep_for(350ms);
+  result.clear();
+  std::ifstream(path) >> result;
+  REQUIRE(result == "done");
 }
 
 TEST_CASE("A short or interrupted reply cannot restart the probe deadline") {

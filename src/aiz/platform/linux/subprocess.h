@@ -30,6 +30,7 @@ public:
 private:
   pid_t pid_ = -1;
   int socket_ = -1;
+  bool probe_ = false;
   bool wait(Clock::time_point deadline);
   friend std::optional<std::string> commandOutput(std::vector<std::string>, std::chrono::milliseconds);
 };
