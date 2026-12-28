@@ -66,7 +66,7 @@ Group `i` also shows free VRAM in MiB (`free`) and the maximum configurable card
 
 `memrd` and `memwr` use decimal MB/s. `membw` divides their sum by peak bandwidth and stays unavailable when the driver omits the peak. `vram` measures occupied capacity. `xerx` and `xetx` sum reporting Xe Link ports. `pkgpwr` and `pkgmj` cover the GPU package. Keep them separate from card power and energy. `reason` can combine multiple GPU clock limits, such as `PL1+thermal`.
 
-For native Level Zero execution unit profiling, open **F4 → Sampling → Intel EU profiling**, press **Space** to enable it, then **S** to save and restart AI-Z. You can also set `intelEuProfiling=true` in `config.ini`. It defaults to off and applies to dashboards, `dmon` group `i` and snapshots.
+For native Level Zero execution unit profiling on Linux, open **F4 → Sampling → Intel EU profiling**, press **Space** to enable it, then **S** to save and restart AI-Z. You can also set `intelEuProfiling=true` in `config.ini`. It defaults to off and applies to dashboards, `dmon` group `i` and snapshots.
 
 An explicit `ZET_ENABLE_METRICS=0` or `ZET_ENABLE_METRICS=1` overrides the saved setting at startup. The driver must expose a compatible time-based metric group and grant access to GPU performance counters. A competing profiler may already hold them. See [Linux Xe permissions](gpus/intel.md#linux-xe-permissions) for a one-time test.
 

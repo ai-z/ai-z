@@ -13,9 +13,11 @@ ai-z dmon -i 0 -s uciq -c 3 -d 0.5 --csv
 
 ## 启用 EU 性能分析 {#enable-eu-profiling}
 
-要查看执行单元（EU）处于活动、停顿和空闲状态的时间比例，请在 **F4 → 采样 → Intel EU 性能分析** 中按 **空格键** 启用该选项，按 **S** 保存并重启 AI-Z。此操作会在 [config.ini](../cli.md#configuration-files) 中设置 `intelEuProfiling=true`。该功能默认关闭。显式设置的 `ZET_ENABLE_METRICS=1` 或 `ZET_ENABLE_METRICS=0` 会覆盖本次进程的保存设置。
+在 Linux 上，要查看执行单元（EU）处于活动、停顿和空闲状态的时间比例，请在 **F4 → 采样 → Intel EU 性能分析** 中按 **空格键** 启用该选项，按 **S** 保存并重启 AI-Z。此操作会在 [config.ini](../cli.md#configuration-files) 中设置 `intelEuProfiling=true`。该功能默认关闭。显式设置的 `ZET_ENABLE_METRICS=1` 或 `ZET_ENABLE_METRICS=0` 会覆盖本次进程的保存设置。
 
-也可以仅为本次运行启用，无需保存设置。
+在 Windows 上，请在 PowerShell 中设置 `$env:ZET_ENABLE_METRICS = "1"`，然后在同一会话中运行 `ai-z dmon -s i -c 3 -d 0.5 --csv`。
+
+如需在 Linux 上临时启用性能分析，可运行以下命令。
 
 ```sh
 ZET_ENABLE_METRICS=1 ai-z dmon -s i -c 3 -d 0.5 --csv

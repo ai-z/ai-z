@@ -66,7 +66,7 @@ ai-z dmon -o DT -s umt --csv > gpu.csv
 
 `memrd` 和 `memwr` 使用十进制 MB/s。`membw` 为两者之和除以峰值带宽，驱动未提供峰值时该项不可用。`vram` 表示显存容量占用率。`xerx` 和 `xetx` 汇总可读取的 Xe Link 端口流量。`pkgpwr` 和 `pkgmj` 表示 GPU 封装的功耗和能耗，应与整卡数据分开看。`reason` 可同时显示多种 GPU 降频原因，例如 `PL1+thermal`。
 
-要通过 Level Zero 原生接口启用执行单元性能分析，请打开 **F4 → 采样 → Intel EU 性能分析**，按 **空格键** 启用，按 **S** 保存并重启 AI-Z。也可以在 `config.ini` 中设置 `intelEuProfiling=true`。此选项默认关闭，适用于仪表板、`dmon` 的 `i` 组和快照。
+在 Linux 上，要通过 Level Zero 原生接口启用执行单元性能分析，请打开 **F4 → 采样 → Intel EU 性能分析**，按 **空格键** 启用，按 **S** 保存并重启 AI-Z。也可以在 `config.ini` 中设置 `intelEuProfiling=true`。此选项默认关闭，适用于仪表板、`dmon` 的 `i` 组和快照。
 
 启动时显式设置的 `ZET_ENABLE_METRICS=0` 或 `ZET_ENABLE_METRICS=1` 优先于保存的设置。驱动必须提供兼容的基于时间采样的指标组，并允许访问 GPU 性能计数器。其他性能分析工具可能已占用这些计数器。单次测试方法见 [Linux Xe 权限](gpus/intel.md#linux-xe-permissions)。
 

@@ -56,7 +56,8 @@ A dash means the device did not report a reading.
                          i  Intel engines, execution units, memory bandwidth, free VRAM, Xe Link,
                             package power and energy, limits, temperatures and throttle reasons
                             engsrc=clients covers only readable Linux DRM clients
-                            Enable Intel EU profiling in F4 > Sampling or set ZET_ENABLE_METRICS=1
+                            Set ZET_ENABLE_METRICS=1 for Intel EU profiling
+                            On Linux you can also enable it in F4 > Sampling
                          q  Intel RAS errors, offline pages, ECC mode and device health
   -o, --options DT     Include local date (D), time (T) or both (DT)
       --format LIST    Combine csv, noheader and nounit with commas

@@ -66,7 +66,7 @@ Sysman のエンジンカウンターを使う場合、`engsrc` 列には `devic
 
 `memrd` と `memwr` の単位は十進の MB/s です。`membw` は両者の合計をピーク帯域幅で割った値です。ドライバーがピーク値を返さない場合は表示されません。`vram` は容量の使用率です。`xerx` と `xetx` は測定できた Xe Link ポートの合計です。`pkgpwr` と `pkgmj` は GPU パッケージの値です。カード全体の電力や消費エネルギーとは区別してください。`reason` には `PL1+thermal` など複数のクロック制限要因が表示されます。
 
-Level Zero で実行ユニットを測定するには、**F4 → Sampling → Intel EU profiling** を開き、**Space** で有効にして **S** で保存し、AI-Z を再起動します。`config.ini` で `intelEuProfiling=true` と設定することもできます。既定では無効で、ダッシュボード、`dmon` のグループ `i`、スナップショットに適用されます。
+Linux で Level Zero を使って実行ユニットを測定するには、**F4 → Sampling → Intel EU profiling** を開き、**Space** で有効にして **S** で保存し、AI-Z を再起動します。`config.ini` で `intelEuProfiling=true` と設定することもできます。既定では無効で、ダッシュボード、`dmon` のグループ `i`、スナップショットに適用されます。
 
 起動時に `ZET_ENABLE_METRICS=0` または `ZET_ENABLE_METRICS=1` を明示すると、保存した設定より優先されます。ドライバーが時間ベースの対応メトリックグループを公開し、GPU パフォーマンスカウンターへのアクセスを許可している必要があります。他のプロファイラーがカウンターを使用中の場合もあります。一度だけ試す手順は [Linux の Xe ドライバーの権限](gpus/intel.md#linux-xe-permissions)をご覧ください。
 
