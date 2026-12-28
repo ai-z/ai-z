@@ -90,6 +90,8 @@ ai-z --snapshot > snapshot.json
 
 JSON 对象包含 UTC 时间戳 `timestamp` 和 `devices` 数组。按 `device_type` 选择条目。读数包含单位字符串，缺少字段表示数据不可用。对 GPU 而言，`vram_util` 和旧字段 `mem_util` 表示显存占用率，`memory_activity` 表示内存控制器活动。
 
+AI-Z 在输出首个快照前先用一小段时间测量 CPU、磁盘和网络计数器的变化。无效的采样区间没有读数。磁盘、网络和 PCIe 单向速率使用 MiB/s（每秒 1,048,576 字节）。旧版将这些数值标为 MB/s。数值和字段名保持不变。
+
 在支持的 GPU 上，`energy` 以 mJ 为单位，`power_cap_time` 等降频时长以 ns 为单位，`bar1_used` 和 `bar1_total` 以字节为单位。
 
 Intel 快照包含各引擎的 `engine_*` 活动率、各端口的 `xe_link_port_*` 速率（MB/s）和 `ras_*` 整数计数。`memory_bandwidth_util` 表示带宽利用率。
@@ -104,7 +106,7 @@ for device in sample["devices"]:
         print(device["device_name"], device.get("gpu_util", "unavailable"))
 ```
 
-用 `ai-z --snapshot --snapshot-loop 1000` 每秒刷新一次，按 **Ctrl+C** 停止。默认间隔 500 ms。此模式在采样间清屏。需要机器可读的日志时，请用单次快照或 [Python 采样器](python.md#log-a-short-run)。
+用 `ai-z --snapshot --snapshot-loop 1000` 或 `ai-z --snapshot --snapshot-loop=1000` 每秒采样一次，按 **Ctrl+C** 停止。默认间隔为 500 ms，最小为 10 ms。在终端中会原地刷新。重定向时每行输出一个 JSON 对象，可用 `ai-z --snapshot --snapshot-loop 1000 > samples.jsonl` 保存日志。
 
 ## 报告 {#reports}
 

@@ -143,7 +143,7 @@ Save this as `dashboard.json`:
 
 Run `ai-z --view dashboard.json` to preview without importing it. Add `--debug` to use simulated telemetry. To share the view, send the JSON file or host it at a direct HTTPS URL.
 
-A custom view can show memory controller activity (`gpu.memory.activity`) separately from VRAM occupancy. It can also show memory clock (`gpu.memory.clock`, MHz) and PCIe throughput (`gpu.pcie.rx`, `gpu.pcie.tx`, MB/s). Each supports `value` and `timeline`. Memory activity also supports `bar`.
+A custom view can show memory controller activity (`gpu.memory.activity`) separately from VRAM occupancy. It can also show memory clock (`gpu.memory.clock`, MHz) and PCIe throughput (`gpu.pcie.rx`, `gpu.pcie.tx`, MiB/s). Each supports `value` and `timeline`. Memory activity also supports `bar`.
 
 ## LLM inference
 
@@ -165,10 +165,10 @@ On Linux, AI-Z checks your processes every five seconds and matches listening so
 
 ### Settings and logs
 
-Open **F4 → Inference**. Use the arrow keys to select a setting and Space or Enter to change it. Press Enter to apply text, Ctrl+U to clear it, Esc to cancel an edit and **S** to save the settings.
+On Linux, open **F4 → Inference**. Use the arrow keys to select a setting and Space or Enter to change it. Press Enter to apply text, Ctrl+U to clear it, Esc to cancel an edit and **S** to save the settings.
 
 - **Monitoring** controls all inference polling. **Local discovery** controls the Linux process scan. Turn discovery off to monitor only a manual source.
-- **Server URL** adds an HTTP(S) base URL such as `http://127.0.0.1:8000`. Use this for a published container port, a service under another user, a remote host or Windows. Use a trusted endpoint. AI-Z makes read-only requests with short timeouts, bypasses proxies and follows no redirects. URLs with embedded credentials, queries or fragments are rejected. Authenticated endpoints are unsupported.
+- **Server URL** adds an HTTP(S) base URL such as `http://127.0.0.1:8000`. Use this for a published container port, a service under another user, or a remote host. Use a trusted endpoint. AI-Z makes read-only requests with short timeouts, bypasses proxies and follows no redirects. URLs with embedded credentials, queries or fragments are rejected. Authenticated endpoints are unsupported.
 - **Read timing logs** enables completed llama.cpp timings and the last pair of vLLM throughput averages. On Linux, AI-Z checks an open `--log-file`, redirected stderr/stdout regular files and the systemd journal for services. Journal access requires a readable journal and the optional `libsystemd.so.0` runtime. The initial search is limited to 512 matching journal entries or 128 KiB of file data. AI-Z retains numeric timings and leaves terminal and pipe output alone.
 - **Timing log path** accepts a regular file with llama.cpp or vLLM timing lines. Use it alone or with the server URL. For containers you can supply an exported log file. AI-Z does not access the Docker socket.
 - **Generation counter** and **Prompt counter** map a manual Prometheus endpoint to the two live token rates. Leave these blank for built-in engines.
@@ -260,7 +260,7 @@ DMON shows the negotiated link and traffic for each adapter. For example, a Gen4
 | --- | --- | --- |
 | `gpu.pcie.link` | `value` | Current generation and lane count, such as Gen4 x16 |
 | `gpu.pcie.capacity` | `value` | Theoretical GB/s in each direction at the current link speed |
-| `gpu.pcie.rx`, `gpu.pcie.tx` | `value`, `timeline` | Traffic received and sent by the GPU in MB/s |
+| `gpu.pcie.rx`, `gpu.pcie.tx` | `value`, `timeline` | Traffic received and sent by the GPU in MiB/s |
 | `gpu.pcie.total` | `value`, `timeline` | Traffic in both directions combined, in GB/s |
 | `gpu.pcie.status` | `value` | Available counters, estimate status or reason traffic is unavailable |
 
@@ -270,7 +270,7 @@ On Linux, AI-Z prefers the AMD GPU firmware's link reading and falls back to the
 - **Combined only** means the firmware reports instantaneous bandwidth in whole GB/s. Use `gpu.pcie.total` on these Instinct GPUs. RX and TX stay `N/A`.
 - **No traffic counters** means AI-Z found no supported readings, as on the Radeon AI PRO R9700 with `gpu_metrics` v1.3 and no `pcie_bw`. The link and capacity can still appear.
 
-The RX and TX widgets retain AI-Z's existing MB/s convention of 1,048,576 bytes per MB. Capacity and total use decimal GB/s. AI-Z converts RX and TX to decimal GB/s when summing them.
+RX and TX use MiB/s (1,048,576 bytes per second). The numeric values are unchanged from older builds labeled MB/s. Capacity and total use decimal GB/s. AI-Z converts RX and TX to decimal GB/s before adding them.
 
 In Timelines and H. Bars, enabling either PCIe direction also shows the combined rate or diagnostic for adapters without separate counters. Directional totals include only GPUs reporting separate RX and TX.
 

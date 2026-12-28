@@ -83,7 +83,7 @@ GPU 活动率需要两个有效样本。AI-Z 根据图形和计算引擎时间�
 | `gtt_used_gib`, `gtt_total_gib` | 映射给 GPU 的系统内存（GiB） |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | 设备或内存控制器错误数 |
 | `pcie_link_gen`, `pcie_link_width`, `pcie_capacity_gbps` | 协商的链路和各方向理论带宽（十进制 GB/s） |
-| `pcie_rx_mbps`, `pcie_tx_mbps` | AI-Z 的 MB/s 速率单位，每单位为每秒 1,048,576 字节 |
+| `pcie_rx_mbps`, `pcie_tx_mbps` | 单向速率，单位为 MiB/s（每秒 1,048,576 字节） |
 | `pcie_total_gbps`, `pcie_estimated`, `pcie_status` | 双向总量（十进制 GB/s）、估算标志及计数器可用性 |
 
 部分 Linux 驱动会在读取 `pcie_bw` 时统计数据包，单次采样每块 GPU 可能耗时约一秒。

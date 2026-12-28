@@ -19,7 +19,9 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
 
 Then run the build and test commands above. For OpenCL or Vulkan changes, enable the relevant backend; see the dependency and configure steps in [Linux CI](.github/workflows/ci-linux.yml). For Windows, follow [Windows CI](.github/workflows/ci-windows.yml) (Visual Studio 2022 x64 and vcpkg).
 
-- `AI_Z_TEST_BACKEND=minitest` needs no Catch2 download. Write tests using [`tests/test_framework.h`](tests/test_framework.h) so they run with either backend. The minitest configuration registers one CTest test, `ai-z-tests`.
+- `AI_Z_TEST_BACKEND=minitest` needs no Catch2 download. Write tests using [`tests/test_framework.h`](tests/test_framework.h) so they run with either backend. CTest registers the minitest suite as `ai-z-tests` and adds separate CLI, driver fixture and platform tests where applicable. Use `ctest --test-dir build -C Release -N` to list them.
+- With CMake 3.21 or newer, `cmake --preset minimal-cli` and `cmake --preset core-only` configure warning-enabled Release builds without optional backends. Build and test `build/minimal-cli` or `build/core-only` with the commands above. Run `python3 -B packaging/test_release.py` for offline release workflow checks.
+- Linux CLI and Python builds ship `ai-z-probe` next to the executable or extension. Keep them together when staging builds. A separate C++ consumer can set `AI_Z_PROBE_PATH` to the absolute path of the matching helper.
 - On Linux, keep `AI_Z_BUILD_CLI=ON` for CLI and dashboard tests. Validate a preset with `./build/ai-z --check-view examples/views/dmon.json` and preview it in a terminal with `--debug --view`. Use `./build/ai-z --snapshot` for the separate JSON export.
 - Check `./build/ai-z dmon --help` without a GPU. On a GPU host, `./build/ai-z dmon -c 2 -d 0.5 --csv` exercises two sampling rounds and exits. For benchmark changes, `./build/ai-z benchmark` runs the full suite with progress on stderr and the F3 results table on stdout.
 

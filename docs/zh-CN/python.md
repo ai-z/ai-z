@@ -36,7 +36,7 @@ if ram is not None:
     print(f"RAM  {ram.used_gib:.1f} / {ram.total_gib:.1f} GiB")
 ```
 
-缺失值为 `None`。零是有效值，格式化前请显式判断。没有基线时，首次速率采样可能返回零或 `None`。
+没有基线时，CPU 利用率、磁盘和网络速率返回 `None`。计数器重置也可能导致读数缺失。零表示测得的活动量为零。格式化前请显式判断是否为 `None`。
 
 在 0.5.1 中，使用 `aiz.to_dict(sample)` 可导出上面的读数，无需再次采样。要采集一份可直接写入 JSON 的新读数，请调用 `aiz.snapshot()`。
 

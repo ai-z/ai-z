@@ -36,7 +36,7 @@ if ram is not None:
     print(f"RAM  {ram.used_gib:.1f} / {ram.total_gib:.1f} GiB")
 ```
 
-A missing value is `None`. Zero is valid, so test explicitly before formatting. A first rate sample without a baseline may return zero or `None`.
+Without a baseline, CPU utilization and disk and network rates return `None`. A counter reset can also leave a gap. Zero means AI-Z measured no activity. Test for `None` explicitly before formatting.
 
 In 0.5.1, use `aiz.to_dict(sample)` to export the reading above without advancing the collectors. To collect a fresh reading for JSON, call `aiz.snapshot()`.
 

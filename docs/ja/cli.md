@@ -90,6 +90,8 @@ ai-z --snapshot > snapshot.json
 
 JSON オブジェクトには UTC の `timestamp` と `devices` 配列が含まれます。`device_type` で項目を選びます。測定値には単位が付き、フィールドの欠落は取得不能を示します。GPU の `vram_util` と旧フィールド `mem_util` は VRAM 占有率、`memory_activity` はメモリコントローラーの稼働率です。
 
+最初のスナップショットを出力する前に、AI-Z は短い間隔で CPU、ディスク、ネットワークの変化を測定します。有効な差分が得られないときは値を省略します。ディスク、ネットワーク、PCIe の方向別速度の単位は MiB/s（毎秒 1,048,576 バイト）です。旧版の MB/s 表記から変わりましたが、数値とフィールド名は同じです。
+
 対応 GPU では `energy` の単位は mJ、`power_cap_time` などのスロットリング時間は ns、`bar1_used` と `bar1_total` はバイトです。
 
 Intel のスナップショットにはエンジン別の `engine_*` 稼働率、ポート別の `xe_link_port_*` レート（MB/s）、`ras_*` の整数カウントが含まれます。`memory_bandwidth_util` は帯域幅の使用率です。
@@ -104,7 +106,7 @@ for device in sample["devices"]:
         print(device["device_name"], device.get("gpu_util", "unavailable"))
 ```
 
-`ai-z --snapshot --snapshot-loop 1000` は **Ctrl+C** を押すまで毎秒更新します。既定の間隔は 500 ms です。サンプルごとに画面を消去します。機械処理用のログには単発のスナップショットか [Python サンプラー](python.md#log-a-short-run)を使います。
+`ai-z --snapshot --snapshot-loop 1000` または `ai-z --snapshot --snapshot-loop=1000` で、**Ctrl+C** を押すまで毎秒測定します。既定の間隔は 500 ms、最小値は 10 ms です。端末では同じ画面を更新します。リダイレクトすると 1 行に 1 個の JSON オブジェクトが出力されるので、`ai-z --snapshot --snapshot-loop 1000 > samples.jsonl` でログを保存できます。
 
 ## レポート {#reports}
 

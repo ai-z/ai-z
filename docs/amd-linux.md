@@ -83,7 +83,7 @@ GPU activity needs two valid samples. AI-Z measures changes in graphics and comp
 | `gtt_used_gib`, `gtt_total_gib` | GPU-mapped system memory in GiB |
 | `ecc_correctable`, `ecc_uncorrectable`, `ecc_deferred` | Device or memory controller error counts |
 | `pcie_link_gen`, `pcie_link_width`, `pcie_capacity_gbps` | Negotiated link and theoretical decimal GB/s each way |
-| `pcie_rx_mbps`, `pcie_tx_mbps` | Rates in AI-Z's MB/s units of 1,048,576 bytes per second |
+| `pcie_rx_mbps`, `pcie_tx_mbps` | Directional rates in MiB/s (1,048,576 bytes per second) |
 | `pcie_total_gbps`, `pcie_estimated`, `pcie_status` | Combined decimal GB/s, estimate flag and counter availability |
 
 A one-shot sample can take about a second per GPU on Linux drivers that measure packet counts during a `pcie_bw` read.

@@ -48,10 +48,10 @@ Each chart scrolls one whole column at a time. The newest column can still chang
 
 **Latency** shows the server's cumulative means for time to first token, inter-token delay, queue wait and end-to-end request duration. Compare a growing queue with cache usage and the preemption count. The totals and means cover the server's reporting period, including requests before AI-Z started. A dash means the source has no reading.
 
-Ollama provides loaded model information only. On Windows, for containers with published ports or for a remote server, enter a trusted base URL under **F4 → Inference** and save with **S**. See [inference sources and logs](custom-views/index.md#llm-inference) for endpoints and counters.
+Ollama provides loaded model information only. To connect to a container with a published port or a remote server, use a trusted base URL. On Linux, enter it under **F4 → Inference** and press **S** to save. In the Windows desktop app, open **Inference**, enter the URL in **Inference endpoint** and select **Connect**. See [inference sources and logs](custom-views/index.md#llm-inference) for endpoints and counters.
 
 ## Change settings
 
 Press **V** to configure the current view. For example, add disk reads and GPU activity to Timelines while keeping H. Bars focused on CPU cores. Use the arrows and Space to edit, Tab to switch sections and **S** to save. **Esc** cancels.
 
-Use **F4** for settings shared across the app. Set the sampling interval and history length, pick Classic or Colorful, switch temperature units, or choose English or Simplified Chinese. At the default 500 ms interval, 120 samples cover about one minute. Some sources, including model servers, update on their own schedule.
+Use **F4** for shared settings in the Linux dashboard. Set the refresh interval (200–5,000 ms) and history length (1–4,096 samples), pick Classic or Colorful, change temperature units, or choose English or Simplified Chinese. At the default 500 ms interval, 120 samples cover about one minute. GPU polling runs every 500 ms independently of redraws. A redraw can show the last reading again without adding it to history.

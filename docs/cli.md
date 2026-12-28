@@ -90,6 +90,8 @@ ai-z --snapshot > snapshot.json
 
 The JSON object contains a UTC `timestamp` and a `devices` array. Select entries by `device_type`. Readings include unit strings and absent fields mean unavailable data. For GPUs, `vram_util` and the legacy `mem_util` describe occupied capacity. `memory_activity` describes memory controller activity.
 
+AI-Z measures CPU, disk and network changes over a short interval before writing the first snapshot. Invalid intervals leave gaps. Disk and network rates and directional PCIe fields use MiB/s (1,048,576 bytes per second). Older builds labeled those values MB/s. The numbers and field names are unchanged.
+
 On supported GPUs, `energy` is in mJ, throttling durations such as `power_cap_time` are in ns, and `bar1_used` and `bar1_total` are in bytes.
 
 Intel snapshots include per-engine `engine_*` percentages, per-port `xe_link_port_*` rates in MB/s and `ras_*` integer counts. `memory_bandwidth_util` reports bandwidth saturation.
@@ -104,7 +106,7 @@ for device in sample["devices"]:
         print(device["device_name"], device.get("gpu_util", "unavailable"))
 ```
 
-Use `ai-z --snapshot --snapshot-loop 1000` to refresh the display once per second until **Ctrl+C**. The interval defaults to 500 ms. This mode clears the terminal between samples. For machine-readable logs, use individual snapshots or the [Python sampler](python.md#log-a-short-run).
+Use `ai-z --snapshot --snapshot-loop 1000` or `ai-z --snapshot --snapshot-loop=1000` to sample once per second until **Ctrl+C**. The default interval is 500 ms and the minimum is 10 ms. A terminal refreshes in place. Redirected output contains one JSON object per line, so you can write a log with `ai-z --snapshot --snapshot-loop 1000 > samples.jsonl`.
 
 ## Reports
 

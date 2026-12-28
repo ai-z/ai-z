@@ -12,8 +12,8 @@
 | `cpu_max_core_pct` | float または None | 最も負荷の高い論理 CPU の使用率（%） |
 | `ram` | `RamUsage` または None | システムメモリ |
 | `gpus` | `GpuTelemetry` のリスト | デバイスごとのセンサー値 |
-| `disk_read_mbps`, `disk_write_mbps` | float または None | ディスク読み書き速度（MB/s） |
-| `network_rx_mbps`, `network_tx_mbps` | float または None | ネットワーク送受信速度（MB/s） |
+| `disk_read_mbps`, `disk_write_mbps` | float または None | ディスク読み書き速度（MiB/s） |
+| `network_rx_mbps`, `network_tx_mbps` | float または None | ネットワーク送受信速度（MiB/s） |
 
 戻り値の型は `MetricsSample` です。0.5.1 では `aiz.snapshot()` が同じキーで新しい測定値を取得します。`aiz.to_dict(value)` は再計測せずに既存のサンプルや個々のレコードを変換します。どちらも JSON に変換できる辞書を返し、数値はそのまま、ベンダー名は `Nvidia` などの文字列、欠損値や非有限値は `None` で表します。CLI の `--snapshot` は別の表示形式を使います。
 
@@ -26,10 +26,10 @@
 | `aiz.sample_cpu_cores()` | 論理 CPU 番号と稼働率の辞書。各コアの初回は `None` で、基準値は `sample_cpu_max_core()` と独立しています。 |
 | `aiz.sample_cpu_temperatures()` | 取得できた CPU パッケージ温度（°C）のリスト。取得できない場合は空リスト |
 | `aiz.sample_ram()` | `used_gib`、`total_gib`、`used_pct` を持つ `RamUsage` または `None` |
-| `aiz.sample_disk_read()`, `aiz.sample_disk_write()` | 読み取りまたは書き込み速度（MB/s）、または `None` |
-| `aiz.sample_network_rx()`, `aiz.sample_network_tx()` | 受信または送信速度（MB/s）、または `None` |
+| `aiz.sample_disk_read()`, `aiz.sample_disk_write()` | 読み取りまたは書き込み速度（MiB/s）、または `None` |
+| `aiz.sample_network_rx()`, `aiz.sample_network_tx()` | 受信または送信速度（MiB/s）、または `None` |
 
-速度を個別に測る場合は各関数を一度呼び、それぞれの基準値を設定します。RAM は瞬時値です。
+I/O 関数を個別に使う場合は、同じ関数を時間を空けて 2 回呼び出します。最初の呼び出しで基準値を記録し、`None` を返します。各関数の基準値は `Metrics.sample()` とは独立しています。ディスク、ネットワーク、PCIe の方向別速度には互換性のため `_mbps` という名前を残しています。単位は MiB/s（毎秒 1,048,576 バイト）です。RAM は瞬時値です。
 
 ## GPU の検出 {#gpu-discovery}
 

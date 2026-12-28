@@ -12,8 +12,8 @@ Import `aiz` from the [ai-z package](python.md#install-the-library). The propert
 | `cpu_max_core_pct` | Optional float | Busiest logical CPU in percent |
 | `ram` | Optional `RamUsage` | System memory |
 | `gpus` | List of `GpuTelemetry` | Per-device sensor readings |
-| `disk_read_mbps`, `disk_write_mbps` | Optional float | Disk read and write rates in MB/s |
-| `network_rx_mbps`, `network_tx_mbps` | Optional float | Network receive and transmit rates in MB/s |
+| `disk_read_mbps`, `disk_write_mbps` | Optional float | Disk read and write rates in MiB/s |
+| `network_rx_mbps`, `network_tx_mbps` | Optional float | Network receive and transmit rates in MiB/s |
 
 The return type is `MetricsSample`. In 0.5.1, `aiz.snapshot()` takes a fresh sample with the same keys. `aiz.to_dict(value)` converts an existing sample or individual record without polling. Both return JSON-compatible dictionaries with numeric values, vendor names such as `Nvidia` and `None` for missing or nonfinite readings. The CLI’s `--snapshot` uses a separate display format.
 
@@ -26,10 +26,10 @@ The return type is `MetricsSample`. In 0.5.1, `aiz.snapshot()` takes a fresh sam
 | `aiz.sample_cpu_cores()` | A dictionary mapping logical CPU indices to busy percentages. Each core starts at `None` and uses a separate baseline from `sample_cpu_max_core()`. |
 | `aiz.sample_cpu_temperatures()` | Available CPU package temperatures in °C, or an empty list |
 | `aiz.sample_ram()` | `RamUsage` with `used_gib`, `total_gib` and `used_pct`, or `None` |
-| `aiz.sample_disk_read()`, `aiz.sample_disk_write()` | Read or write rate in MB/s, or `None` |
-| `aiz.sample_network_rx()`, `aiz.sample_network_tx()` | Receive or transmit rate in MB/s, or `None` |
+| `aiz.sample_disk_read()`, `aiz.sample_disk_write()` | Read or write rate in MiB/s, or `None` |
+| `aiz.sample_network_rx()`, `aiz.sample_network_tx()` | Receive or transmit rate in MiB/s, or `None` |
 
-For individual rate functions, call each function once to establish its own baseline. RAM is an instantaneous reading.
+Call each individual I/O function twice with an interval between calls. The first call establishes its own baseline and returns `None`. The I/O functions use separate baselines from `Metrics.sample()`. The `_mbps` names for disk, network and directional PCIe rates are retained for compatibility. Their unit is MiB/s (1,048,576 bytes per second). RAM is instantaneous.
 
 ## GPU discovery
 

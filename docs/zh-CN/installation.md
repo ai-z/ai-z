@@ -44,13 +44,16 @@ tar -xzf ai-z-linux-amd64.tar.gz
 
 如提示缺少库，请检查是否有提供 `GLIBCXX_3.4.30` 的 `libstdc++.so.6` 以及 `libgcc_s.so.1`。GPU 指标和基准测试使用系统已安装的驱动。若旧版本没有便携包，或发行版使用 musl，请参阅[从源码构建](#build-from-source)。
 
-要从任意目录运行 `ai-z`，请将可执行文件复制到 `PATH` 中的目录。例如，若 `PATH` 包含 `~/.local/bin`，可执行以下命令。
+要在任意目录运行 `ai-z`，请将它安装到 `PATH` 中的目录。如果压缩包包含辅助程序 `ai-z-probe`，请将两个文件放在同一目录。AI-Z 通过该程序隔离 NVML 和旧版 ROCm SMI 调用。以 `~/.local/bin` 为例，运行以下命令。
 
 ```sh
 install -Dm755 ai-z-linux-amd64/ai-z "$HOME/.local/bin/ai-z"
+if [ -f ai-z-linux-amd64/ai-z-probe ]; then
+    install -Dm755 ai-z-linux-amd64/ai-z-probe "$HOME/.local/bin/ai-z-probe"
+fi
 ```
 
-更新时，下载新压缩包并重复上述步骤。
+更新时，请从同一个压缩包复制这两个文件。如果自己的程序链接了 `aiz-core`，请将配套的辅助程序放在可执行文件旁，或将 `AI_Z_PROBE_PATH` 设为该辅助程序的绝对路径。
 
 ## Windows {#windows}
 

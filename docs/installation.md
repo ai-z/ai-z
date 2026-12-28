@@ -44,13 +44,16 @@ tar -xzf ai-z-linux-amd64.tar.gz
 
 If you see a missing library error, check for `libstdc++.so.6` with `GLIBCXX_3.4.30` and `libgcc_s.so.1`. GPU metrics and benchmarks use the drivers installed on your system. For older releases without a portable archive or distributions that use musl, see [Build from source](#build-from-source).
 
-To run `ai-z` from any directory, copy the executable into a directory on your `PATH`. For example, if `~/.local/bin` is on your `PATH`, run
+To run `ai-z` from any directory, install it on your `PATH`. Keep `ai-z-probe` beside it if the archive includes the helper. AI-Z uses it to isolate NVML and legacy ROCm SMI calls. For `~/.local/bin`, run
 
 ```sh
 install -Dm755 ai-z-linux-amd64/ai-z "$HOME/.local/bin/ai-z"
+if [ -f ai-z-linux-amd64/ai-z-probe ]; then
+    install -Dm755 ai-z-linux-amd64/ai-z-probe "$HOME/.local/bin/ai-z-probe"
+fi
 ```
 
-To update, download the new archive and repeat the steps above.
+When updating, copy both files from the same archive. If you link `aiz-core` into your own program, put the matching helper beside your executable or set `AI_Z_PROBE_PATH` to its absolute path.
 
 ## Windows
 
