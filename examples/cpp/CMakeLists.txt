@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.17)
 project(aiz_sample LANGUAGES CXX)
 find_package(aiz CONFIG REQUIRED)
 
@@ -8,4 +8,25 @@ if (TARGET aiz::ai-z-probe)
   add_custom_command(TARGET sample POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       $<TARGET_FILE:aiz::ai-z-probe> $<TARGET_FILE_DIR:sample> VERBATIM)
+endif()
+
+option(WITH_LIBTORCH "Build the CUDA LibTorch sampling example" OFF)
+if (WITH_LIBTORCH)
+  find_package(Torch CONFIG REQUIRED)
+  find_package(CUDAToolkit REQUIRED)
+  find_package(Threads REQUIRED)
+  add_executable(torch-monitor torch_monitor.cpp)
+  target_link_libraries(torch-monitor PRIVATE aiz::sdk ${TORCH_LIBRARIES} CUDA::cudart Threads::Threads)
+endif()
+
+option(WITH_ONNXRUNTIME "Build the CPU ONNX Runtime session example" OFF)
+if (WITH_ONNXRUNTIME)
+  find_path(ORT_INCLUDE_DIR onnxruntime_cxx_api.h PATH_SUFFIXES onnxruntime/core/session)
+  find_library(ORT_LIBRARY onnxruntime)
+  if (NOT ORT_INCLUDE_DIR OR NOT ORT_LIBRARY)
+    message(FATAL_ERROR "Set ORT_INCLUDE_DIR and ORT_LIBRARY to your ONNX Runtime headers and library")
+  endif()
+  add_executable(ort-session ort_session.cpp)
+  target_include_directories(ort-session PRIVATE "${ORT_INCLUDE_DIR}")
+  target_link_libraries(ort-session PRIVATE aiz::sdk "${ORT_LIBRARY}")
 endif()

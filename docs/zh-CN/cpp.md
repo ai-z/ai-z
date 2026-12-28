@@ -60,3 +60,7 @@ GPU 采样器的生命周期应覆盖整个 metrics 对象。在 Windows 上请�
 设置 `BenchmarkFilter::device`、`gpu`、`backend` 或 `metrics` 来筛选项目。`listBenchmarks(filter)` 检查可用性。`benchmark(filter, progress, reportPath)` 运行选定项目。回调会在每次检查前收到从 1 开始的序号、项目总数、设备、指标和后端。抛出异常可取消执行。不可用的项目和失败的测量均带有错误信息。可选的 HTML 报告路径必须指向新文件。
 
 监测推理应用时，按 PCI 地址匹配 GPU，围绕应用自己的工作负载测量延迟。在设备空闲时运行硬件基准测试。若要使用应用自己的 ONNX 运行库执行 CPU MatMul 测试，请在首次探测前将 `AI_Z_ONNXRUNTIME_PATH` 设为该库的绝对路径。
+
+## 推理示例 {#inference-examples}
+
+使用已安装的 SDK 构建 `examples/cpp` 中的可选示例。使用支持 CUDA 的 LibTorch 和 CUDA 工具包，启用 `WITH_LIBTORCH` 后运行 `torch-monitor`，比较开启和关闭遥测时同步矩阵乘法的延迟。采样间隔为 250 ms，示例按 PCI 地址匹配首个可见的 CUDA 设备。若使用 ONNX Runtime，请启用 `WITH_ONNXRUNTIME` 并将 `ORT_INCLUDE_DIR` 和 `ORT_LIBRARY` 指向运行库的头文件目录和库文件。使用两个 2×2 浮点矩阵输入（`A`、`B`）和输出 `Y` 的 MatMul 模型运行 `ort-session matmul.onnx`。添加 `--cuda` 可验证禁用 CPU 回退的 CUDA 会话。

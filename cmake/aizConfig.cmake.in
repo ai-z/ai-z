@@ -1,6 +1,7 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
+find_dependency(Threads)
 if ("@AI_Z_SDK_FIND_SHADERC_CONFIG@")
   find_dependency(shaderc CONFIG)
 endif()

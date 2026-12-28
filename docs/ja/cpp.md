@@ -60,3 +60,7 @@ GPU サンプラーは metrics オブジェクトを使い終わるまで保持�
 `BenchmarkFilter::device`、`gpu`、`backend`、`metrics` を指定して項目を絞り込みます。`listBenchmarks(filter)` で利用可否を確認し、`benchmark(filter, progress, reportPath)` で実行します。コールバックは各項目の確認前に呼ばれ、1 から始まる番号、総数、デバイス、指標、バックエンドを受け取ります。例外を送出すると中止します。利用できない項目と失敗した測定にはエラー情報が付きます。任意の HTML レポートには新しいファイルパスを指定してください。
 
 推論アプリでは PCI アドレスで GPU を照合し、実際の処理の前後でレイテンシーを測ります。ハードウェアベンチマークはデバイスが空いているときに実行します。ONNX の CPU MatMul テストでアプリと同じランタイムを使うには、初回のランタイム検出前に `AI_Z_ONNXRUNTIME_PATH` にライブラリの絶対パスを設定します。
+
+## 推論のサンプル {#inference-examples}
+
+インストールした SDK を使い、`examples/cpp` のサンプルを追加でビルドできます。CUDA 対応 LibTorch と CUDA Toolkit を用意し、`WITH_LIBTORCH` を有効にして `torch-monitor` を実行します。最初の可視 CUDA デバイスを PCI アドレスで照合し、250 ms 間隔で計測した場合と計測しない場合の同期行列積のレイテンシーを比較します。ONNX Runtime を使う場合は `WITH_ONNXRUNTIME` を有効にし、`ORT_INCLUDE_DIR` と `ORT_LIBRARY` でヘッダーとライブラリを指定します。2×2 の浮動小数点入力 `A`、`B` と出力 `Y` を持つ MatMul モデルを用意して `ort-session matmul.onnx` を実行します。`--cuda` を追加すると CPU フォールバックを無効にした CUDA セッションを検証できます。

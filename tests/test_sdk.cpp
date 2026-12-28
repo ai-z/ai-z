@@ -30,6 +30,15 @@ TEST_CASE("Numeric SDK export preserves counter precision and missing values") {
   REQUIRE(row.at("engine_source") == "device");
 }
 
+TEST_CASE("Process JSON preserves Linux filesystem bytes and escapes control characters") {
+  aiz::UserProcess row;
+  row.cpu.name = "caf\xc3\xa9\xff";
+  row.cpu.cmdline = "arg\n\"\\";
+  const auto text = aiz::toJson(row);
+  REQUIRE(text.find(R"("name":"café\udcff")") != std::string::npos);
+  REQUIRE(text.find(R"("cmdline":"arg\n\"\\")") != std::string::npos);
+}
+
 TEST_CASE("Aggregate and individual rate calls retain their thread baselines") {
   const auto sample = [] {
     using namespace std::chrono_literals;

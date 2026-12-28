@@ -58,31 +58,27 @@ void describe(Fields& f, std::type_identity<NvmlTelemetry>) {
   f.write("decoder_util_pct", &NvmlTelemetry::decoderUtilPct);
   f.write("gpu_clock_mhz", &NvmlTelemetry::gpuClockMHz);
   f.write("mem_clock_mhz", &NvmlTelemetry::memClockMHz);
-  f.read("compute_capability", [](const NvmlTelemetry& t)
-                          -> std::optional<std::pair<unsigned, unsigned>> {
-    if (!t.smMajor) return {};
-    return std::pair{t.smMajor, t.smMinor};
-});
+  f.read("compute_capability", &NvmlTelemetry::computeCapability);
   f.read("multiprocessor_count", [](const NvmlTelemetry& t) -> std::optional<unsigned> {
     if (!t.multiprocessorCount) return {};
     return t.multiprocessorCount;
-});
+  });
   f.read("mem_transfer_rate_mts", [](const NvmlTelemetry& t) -> std::optional<unsigned> {
     if (!t.memTransferRateMHz) return {};
     return t.memTransferRateMHz;
-});
+  });
   f.read("mem_bus_width_bits", [](const NvmlTelemetry& t) -> std::optional<unsigned> {
     if (!t.memBusWidthBits) return {};
     return t.memBusWidthBits;
-});
+  });
   f.read("max_mem_bandwidth_gbps", [](const NvmlTelemetry& t) -> std::optional<double> {
     if (!t.maxMemBandwidthGBps) return {};
     return t.maxMemBandwidthGBps;
-});
+  });
   f.read("max_power_limit_watts", [](const NvmlTelemetry& t) -> std::optional<double> {
     if (!t.maxPowerLimitWatts) return {};
     return t.maxPowerLimitWatts;
-});
+  });
 }
 
 template<class Fields>
@@ -128,7 +124,7 @@ void describe(Fields& f, std::type_identity<GpuSensors>) {
   f.read("throttle_reason", [](const GpuSensors& t) -> std::optional<std::string> {
     if (t.throttleReason.empty()) return {};
     return t.throttleReason;
-});
+  });
   f.read("soc_clock_mhz", &GpuSensors::socClockMHz);
   f.read("fabric_clock_mhz", &GpuSensors::fabricClockMHz);
   f.read("dclk_mhz", &GpuSensors::dclkMHz);

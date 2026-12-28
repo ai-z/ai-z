@@ -53,6 +53,7 @@ wheel.packages = ["aiz"]
 "../src" = "core/src"
 "../third_party/level_zero" = "core/third_party/level_zero"
 "../third_party/onnxruntime" = "core/third_party/onnxruntime"
+"aiz/LICENSE-nlohmann-json" = "core/python/aiz/LICENSE-nlohmann-json"
 "../LICENSE" = "core/LICENSE"
 
 [tool.scikit-build.cmake.define]

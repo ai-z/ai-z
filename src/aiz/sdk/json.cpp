@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "record_fields.h"
+#include <aiz/snapshot/json_writer.h>
 #include <functional>
 #include <nlohmann/json.hpp>
 
@@ -43,16 +44,43 @@ Json record(const T& row) {
   return std::move(fields.object);
 }
 
-Json record(const UserProcess& v) {
-  Json j = Json::object();
-  j["pid"] = value(v.cpu.pid);
-  j["name"] = v.cpu.name;
-  j["cmdline"] = v.cpu.cmdline;
-  j["cpu_pct"] = value(v.cpu.cpuPct);
-  j["ram_bytes"] = value(v.cpu.ramBytes);
-  j["gpus"] = Json::array();
-  for (const auto& gpu : v.gpus) j["gpus"].push_back(record(gpu));
-  return j;
+// Python decodes /proc text with surrogateescape. Preserve each invalid
+// filesystem byte as a JSON escape so json.loads can recover it losslessly.
+std::string processText(const std::string& text) {
+  const auto escaped = json::escape(text);
+  std::string out = "\"";
+  constexpr char hex[] = "0123456789abcdef";
+  for (std::size_t i = 0; i < escaped.size();) {
+    const auto lead = static_cast<unsigned char>(escaped[i]);
+    if (lead < 0x80) {
+      out += escaped[i++];
+      continue;
+    }
+    unsigned length = 0;
+    if (lead >= 0xc2 && lead <= 0xdf) length = 2;
+    if (lead >= 0xe0 && lead <= 0xef) length = 3;
+    if (lead >= 0xf0 && lead <= 0xf4) length = 4;
+    bool valid = length && escaped.size() - i >= length;
+    for (unsigned j = 1; valid && j < length; ++j) {
+      const auto byte = static_cast<unsigned char>(escaped[i + j]);
+      valid = (byte & 0xc0) == 0x80;
+      if (j == 1) {
+        // Exclude overlong sequences, surrogates and values above U+10FFFF.
+        if (lead == 0xe0 || lead == 0xf0) valid &= byte >= (lead == 0xe0 ? 0xa0 : 0x90);
+        if (lead == 0xed || lead == 0xf4) valid &= byte <= (lead == 0xed ? 0x9f : 0x8f);
+      }
+    }
+    if (valid) {
+      out.append(escaped, i, length);
+      i += length;
+    } else {
+      out += "\\udc";
+      out += hex[lead >> 4];
+      out += hex[lead & 15];
+      ++i;
+    }
+  }
+  return out + '"';
 }
 
 Json record(const MetricsSample& v) {
@@ -79,7 +107,14 @@ std::string toJson(const GpuTelemetry& v) { return encode(v); }
 std::string toJson(const HardwareInfo& v) { return encode(v); }
 std::string toJson(const InferenceTelemetry& v) { return encode(v); }
 std::string toJson(const ProcessGpuUsage& v) { return encode(v); }
-std::string toJson(const UserProcess& v) { return encode(v); }
+std::string toJson(const UserProcess& v) {
+  Json row = {{"pid", v.cpu.pid}, {"cpu_pct", v.cpu.cpuPct}, {"ram_bytes", v.cpu.ramBytes},
+              {"gpus", Json::array()}};
+  for (const auto& gpu : v.gpus) row["gpus"].push_back(record(gpu));
+  auto text = row.dump();
+  text.pop_back();
+  return text + ",\"name\":" + processText(v.cpu.name) + ",\"cmdline\":" + processText(v.cpu.cmdline) + "}";
+}
 std::string toJson(const MetricsSample& v) { return encode(v); }
 
 std::string metricsSnapshotJson() { return toJson(Metrics{}.sample()); }

@@ -392,12 +392,17 @@ if (AI_Z_BUILD_SDK OR AI_Z_BUILD_WIN_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_L
 endif()
 
 if (AI_Z_BUILD_SDK)
+  find_package(Threads REQUIRED)
   add_library(aiz-sdk STATIC
     src/aiz/sdk/sampling.cpp src/aiz/sdk/inference.cpp
     src/aiz/sdk/json.cpp src/aiz/sdk/benchmarks.cpp)
   add_library(aiz::sdk ALIAS aiz-sdk)
+  if (TARGET ai-z-probe)
+    add_executable(aiz::ai-z-probe ALIAS ai-z-probe)
+    add_dependencies(aiz-sdk ai-z-probe)
+  endif()
   set_target_properties(aiz-sdk PROPERTIES EXPORT_NAME sdk POSITION_INDEPENDENT_CODE ON)
-  target_link_libraries(aiz-sdk PUBLIC aiz-core PRIVATE "$<BUILD_INTERFACE:nlohmann_json::nlohmann_json>")
+  target_link_libraries(aiz-sdk PUBLIC aiz-core Threads::Threads PRIVATE "$<BUILD_INTERFACE:nlohmann_json::nlohmann_json>")
 endif()
 
 if (AI_Z_BUILD_WIN_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
@@ -707,7 +712,10 @@ if (AI_Z_BUILD_SDK)
   install(DIRECTORY include/aiz DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" ${sdk_component}
     FILES_MATCHING PATTERN "*.h" PATTERN "tui" EXCLUDE PATTERN "app.h" EXCLUDE PATTERN "dyn" EXCLUDE)
   install(FILES "${AI_Z_GENERATED_DIR}/aiz/version.h" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/aiz" ${sdk_component})
-  install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}" ${sdk_component})
+  install(FILES LICENSE python/aiz/LICENSE-nlohmann-json DESTINATION "${CMAKE_INSTALL_DOCDIR}" ${sdk_component})
+  if (AI_Z_ONNXRUNTIME_INCLUDE_DIR)
+    install(FILES third_party/onnxruntime/LICENSE.onnxruntime DESTINATION "${CMAKE_INSTALL_DOCDIR}" ${sdk_component})
+  endif()
   if (AI_Z_ENABLE_LEVEL_ZERO AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     install(FILES third_party/level_zero/LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}"
       RENAME LICENSE-level-zero ${sdk_component})

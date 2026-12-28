@@ -4,6 +4,8 @@ Deliver a C++20 SDK that lets a Linux application collect, stream, serialize, an
 
 The first usable milestone is a CMake application that identifies its GPU and samples it around its own workload. Ship the installable target, Linux probe and a minimal sampling example as soon as aggregate and GPU session sampling are ready. Process sampling, inference parsing, JSON and benchmark parity can land incrementally.
 
+The [C++ SDK guide](docs/cpp.md) describes the implemented API and its installation.
+
 ## Starting point
 
 | Capability | What exists today | Work for parity |
@@ -35,7 +37,7 @@ Keep LibTorch and ONNX Runtime optional for SDK consumers. Let the application o
 - **LibTorch example.** Keep a tensor on the GPU and record inference latency alongside clock, power and PCIe readings when available. Match devices by PCI address on Linux and exercise a filtered or reordered `CUDA_VISIBLE_DEVICES` on a multi-GPU host. Compare latency with sampling off and on at a stated interval. This gives users a way to judge the cost of collecting the counters they need.
 - **ONNX Runtime example.** Keep the application's session alive across telemetry polls and a separate run of AI-Z's CPU MatMul benchmark. Point `AI_Z_ONNXRUNTIME_PATH` at the application's runtime before AI-Z first probes it. Verify the application's outputs before and after the benchmark. [Runtime loader](src/aiz/dyn/onnxruntime.cpp) · [CPU benchmark](src/aiz/bench/onnxruntime_bench.cpp)
 
-Two local Linux smoke tests provide a starting point. LibTorch 2.13.0+cu130 on an RTX 4060 Ti returned the expected tensor results before and after GPU sampling and an AI-Z CUDA PCIe benchmark. A separate ONNX Runtime 1.30.0 CPU session returned the expected matrix product before and after GPU telemetry and AI-Z's ONNX CPU benchmark. Repeat these checks against the installed SDK. Concurrent inference latency, reordered devices and ONNX GPU execution remain to be tested.
+Before implementing the SDK, two local Linux smoke tests provided a starting point. LibTorch 2.13.0+cu130 on an RTX 4060 Ti returned the expected tensor results before and after GPU sampling and an AI-Z CUDA PCIe benchmark. A separate ONNX Runtime 1.30.0 CPU session returned the expected matrix product before and after GPU telemetry and AI-Z's ONNX CPU benchmark. The installed SDK also passed with LibTorch using a UUID-filtered CUDA device and ONNX Runtime 1.30.0 with CPU and CUDA execution providers. The CUDA session disabled CPU fallback. The test machine has one NVIDIA GPU, so hardware verification of reordered CUDA ordinals still needs a multi-GPU host. [Runnable examples](examples/cpp)
 
 ## Release checks
 

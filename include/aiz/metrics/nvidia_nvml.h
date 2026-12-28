@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace aiz {
 
@@ -36,6 +37,11 @@ struct NvmlTelemetry : GpuDeviceCounters {
   double maxPowerLimitWatts = 0.0;
   unsigned int memBusWidthBits = 0;
   double maxMemBandwidthGBps = 0.0;
+
+  std::optional<std::pair<unsigned, unsigned>> computeCapability() const {
+    if (!smMajor) return {};
+    return std::pair{smMajor, smMinor};
+  }
 };
 
 struct NvmlPcieThroughput {

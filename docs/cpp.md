@@ -60,3 +60,7 @@ Pass response bodies from one server to `InferenceSampler::sample(metrics, slots
 Set `BenchmarkFilter::device`, `gpu`, `backend` or `metrics` to narrow the catalog. `listBenchmarks(filter)` checks availability. `benchmark(filter, progress, reportPath)` runs the selection. The callback receives the one-based index, total, device, metric and backend before each check. Throwing cancels the run. Unavailable entries and failed measurements carry an error. An optional HTML report path must be new.
 
 When sampling an inference application, match GPU readings by PCI address and take latency measurements around the application's own workload. Run hardware benchmarks during an idle interval. For the ONNX CPU MatMul benchmark, set `AI_Z_ONNXRUNTIME_PATH` to the application runtime's absolute library path before the first runtime probe.
+
+## Inference examples
+
+Build the optional examples in `examples/cpp` against the installed SDK. Enable `WITH_LIBTORCH` with a CUDA-enabled LibTorch distribution and CUDA toolkit. Run `torch-monitor` to compare synchronized matrix-product latency with and without telemetry at 250 ms intervals. The example matches the first visible CUDA device by PCI address. Enable `WITH_ONNXRUNTIME` with `ORT_INCLUDE_DIR` and `ORT_LIBRARY` pointing to your runtime. Run `ort-session matmul.onnx` with a float MatMul model accepting two 2×2 inputs named `A` and `B` and an output named `Y`. Append `--cuda` to test a CUDA session with CPU fallback disabled.
