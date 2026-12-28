@@ -21,65 +21,51 @@ jobs:
       - run: python -m playwright install --only-shell chromium
       - run: python -B docs/site/test_browser.py
 
-  build-linux:
-    name: Build (Linux)
+  release-tests:
+    name: Rehearse release uploads offline
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          submodules: true
+      - uses: actions/checkout@v4
+      - run: python3 -B packaging/test_release.py
 
-      - name: Install deps
+  build-linux:
+    name: Linux (${{ matrix.preset }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [minimal-cli, core-only]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CLI dependencies
+        if: matrix.preset == 'minimal-cli'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            cmake \
-            ninja-build \
-            pkg-config \
-            opencl-headers \
-            ocl-icd-opencl-dev \
-            libvulkan-dev \
-            libcurl4-openssl-dev \
-            nlohmann-json3-dev \
-            curl \
-            zip \
-            unzip \
-            tar
-
-      - name: Setup vcpkg
-        uses: lukka/run-vcpkg@v11
-
-      - name: Configure
-        run: |
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
-
-      - name: Build
-        run: cmake --build build -j
+          sudo apt-get install -y libcurl4-openssl-dev nlohmann-json3-dev
+      - run: cmake --preset ${{ matrix.preset }} -G Ninja
+      - run: cmake --build build/${{ matrix.preset }} --parallel 4
+      - run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure --no-tests=error
 
   build-windows:
-    name: Build (Windows)
-    runs-on: windows-2022
-
+    name: Windows (${{ matrix.target }} only)
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [CLI, GUI]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        if: matrix.target == 'GUI'
         with:
-          submodules: true
-
-      - name: Setup vcpkg
-        uses: lukka/run-vcpkg@v11
-
+          global-json-file: gui/win/global.json
+      - uses: lukka/run-vcpkg@v11
       - name: Configure
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
-            -DAI_Z_BUILD_WIN_GUI=OFF `
-            -DCMAKE_BUILD_TYPE=Release `
+          cmake -S . -B build -A x64 `
+            -DAI_Z_BUILD_CLI=${{ matrix.target == 'CLI' }} `
+            -DAI_Z_BUILD_WIN_GUI=${{ matrix.target == 'GUI' }} `
+            -DBUILD_TESTING=ON -DAI_Z_TEST_BACKEND=minitest `
             -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake"
-
-      - name: Build
-        run: cmake --build build --config Release
+      - run: cmake --build build --config Release --parallel 4
+      - run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
