@@ -463,14 +463,14 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
     const bool diskHistory = activity && !bars;
     const auto first = panels.size();
     if (diskHistory || training || enabled(cfg.showDiskRead, cfg.showDiskReadBars))
-      host(ViewMetric::DiskRead, "Disk Read", live.diskRead, "MB/s", history.diskRead, state.diskDevice);
+      host(ViewMetric::DiskRead, "Disk Read", live.diskRead, units::mebibytesPerSecond, history.diskRead, state.diskDevice);
     if (diskHistory || enabled(cfg.showDiskWrite, cfg.showDiskWriteBars))
-      host(ViewMetric::DiskWrite, "Disk Write", live.diskWrite, "MB/s", history.diskWrite, state.diskDevice);
+      host(ViewMetric::DiskWrite, "Disk Write", live.diskWrite, units::mebibytesPerSecond, history.diskWrite, state.diskDevice);
     const auto network = panels.size();
     if (enabled(cfg.showNetRx, cfg.showNetRxBars))
-      host(ViewMetric::NetworkRx, "Net RX", live.netRx, "MB/s", history.networkRx, state.netDevice);
+      host(ViewMetric::NetworkRx, "Net RX", live.netRx, units::mebibytesPerSecond, history.networkRx, state.netDevice);
     if (enabled(cfg.showNetTx, cfg.showNetTxBars))
-      host(ViewMetric::NetworkTx, "Net TX", live.netTx, "MB/s", history.networkTx, state.netDevice);
+      host(ViewMetric::NetworkTx, "Net TX", live.netTx, units::mebibytesPerSecond, history.networkTx, state.netDevice);
     if (!bars && !activity) return;
     const auto pair = [&](std::size_t start, std::size_t end, const std::string& name) {
       if (start == end) return;
@@ -550,8 +550,8 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
   // Windows can supply a system counter without per-adapter attribution.
   const bool systemPcie = !focus && live.pcieRx && live.pcieRx->label == "pdh";
   if (systemPcie) {
-    if (rx) host(ViewMetric::GpuPcieRx, "System PCIe RX", live.pcieRx, "MB/s", history.pcieRx, {});
-    if (tx) host(ViewMetric::GpuPcieTx, "System PCIe TX", live.pcieTx, "MB/s", history.pcieTx, {});
+    if (rx) host(ViewMetric::GpuPcieRx, "System PCIe RX", live.pcieRx, units::mebibytesPerSecond, history.pcieRx, {});
+    if (tx) host(ViewMetric::GpuPcieTx, "System PCIe TX", live.pcieTx, units::mebibytesPerSecond, history.pcieTx, {});
   } else if (rx || tx) {
     bool directional = false;
     std::size_t reporting = 0;
@@ -567,15 +567,15 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
         estimated |= gpu.pcieEstimated;
       } else {
         const std::string title = gpu.pcieEstimated ? "PCIe est. " : "PCIe ";
-        if (rx) add(ViewMetric::GpuPcieRx, title + "RX", gpu.pcieRxMBps, "MB/s", h ? &h->pcieRx : nullptr);
-        if (tx) add(ViewMetric::GpuPcieTx, title + "TX", gpu.pcieTxMBps, "MB/s", h ? &h->pcieTx : nullptr);
+        if (rx) add(ViewMetric::GpuPcieRx, title + "RX", gpu.pcieRxMBps, units::mebibytesPerSecond, h ? &h->pcieRx : nullptr);
+        if (tx) add(ViewMetric::GpuPcieTx, title + "TX", gpu.pcieTxMBps, units::mebibytesPerSecond, h ? &h->pcieTx : nullptr);
       }
     });
     if (directional) {
       const std::string title = estimated ? "Total PCIe est. " : "Total PCIe ";
       const auto scope = std::to_string(reporting) + "/" + std::to_string(gpus.size()) + " GPUs";
-      if (rx) host(ViewMetric::GpuPcieRx, title + "RX", live.pcieRx, "MB/s", history.pcieRx, scope);
-      if (tx) host(ViewMetric::GpuPcieTx, title + "TX", live.pcieTx, "MB/s", history.pcieTx, scope);
+      if (rx) host(ViewMetric::GpuPcieRx, title + "RX", live.pcieRx, units::mebibytesPerSecond, history.pcieRx, scope);
+      if (tx) host(ViewMetric::GpuPcieTx, title + "TX", live.pcieTx, units::mebibytesPerSecond, history.pcieTx, scope);
     }
   }
 
@@ -1206,7 +1206,7 @@ void drawChart(Frame& out, const DevicePage& page, int y, int height, const Pane
     if (room < 18) {
       value = wideText((rate > 0 && rate < 1 ? "<1" : fmt0(rate)) + (kb ? "K/s" : "M/s"));
     } else if (kb) {
-      value = wideText(rate > 0 && rate < 0.1 ? "<0.1 KB/s" : fmt1(rate) + " KB/s");
+      value = wideText(rate > 0 && rate < 0.1 ? "<0.1 KiB/s" : fmt1(rate) + " KiB/s");
     }
   }
   auto name = wideText(panel.title);
@@ -1231,7 +1231,7 @@ void drawChart(Frame& out, const DevicePage& page, int y, int height, const Pane
       drawLiveBar(out, page, line, current, maximum, ink);
     auto detail = wideText(panel.note.empty() ? panel.context : panel.note);
     if (current && panel.series && panel.unit != "%" && panel.metric != ViewMetric::GpuThrottled) {
-      auto scale = ioRate && maximum < 1 ? wideText(fmt0(maximum * 1024) + " KB/s")
+      auto scale = ioRate && maximum < 1 ? wideText(fmt0(maximum * 1024) + " KiB/s")
                                           : wideText(fmt0(convert(maximum)) + (panel.unit.empty() ? "" : " " + panel.unit));
       if (page.scaleWidth) {
         scale = clipToWidth(scale, page.scaleWidth - 1);
@@ -1437,9 +1437,8 @@ void drawGpuActivity(Frame& out, const DevicePage& page, const TimelineDevice& d
       if (row < end) field(row++, true, L"SM", "N/A", Style::Muted);
       else gpuFooter = "SM N/A";
     }
-    if (cfg.showVramBars && live.vramPercent() && lines >= 5) {
-      const auto free = std::max(0.0, *live.vramTotalGiB - *live.vramUsedGiB);
-      const auto capacity = fmt1(free) + " GiB free";
+    if (const auto free = live.vramFreeGiB(); cfg.showVramBars && free && lines >= 5) {
+      const auto capacity = fmt1(*free) + " GiB free";
       if (gpuFooter.empty()) gpuFooter = capacity;
       else if (gpuFooter.size() + 3 + capacity.size() <= static_cast<std::size_t>(room))
         gpuFooter += "   " + capacity;
@@ -1497,13 +1496,13 @@ void drawGpuActivity(Frame& out, const DevicePage& page, const TimelineDevice& d
   const auto rate = [&](std::optional<double> mbps) -> std::string {
     if (!mbps) return "N/A";
     const bool gb = *mbps >= 1000;
-    const double value = gb ? *mbps * (1024.0 * 1024.0 / 1e9) : *mbps;
+    const double value = gb ? units::toGigabytesPerSecond(*mbps) : *mbps;
     auto text = value > 0 && value < 0.1 ? "<0.1" : value < 100 ? fmt1(value) : fmt0(value);
     if (estimated && sensors < 13 && text.size() > 3)
       text = value < 0.1 ? "<.1" : fmt0(value);
     if (estimated) text = "~" + text;
     if (text.size() + 8 <= static_cast<std::size_t>(sensors)) text += " ";
-    return text + (gb ? "GB/s" : "MB/s");
+    return text + (gb ? "GB/s" : units::mebibytesPerSecond);
   };
   // In the shortest boxes the link uses the bottom border so both
   // directions still have a line of their own.

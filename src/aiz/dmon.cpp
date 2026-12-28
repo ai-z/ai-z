@@ -162,14 +162,13 @@ void metricFields(std::string_view selected, const GpuTelemetrySnapshot& gpu, co
       case 'm': {
         field(7, "used", "MiB", decimal(gpu.vramUsedGiB, 0, 1024));
         field(7, "total", "MiB", decimal(gpu.vramTotalGiB, 0, 1024));
-        const auto total = gpu.vramTotalGiB.value_or(0);
-        field(5, "vram", "%", total > 0 && std::isfinite(total) ? decimal(gpu.vramUsedGiB, 1, 100 / total) : "-");
+        field(5, "vram", "%", decimal(gpu.vramPercent(), 1));
         break;
       }
       case 't': {
         const auto total = gpu.pcieTotalGBps();
-        field(9, "rxpci", "MiB/s", decimal(gpu.pcieRxMBps, 1));
-        field(9, "txpci", "MiB/s", decimal(gpu.pcieTxMBps, 1));
+        field(9, "rxpci", units::mebibytesPerSecond, decimal(gpu.pcieRxMBps, 1));
+        field(9, "txpci", units::mebibytesPerSecond, decimal(gpu.pcieTxMBps, 1));
         field(7, "pcie", "GB/s", decimal(total, 3));
         field(3, "est", "-", !total ? "-" : gpu.pcieEstimated ? "1" : "0");
         break;

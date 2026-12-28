@@ -39,7 +39,7 @@ struct NvmlTelemetry : GpuDeviceCounters {
 };
 
 struct NvmlPcieThroughput {
-  // NVML reports PCIe throughput in KB/s. We return MB/s.
+  // Directional rates are MiB/s (historical names retained).
   double rxMBps = 0.0;
   double txMBps = 0.0;
 };

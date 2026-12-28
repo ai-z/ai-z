@@ -186,8 +186,8 @@ DeviceSnapshot gpuSnapshot(const GpuTelemetry& gpu) {
   if (gpu.pcieLinkGen) dev.pcie_gen = std::to_string(*gpu.pcieLinkGen);
   if (gpu.pcieLinkWidth) dev.pcie_width = std::to_string(*gpu.pcieLinkWidth);
   if (auto cap = gpu.pcieCapacityGBps()) dev.pcie_capacity = formatBandwidth(*cap, "GB/s");
-  if (gpu.pcieRxMBps) dev.pcie_rx = formatBandwidth(*gpu.pcieRxMBps, "MB/s");
-  if (gpu.pcieTxMBps) dev.pcie_tx = formatBandwidth(*gpu.pcieTxMBps, "MB/s");
+  if (gpu.pcieRxMBps) dev.pcie_rx = formatBandwidth(*gpu.pcieRxMBps, units::mebibytesPerSecond);
+  if (gpu.pcieTxMBps) dev.pcie_tx = formatBandwidth(*gpu.pcieTxMBps, units::mebibytesPerSecond);
   if (auto total = gpu.pcieTotalGBps()) dev.pcie_total = formatBandwidth(*total, "GB/s");
   if (auto status = gpu.pcieStatus(); !status.empty()) dev.pcie_status = status;
 
@@ -208,8 +208,8 @@ DeviceSnapshot gpuSnapshot(const GpuTelemetry& gpu) {
   }
   if (gpu.vramUsedGiB) dev.vram_used = formatGiB(*gpu.vramUsedGiB);
   if (gpu.vramTotalGiB) dev.vram_total = formatGiB(*gpu.vramTotalGiB);
-  if (gpu.vramUsedGiB && gpu.vramTotalGiB && *gpu.vramTotalGiB > 0) {
-    dev.vram_util = formatPercent(*gpu.vramUsedGiB / *gpu.vramTotalGiB * 100.0);
+  if (const auto occupancy = gpu.vramPercent()) {
+    dev.vram_util = formatPercent(*occupancy);
     dev.mem_util = dev.vram_util;  // Legacy JSON name for VRAM occupancy.
   }
   return dev;

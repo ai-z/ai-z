@@ -1,6 +1,7 @@
 #pragma once
 
 #include <aiz/metrics/collectors.h>
+#include <aiz/metrics/units.h>
 #include <aiz/platform/metrics/io.h>
 
 #include <chrono>
@@ -39,7 +40,7 @@ public:
         matched = true;
       }
       if (!matched) return {};
-      return Sample{bytes / (1024 * 1024) / seconds, "MiB/s", label};
+      return Sample{bytes / units::bytesPerMiB / seconds, units::mebibytesPerSecond, label};
     };
     return {rate(&platform::IoBytes::input), rate(&platform::IoBytes::output)};
   }

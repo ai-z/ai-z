@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "../src/aiz/dmon.h"
+#include "../src/aiz/snapshot/gpu_snapshot.h"
 #if defined(AI_Z_PLATFORM_LINUX)
 #include "../src/aiz/metrics/gpu_reader.h"
 #include <filesystem>
@@ -311,4 +312,45 @@ TEST_CASE("Intel dmon preserves units, missing engines and exact RAS counts acro
   REQUIRE(line.starts_with("2,0.0,-,-,-,-,12.5,-,-,101.2,0.0,-,-,500.0,-,9007199254740993,-,-,-,52,"
                            "PL1+thermal,clients,300.0,0,-,0,9007199254740993,"));
   REQUIRE(!std::getline(csv, line));
+}
+
+TEST_CASE("dmon and snapshot agree on idle, missing and inconsistent GPU readings") {
+  Options opts;
+  REQUIRE(parseArgs(opts, {"-c", "1", "-s", "mt", "--csv"}).empty());
+  std::ostringstream out, error;
+  auto read = [](unsigned id) {
+    GpuTelemetry gpu;
+    if (id == 1) return gpu;
+    gpu.memActivityPct = 8;
+    gpu.vramUsedGiB = id == 0 ? 0 : 9;
+    gpu.vramTotalGiB = 8;
+    gpu.pcieRxMBps = 1024;
+    gpu.pcieTxMBps = 0;
+    return gpu;
+  };
+  REQUIRE(monitor(opts, mixedGpus(), read, out, error) == 0);
+  REQUIRE(out.str() == "gpu,used[MiB],total[MiB],vram[%],rxpci[MiB/s],txpci[MiB/s],pcie[GB/s],est\n"
+                       "0,0,8192,0.0,1024.0,0.0,1.074,0\n"
+                       "1,-,-,-,-,-,-,-\n"
+                       "2,9216,8192,-,1024.0,0.0,1.074,0\n");
+  for (unsigned id = 0; id < 3; ++id) {
+    aiz::GpuTelemetry gpu;
+    static_cast<aiz::GpuSensors&>(gpu) = read(id);
+    const auto dev = aiz::gpuSnapshot(gpu);
+    REQUIRE(dev.vram_util == dev.mem_util);
+    if (id == 0) REQUIRE(dev.vram_util == "0%");
+    else REQUIRE(!dev.vram_util);
+    if (id == 1) {
+      REQUIRE(!dev.memory_activity);
+      REQUIRE(!dev.pcie_rx);
+    } else {
+      REQUIRE(dev.memory_activity == "8%");
+      REQUIRE(dev.pcie_rx == "1024.0 MiB/s");
+      REQUIRE(dev.pcie_tx == "0.0 MiB/s");
+    }
+    if (id == 2) {
+      REQUIRE(dev.vram_used == "9.0GiB");
+      REQUIRE(!dev.vram_free);
+    }
+  }
 }

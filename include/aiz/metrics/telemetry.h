@@ -17,7 +17,7 @@ inline std::optional<double> pcieLoadPct(const GpuSensors& gpu) {
   double rate = -1;
   for (const auto value : {gpu.pcieRxMBps, gpu.pcieTxMBps}) {
     if (value && std::isfinite(*value) && *value >= 0)
-      rate = std::max(rate, *value * (1024.0 * 1024.0 / 1e9));
+      rate = std::max(rate, units::toGigabytesPerSecond(*value));
   }
   // With only a combined reading, half the total is a lower bound on
   // the busier direction. Mark the resulting percentage as an estimate.

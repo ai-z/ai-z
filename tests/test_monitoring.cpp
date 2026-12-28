@@ -64,7 +64,7 @@ struct Monitor {
       gpu.pcieRxMBps = i ? 100 : 5;
       gpu.gpuClockMHz = i ? 1234 : 1700;
     }
-    state.latest.pcieRx = Sample{105, "MB/s", ""};
+    state.latest.pcieRx = Sample{105, "MiB/s", ""};
   }
 };
 
@@ -352,7 +352,7 @@ TEST_CASE("GPU focus follows the user across dashboards and the process filter")
   ui.devices(2);
   ui.sample(1);
   ui.openSaved();
-  REQUIRE(sameRow(ui.screen(), L"Total PCIe RX", L"105.0 MB/s"));
+  REQUIRE(sameRow(ui.screen(), L"Total PCIe RX", L"105.0 MiB/s"));
   ui.key(Command::ViewOverview);
   ui.key(Command::CycleGpu);
   ui.key(Command::CycleGpu);
@@ -369,7 +369,7 @@ TEST_CASE("GPU focus follows the user across dashboards and the process filter")
   REQUIRE(sameRow(text, L"Power", L"130.0 W"));
   REQUIRE(sameRow(text, L"Temp", L"60.0 C"));
   REQUIRE(sameRow(text, L"VRAM", L"25.0 %"));
-  REQUIRE(sameRow(text, L"PCIe RX", L"100.0 MB/s"));
+  REQUIRE(sameRow(text, L"PCIe RX", L"100.0 MiB/s"));
   REQUIRE(text.find(L"GPU 0") == std::wstring::npos);
   REQUIRE(text.find(L"Total PCIe") == std::wstring::npos);
 
@@ -410,7 +410,7 @@ TEST_CASE("Absent and single GPUs have no selector and never borrow a PCIe readi
       REQUIRE(!ui.state.selectedGpu());
       const auto text = ui.screen();
       REQUIRE(text.find(L"[Tab]") == std::wstring::npos);
-      REQUIRE(text.find(L"105.0 MB/s") == std::wstring::npos);
+      REQUIRE(text.find(L"105.0 MiB/s") == std::wstring::npos);
       if (!count) REQUIRE(text.find(L"GPU 0") == std::wstring::npos);
     }
   }
@@ -420,13 +420,13 @@ TEST_CASE("System-wide PCIe counters stay labeled and do not follow a selected a
   Monitor ui;
   ui.devices(2);
   for (auto& gpu : ui.state.latest.gpus) gpu.pcieRxMBps.reset();
-  ui.state.latest.pcieRx = Sample{72, "MB/s", "pdh"};
+  ui.state.latest.pcieRx = Sample{72, "MiB/s", "pdh"};
   ui.sample(1);
   ui.openSaved();
-  REQUIRE(sameRow(ui.screen(), L"System PCIe RX", L"72.0 MB/s"));
+  REQUIRE(sameRow(ui.screen(), L"System PCIe RX", L"72.0 MiB/s"));
   ui.key(Command::CycleGpu);
   REQUIRE(sameRow(ui.screen(), L"PCIe RX", L"N/A"));
-  REQUIRE(ui.screen().find(L"72.0 MB/s") == std::wstring::npos);
+  REQUIRE(ui.screen().find(L"72.0 MiB/s") == std::wstring::npos);
 }
 
 TEST_CASE("Activity fits four GPUs at 80x24 and pages before shrinking either history below two rows") {
@@ -527,16 +527,16 @@ TEST_CASE("Compact I/O timelines share scales and follow the frozen CPU and GPU 
   ui.devices(1);
   ui.size = {80, 24};
   auto& live = ui.state.latest;
-  live.diskRead = Sample{50, "MB/s", ""};
-  live.diskWrite = Sample{25, "MB/s", ""};
-  live.netRx = Sample{2.5 / 1024, "MB/s", ""};
-  live.netTx = Sample{1.25 / 1024, "MB/s", ""};
+  live.diskRead = Sample{50, "MiB/s", ""};
+  live.diskWrite = Sample{25, "MiB/s", ""};
+  live.netRx = Sample{2.5 / 1024, "MiB/s", ""};
+  live.netTx = Sample{1.25 / 1024, "MiB/s", ""};
   live.cpu = Sample{10, "%", ""};
   ui.sample(0);
   ui.key(Command::ViewTimelines);
   auto text = ui.screen();
-  REQUIRE(sameRow(text, L"Disk Read", L"50.0 MB/s"));
-  REQUIRE(sameRow(text, L"Disk Write", L"25.0 MB/s"));
+  REQUIRE(sameRow(text, L"Disk Read", L"50.0 MiB/s"));
+  REQUIRE(sameRow(text, L"Disk Write", L"25.0 MiB/s"));
   REQUIRE(text.find(L"Net RX") == text.npos);
   REQUIRE(text.find(L"Net TX") == text.npos);
   REQUIRE(ui.frame.at(29, 18).ch == L'╴');
@@ -544,7 +544,7 @@ TEST_CASE("Compact I/O timelines share scales and follow the frozen CPU and GPU 
   REQUIRE(ui.dots(79, 18, 2) == 4);
   REQUIRE(ui.dots(79, 20, 2) == 2);
   REQUIRE(ui.frame.at(79, 19).underline);
-  live.diskRead = Sample{0, "MB/s", ""};
+  live.diskRead = Sample{0, "MiB/s", ""};
   live.diskWrite.reset();
   live.cpu = Sample{20, "%", ""};
   ui.sample(2);
@@ -557,7 +557,7 @@ TEST_CASE("Compact I/O timelines share scales and follow the frozen CPU and GPU 
   ui.key(Command::ZoomIn);
   text = ui.screen();
   REQUIRE(sameRow(text, L"Usage", L"10.0 %"));
-  REQUIRE(sameRow(text, L"Disk Write", L"25.0 MB/s"));
+  REQUIRE(sameRow(text, L"Disk Write", L"25.0 MiB/s"));
   REQUIRE(ui.dots(76, 20, 2) == 2);
   REQUIRE(ui.frame.at(76, 21).style == static_cast<std::uint16_t>(Style::FooterActive));
   ui.size = {120, 40};
@@ -569,26 +569,26 @@ TEST_CASE("Compact I/O timelines share scales and follow the frozen CPU and GPU 
 TEST_CASE("Network histories are opt-in and H. Bars keeps both live network rates") {
   Monitor ui;
   ui.cfg.showNetRx = ui.cfg.showNetTx = true;
-  ui.state.latest.netRx = Sample{15, "MB/s", ""};
-  ui.state.latest.netTx = Sample{10, "MB/s", ""};
+  ui.state.latest.netRx = Sample{15, "MiB/s", ""};
+  ui.state.latest.netTx = Sample{10, "MiB/s", ""};
   ui.sample(0);
   ui.key(Command::ViewTimelines);
   const auto activity = ui.screen();
   REQUIRE(activity.find(L"Net RX") == activity.npos);
   REQUIRE(activity.find(L"Net TX") == activity.npos);
   ui.key(Command::ViewCustom);
-  REQUIRE(sameRow(ui.screen(), L"Net RX", L"15.0 MB/s"));
-  REQUIRE(sameRow(ui.screen(), L"Net TX", L"10.0 MB/s"));
+  REQUIRE(sameRow(ui.screen(), L"Net RX", L"15.0 MiB/s"));
+  REQUIRE(sameRow(ui.screen(), L"Net TX", L"10.0 MiB/s"));
   ui.openSaved();
-  REQUIRE(sameRow(ui.screen(), L"Net RX", L"15.0 MB/s"));
-  REQUIRE(sameRow(ui.screen(), L"Net TX", L"10.0 MB/s"));
+  REQUIRE(sameRow(ui.screen(), L"Net RX", L"15.0 MiB/s"));
+  REQUIRE(sameRow(ui.screen(), L"Net TX", L"10.0 MiB/s"));
 }
 
 TEST_CASE("Short terminals fit both disk histories and expand them on resize") {
   Monitor ui;
   ui.size = {80, 8};
-  ui.state.latest.diskRead = Sample{50, "MB/s", ""};
-  ui.state.latest.diskWrite = Sample{25, "MB/s", ""};
+  ui.state.latest.diskRead = Sample{50, "MiB/s", ""};
+  ui.state.latest.diskWrite = Sample{25, "MiB/s", ""};
   ui.sample(0);
   ui.key(Command::ViewTimelines);
   ui.key(Command::Down);
@@ -627,7 +627,7 @@ TEST_CASE("H. Bars aligns four GPU boxes with Timelines and shows current percen
   REQUIRE(text.find(L"100%") != text.npos);
   REQUIRE(text.find(L"Now") == text.npos);
   REQUIRE(text.find(L"PCIe Gen4 x16") != text.npos);
-  REQUIRE(sameRow(text, L"TX", L"4.0 MB/s"));
+  REQUIRE(sameRow(text, L"TX", L"4.0 MiB/s"));
   for (int i = 0; i < 4; ++i) {
     const int top = 3 + i * 5;
     REQUIRE(text.find(L"▾ GPU " + std::to_wstring(i)) != text.npos);
@@ -668,10 +668,10 @@ TEST_CASE("H. Bars fits GPU details, CPU with RAM, and I/O at 80x24") {
   live.cpuMax = Sample{80, "%", ""};
   live.ramPct = Sample{65, "%", ""};
   for (unsigned i = 0; i < 16; ++i) live.cpuCores.push_back({0, i, double(i)});
-  live.diskRead = Sample{80, "MB/s", ""};
-  live.diskWrite = Sample{40, "MB/s", ""};
-  live.netRx = Sample{4.0 / 1024, "MB/s", ""};
-  live.netTx = Sample{2.0 / 1024, "MB/s", ""};
+  live.diskRead = Sample{80, "MiB/s", ""};
+  live.diskWrite = Sample{40, "MiB/s", ""};
+  live.netRx = Sample{4.0 / 1024, "MiB/s", ""};
+  live.netTx = Sample{2.0 / 1024, "MiB/s", ""};
   ui.sample(0);
   ui.key(Command::ViewCustom);
   const auto text = ui.screen();
@@ -682,12 +682,12 @@ TEST_CASE("H. Bars fits GPU details, CPU with RAM, and I/O at 80x24") {
   REQUIRE(text.find(L"▾ CPU") < text.find(L"│ RAM"));
   REQUIRE(text.find(L"│ RAM") < text.find(L"▾ I/O"));
   REQUIRE(sameRow(text, L"RAM", L"65.0 %"));
-  REQUIRE(sameRow(text, L"Disk Read", L"80.0 MB/s"));
-  REQUIRE(sameRow(text, L"Disk Write", L"40.0 MB/s"));
-  REQUIRE(sameRow(text, L"Net RX", L"4.0 KB/s"));
-  REQUIRE(sameRow(text, L"Net TX", L"2.0 KB/s"));
-  REQUIRE(sameRow(text, L"Disk Write", L"100 MB/s"));
-  REQUIRE(sameRow(text, L"Net TX", L"5 KB/s"));
+  REQUIRE(sameRow(text, L"Disk Read", L"80.0 MiB/s"));
+  REQUIRE(sameRow(text, L"Disk Write", L"40.0 MiB/s"));
+  REQUIRE(sameRow(text, L"Net RX", L"4.0 KiB/s"));
+  REQUIRE(sameRow(text, L"Net TX", L"2.0 KiB/s"));
+  REQUIRE(sameRow(text, L"Disk Write", L"100 MiB/s"));
+  REQUIRE(sameRow(text, L"Net TX", L"5 KiB/s"));
   // Equal fractions of different scales fill the same number of cells.
   for (int x = 30; x < 67; ++x) {
     REQUIRE(ui.frame.at(x, 17).ch == (x < 60 ? L'▆' : L'·'));
@@ -825,14 +825,14 @@ TEST_CASE("I/O directions respect H. Bars settings without changing Timelines") 
   Monitor ui;
   ui.cfg.showDiskWriteBars = ui.cfg.showNetRxBars = false;
   ui.cfg.showDiskRead = ui.cfg.showNetRx = ui.cfg.showRam = true;
-  ui.state.latest.diskRead = Sample{0, "MB/s", ""};
+  ui.state.latest.diskRead = Sample{0, "MiB/s", ""};
   ui.sample(0);
   ui.key(Command::ViewCustom);
   for (int i = 0; i < 2; ++i) {
     if (i) ui.key(Command::CyclePreset);
     const auto text = ui.screen();
     REQUIRE(text.find(L"▾ I/O") != text.npos);
-    REQUIRE(sameRow(text, L"Disk Read", L"0.0 MB/s"));
+    REQUIRE(sameRow(text, L"Disk Read", L"0.0 MiB/s"));
     REQUIRE(sameRow(text, L"Net TX", L"N/A"));
     REQUIRE(text.find(L"Disk Write") == text.npos);
     REQUIRE(text.find(L"Net RX") == text.npos);
@@ -932,15 +932,15 @@ TEST_CASE("Activity follows the selected GPU and poll for PCIe generation, lanes
   const auto current = ui.screen();
   REQUIRE(current.find(L"GPU 0") == std::wstring::npos);
   REQUIRE(sameRow(current, L"PCIe", L"Gen1 x4"));
-  REQUIRE(sameRow(current, L"RX", L"~128 MB/s"));
+  REQUIRE(sameRow(current, L"RX", L"~128 MiB/s"));
   REQUIRE(sameRow(current, L"TX", L"~1.1 GB/s"));
   REQUIRE(current.find(L"┄┄┄┄") != std::wstring::npos);
   ui.key(Command::Toggle);
   ui.key(Command::Left);
   const auto past = ui.screen();
   REQUIRE(sameRow(past, L"PCIe", L"Gen4 x8"));
-  REQUIRE(sameRow(past, L"RX", L"12.5 MB/s"));
-  REQUIRE(sameRow(past, L"TX", L"0.0 MB/s"));
+  REQUIRE(sameRow(past, L"RX", L"12.5 MiB/s"));
+  REQUIRE(sameRow(past, L"TX", L"0.0 MiB/s"));
   REQUIRE(past.find(L"~") == std::wstring::npos);
   ui.key(Command::CyclePreset);
   REQUIRE(ui.screen().find(L"Gen4 x8") != std::wstring::npos);
@@ -1117,7 +1117,7 @@ TEST_CASE("PCIe overlay preserves gaps, idle and combined-only samples without b
   gpu.pcieLinkGen = 1;
   gpu.pcieLinkWidth = 4;
   gpu.utilPct = 25;
-  ui.state.latest.pcieRx = Sample{1000, "MB/s", "pdh"};
+  ui.state.latest.pcieRx = Sample{1000, "MiB/s", "pdh"};
   ui.sample(0);
   gpu.pcieCombinedGBps = 1.5;
   ui.sample(1);
@@ -1483,10 +1483,10 @@ TEST_CASE("A larger timeline scale survives zoom and history wrap") {
   ui.cfg.showCpu = ui.cfg.showCpuHot = false;
   ui.cfg.showDiskRead = true;
   ui.openSaved();
-  ui.state.latest.diskRead = Sample{120, "MB/s", ""};
+  ui.state.latest.diskRead = Sample{120, "MiB/s", ""};
   ui.sample(0);
-  REQUIRE(ui.screen().find(L"Scale 0–200 MB/s") != std::wstring::npos);
-  ui.state.latest.diskRead = Sample{25, "MB/s", ""};
+  REQUIRE(ui.screen().find(L"Scale 0–200 MiB/s") != std::wstring::npos);
+  ui.state.latest.diskRead = Sample{25, "MiB/s", ""};
   for (int i = 1; i <= 62; ++i) ui.sampleMs(i * 500);
   ui.key(Command::ZoomIn);
   ui.screen();
@@ -1704,8 +1704,8 @@ TEST_CASE("Overview separates live GPU, CPU and disk histories from DMON and the
   ui.devices(2);
   ui.state.gpuDeviceNames = {"Card A", "Card B"};
   ui.state.latest.cpu = Sample{12, "%", ""};
-  ui.state.latest.diskRead = Sample{35, "MB/s", ""};
-  ui.state.latest.diskWrite = Sample{23, "MB/s", ""};
+  ui.state.latest.diskRead = Sample{35, "MiB/s", ""};
+  ui.state.latest.diskWrite = Sample{23, "MiB/s", ""};
   ui.state.latest.gpus[0].pcieTxMBps = 20;
   ui.state.latest.gpus[1].pcieTxMBps = 90;
   ui.state.customGpuProcesses = {
@@ -1972,8 +1972,8 @@ TEST_CASE("Overview disk and inference scales survive a peak leaving the window"
     const double value = i == 0 ? 120 : 25;
     server.generation = value;
     auto& host = ui.state.latest;
-    host.diskRead = Sample{value, "MB/s", ""};
-    host.diskWrite = Sample{2., "MB/s", ""};
+    host.diskRead = Sample{value, "MiB/s", ""};
+    host.diskWrite = Sample{2., "MiB/s", ""};
     ui.sampleMs(i * 500);
     if (i != 1 && i != 122) continue;
     const auto text = ui.screen();

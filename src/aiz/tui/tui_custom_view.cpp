@@ -136,8 +136,8 @@ Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
       return gpu && gpu->eccUncorrectable ? text(std::to_string(*gpu->eccUncorrectable)) : Reading{};
     case ViewMetric::GpuEccDeferred:
       return gpu && gpu->eccDeferred ? text(std::to_string(*gpu->eccDeferred)) : Reading{};
-    case ViewMetric::GpuPcieRx: return gpu ? number(gpu->pcieRxMBps, "MB/s") : Reading{};
-    case ViewMetric::GpuPcieTx: return gpu ? number(gpu->pcieTxMBps, "MB/s") : Reading{};
+    case ViewMetric::GpuPcieRx: return gpu ? number(gpu->pcieRxMBps, units::mebibytesPerSecond) : Reading{};
+    case ViewMetric::GpuPcieTx: return gpu ? number(gpu->pcieTxMBps, units::mebibytesPerSecond) : Reading{};
     case ViewMetric::GpuPcieLink: return gpu ? text(pcieLinkText(*gpu)) : Reading{};
     case ViewMetric::GpuPcieCapacity: return gpu ? number(gpu->pcieCapacityGBps(), "GB/s") : Reading{};
     case ViewMetric::GpuPcieTotal: return gpu ? number(gpu->pcieTotalGBps(), "GB/s") : Reading{};
@@ -415,10 +415,10 @@ void paintWidget(const CustomCanvas& canvas, const TuiState& state, const Config
   auto heading = title;
   if (gpuChart && binding.gpu < state.latest.gpus.size()) {
     const auto& gpu = state.latest.gpus[binding.gpu];
-    if (gpu.vramUsedGiB && gpu.vramTotalGiB && *gpu.vramTotalGiB > 0) {
+    if (const auto free = gpu.vramFreeGiB()) {
       const auto memory = numberText(*gpu.vramUsedGiB) + L"/" + numberText(*gpu.vramTotalGiB, "GiB");
       if (!appendIfFits(heading, L"VRAM " + memory, w)) appendIfFits(heading, memory, w);
-      appendIfFits(heading, numberText(std::max(0., *gpu.vramTotalGiB - *gpu.vramUsedGiB)) + L" free", w);
+      appendIfFits(heading, numberText(*free) + L" free", w);
     }
     if (binding.gpu < state.gpuDeviceNames.size()) appendIfFits(heading, wideText(state.gpuDeviceNames[binding.gpu]), w);
   }

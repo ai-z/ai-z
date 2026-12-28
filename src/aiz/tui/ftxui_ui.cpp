@@ -1083,12 +1083,12 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         for (unsigned int i = 0; i < 8; ++i) {
           cpuCores.push_back({0, i, maxBusy * (1.0 - i / 10.0)});
         }
-        diskRead = Sample{dbgDiskR.next(), "MB/s", ""};
-        diskWrite = Sample{dbgDiskW.next(), "MB/s", ""};
-        netRx = Sample{dbgNetRx.next(), "MB/s", ""};
-        netTx = Sample{dbgNetTx.next(), "MB/s", ""};
-        pcieRx = Sample{dbgPcieRx.next(), "MB/s", "debug"};
-        pcieTx = Sample{dbgPcieTx.next(), "MB/s", "debug"};
+        diskRead = Sample{dbgDiskR.next(), units::mebibytesPerSecond, ""};
+        diskWrite = Sample{dbgDiskW.next(), units::mebibytesPerSecond, ""};
+        netRx = Sample{dbgNetRx.next(), units::mebibytesPerSecond, ""};
+        netTx = Sample{dbgNetTx.next(), units::mebibytesPerSecond, ""};
+        pcieRx = Sample{dbgPcieRx.next(), units::mebibytesPerSecond, "debug"};
+        pcieTx = Sample{dbgPcieTx.next(), units::mebibytesPerSecond, "debug"};
 
         const double totalRam = readRamTotalGiB().value_or(16.0);
         const double ramPctV = dbgRamPct.next();
@@ -1213,8 +1213,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         gpuSampler.snapshot(gpuTel, pcie);
 
         if (pcie) {
-          pcieRx = Sample{pcie->rxMBps, "MB/s", pcie->source};
-          pcieTx = Sample{pcie->txMBps, "MB/s", pcie->source};
+          pcieRx = Sample{pcie->rxMBps, units::mebibytesPerSecond, pcie->source};
+          pcieTx = Sample{pcie->txMBps, units::mebibytesPerSecond, pcie->source};
         }
       }
       
