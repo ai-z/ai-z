@@ -33,7 +33,7 @@ TEST_CASE("NVML device counters fail independently in one-shot and streaming rea
   } cleanup{path};
   std::ofstream(path) << "none";
   REQUIRE(nvmlGpuCount() == 1);
-  metrics::GpuSamplingSession session(GpuInventory{1, {}});
+  metrics::GpuSamplingSession session(GpuInventory{detectNvmlAdapters(), {}});
   for (const char* fail : {"none", "util", "memory", "power", "temp", "zero", "none"}) {
     std::ofstream(path) << fail;
     auto missing = [&](std::string_view field) { return field == fail || field == omitted; };

@@ -264,7 +264,7 @@ TEST_CASE("Mixed GPU inventory and AMD process samples use PCI addresses and dis
   REQUIRE(inventory.device(1)->pciSlotName == "0000:07:00.0");
   REQUIRE(inventory.device(2)->pciSlotName == "0000:01:00.0");
   REQUIRE(!inventory.device(3));
-  aiz::AmdProcessSampler sampler(inventory.drm, inventory.nvmlCount);
+  aiz::AmdProcessSampler sampler(inventory.drm, inventory.nvmlCount());
   fs::create_directories(proc.root / "123/fd");
   for (auto fd : {"3", "4", "5", "6", "7"})
     fs::create_symlink("/dev/dri/renderD128", proc.root / "123/fd" / fd);
@@ -321,7 +321,7 @@ TEST_CASE("ROCm version comes from the selected distribution and excludes packag
 
 TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable backends") {
   const auto gpu = radeon("0000:07:00.0");
-  const auto tests = aiz::makeGpuBenchmarks(1, {1, {gpu}}, 2);
+  const auto tests = aiz::makeGpuBenchmarks(1, {1, {gpu}});
   unsigned hip = 0, portable = 0;
   for (const auto& test : tests) {
     const auto name = test.benchmark->name();
@@ -333,7 +333,7 @@ TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable
   REQUIRE(portable == 18);
 #if defined(AI_Z_ENABLE_HIP)
   REQUIRE(hip == 12);
-  for (const auto& test : aiz::makeGpuBenchmarks(0, {0, {radeon("bad-slot")}}, 1)) {
+  for (const auto& test : aiz::makeGpuBenchmarks(0, {0, {radeon("bad-slot")}})) {
     if (test.backend != "ROCm") continue;
     REQUIRE(test.version.empty());
     REQUIRE(!test.benchmark->isAvailable());
@@ -353,7 +353,7 @@ TEST_CASE("AMD benchmarks include the runtime-loaded ROCm HIP suite and portable
   for (unsigned i = 0; i < inventory.size(); ++i) {
     const auto* device = inventory.device(i);
     if (!device || device->vendor != aiz::GpuVendor::Amd) continue;
-    auto suite = aiz::makeGpuBenchmarks(i, inventory, inventory.size());
+    auto suite = aiz::makeGpuBenchmarks(i, inventory);
     unsigned passed = 0;
     for (const auto& test : suite) {
       if (test.backend != "ROCm" || !test.benchmark->isAvailable()) continue;

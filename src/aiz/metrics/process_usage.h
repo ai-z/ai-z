@@ -25,7 +25,7 @@ std::vector<UserProcess> joinProcesses(std::vector<CpuProcessInfo> processes,
 class UserProcessSampler {
 public:
   explicit UserProcessSampler(const GpuInventory& inventory = detectGpus())
-      : amd_(inventory.drm, inventory.nvmlCount), nvidia_(inventory.nvmlCount > 0) {}
+      : amd_(inventory.drm, inventory.nvmlCount()), nvidia_(inventory.nvmlCount() > 0) {}
   std::vector<UserProcess> sample(bool withGpu = true);
   void resetGpu() { amd_.reset(); }
 

@@ -10,7 +10,7 @@ namespace aiz {
 // Shared catalog for the TUI and report. Runtime ordinals belong to
 // individual backends and may differ from the displayed GPU number.
 using GpuBenchmarks = std::vector<BenchSpec>;
-GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, unsigned gpuCount);
+GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory);
 
 namespace bench {
 

@@ -193,45 +193,45 @@ static std::vector<DxgiGpuInfo> probeDxgiGpus() {
   return gpus;
 }
 
-std::vector<metrics::WindowsAdapter> windowsNvmlAdapters(unsigned count) {
-  std::vector<metrics::WindowsAdapter> result(count);
-  if (!count) return result;
+static GpuInventory inventoryFor(const std::vector<DxgiGpuInfo>& gpus) {
+  auto nvidia = detectNvmlAdapters();
+  std::vector<LinuxGpuDevice> adapters(gpus.size());
   using Slot = std::array<unsigned, 3>;
-  std::map<Slot, std::vector<unsigned>> nvml;
-  std::map<Slot, std::vector<metrics::WindowsAdapter>> windows;
-  for (unsigned i = 0; i < count; ++i) {
-    const auto pci = bench::parsePciAddress(readNvmlPciBusIdForGpu(i).value_or(""));
-    if (pci) nvml[{(*pci)[1], (*pci)[2], (*pci)[3]}].push_back(i);
+  std::map<Slot, std::vector<unsigned>> nvmlSlots, dxgiSlots;
+  for (unsigned i = 0; i < nvidia.size(); ++i) {
+    const auto pci = bench::parsePciAddress(nvidia[i].pciSlotName);
+    if (pci) nvmlSlots[{(*pci)[1], (*pci)[2], (*pci)[3]}].push_back(i);
   }
-  for (const auto& adapter : probeDxgiGpus()) {
-    if (!adapter.adapterLuid || adapter.vendorId != 0x10de) continue;
-    LUID luid{adapter.adapterLuid->lowPart, adapter.adapterLuid->highPart};
-    if (const auto slot = queryWindowsAdapterAddress(luid))
-      windows[*slot].push_back({bench::readLuid(&luid), adapter.dedicatedBytes});
-  }
-  for (const auto& [slot, indices] : nvml) {
-    const auto matched = windows.find(slot);
-    if (indices.size() == 1 && matched != windows.end() && matched->second.size() == 1)
-      result[indices.front()] = matched->second.front();
-  }
-  return result;
-}
-
-GpuInventory detectGpus() {
-  std::vector<LinuxGpuDevice> adapters;
-  for (const auto& info : probeDxgiGpus()) {
-    LinuxGpuDevice device;
+  for (unsigned i = 0; i < gpus.size(); ++i) {
+    const auto& info = gpus[i];
+    auto& device = adapters[i];
+    device.index = i;
     device.vendor = bench::gpuVendor(info.vendorId);
     device.name = info.name;
     device.dedicatedBytes = info.dedicatedBytes;
-    if (info.adapterLuid) {
-      const auto luid = *info.adapterLuid;
-      device.luid = (static_cast<std::uint64_t>(luid.highPart) << 32) | luid.lowPart;
-      if (device.vendor == GpuVendor::Intel) device.pciSlotName = intelPciForLuid(*device.luid);
+    if (!info.adapterLuid) continue;
+    LUID luid{info.adapterLuid->lowPart, info.adapterLuid->highPart};
+    device.luid = bench::readLuid(&luid);
+    if (device.vendor == GpuVendor::Intel) device.pciSlotName = intelPciForLuid(*device.luid);
+    if (device.vendor == GpuVendor::Nvidia && !nvmlSlots.empty()) {
+      if (const auto slot = queryWindowsAdapterAddress(luid)) dxgiSlots[*slot].push_back(i);
     }
-    adapters.push_back(std::move(device));
   }
-  return {nvmlGpuCount().value_or(0), std::move(adapters)};
+
+  // Windows doesn't supply a PCI domain here. Accept only one-to-one matches.
+  for (const auto& [slot, indices] : nvmlSlots) {
+    const auto match = dxgiSlots.find(slot);
+    if (indices.size() != 1 || match == dxgiSlots.end() || match->second.size() != 1) continue;
+    const auto& adapter = adapters[match->second.front()];
+    auto& gpu = nvidia[indices.front()];
+    gpu.luid = adapter.luid;
+    gpu.dedicatedBytes = adapter.dedicatedBytes;
+  }
+  return {std::move(nvidia), std::move(adapters)};
+}
+
+GpuInventory detectGpus() {
+  return inventoryFor(probeDxgiGpus());
 }
 
 static std::string vendorNameFromId(std::uint32_t vendorId) {
@@ -277,11 +277,12 @@ static std::string probeGpuDriver() {
   return kUnknown;
 }
 
-static void appendDxgiGpus(std::vector<std::string>& lines, const std::vector<DxgiGpuInfo>& gpus, unsigned index) {
-  const bool hasNvml = index > 0;
+static void appendDxgiGpus(std::vector<std::string>& lines, const std::vector<DxgiGpuInfo>& gpus,
+                           const GpuInventory& inventory) {
+  unsigned index = inventory.nvmlCount();
   const std::string indent = " ";
-  for (const auto& gpu : gpus) {
-    if (hasNvml && bench::gpuVendor(gpu.vendorId) == GpuVendor::Nvidia) continue;
+  for (const auto& device : inventory.drm) {
+    const auto& gpu = gpus[device.index];
     const std::string name = gpu.name.empty() ? std::string(kUnknown) : gpu.name;
     {
       std::string header = "GPU" + std::to_string(index++) + ": " + name;
@@ -298,15 +299,11 @@ static void appendDxgiGpus(std::vector<std::string>& lines, const std::vector<Dx
       lines.push_back(l.str());
     }
 
-    if (bench::gpuVendor(gpu.vendorId) == GpuVendor::Intel && gpu.adapterLuid) {
-      const auto luid = *gpu.adapterLuid;
-      auto pci = intelPciForLuid((static_cast<std::uint64_t>(luid.highPart) << 32) | luid.lowPart);
-      if (!pci.empty()) {
-        lines.push_back(indent + std::string("PCI address: ") + pci);
-        appendIntelSpecs(lines, pci);
-      }
+    if (device.vendor == GpuVendor::Intel && !device.pciSlotName.empty()) {
+      lines.push_back(indent + std::string("PCI address: ") + device.pciSlotName);
+      appendIntelSpecs(lines, device.pciSlotName);
     }
-    if (bench::gpuVendor(gpu.vendorId) == GpuVendor::Amd) {
+    if (device.vendor == GpuVendor::Amd) {
       auto specs = hw::readAdlxSpecs(gpu.adapterLuid);
       if (gpu.deviceId < UINT16_MAX) specs.deviceId = gpu.deviceId;
       hw::appendAmdSpecs(lines, specs);
@@ -375,8 +372,9 @@ HardwareInfo HardwareInfo::probe() {
   info.ramSummary = probeRamSummary();
   info.gpuName = probeGpuName();
   info.gpuDriver = probeGpuDriver();
-  const unsigned nvmlCount = nvmlGpuCount().value_or(0);
-  info.perGpuLines = hw::probeNvidiaGpus(nvmlCount);
+  const auto dxgiGpus = probeDxgiGpus();
+  const auto inventory = inventoryFor(dxgiGpus);
+  info.perGpuLines = hw::probeNvidiaGpus(inventory.nvmlCount());
   info.vramSummary = hw::nvmlVramSummary();
   info.cudaVersion = probeCudaVersion();
   info.nvmlVersion = probeNvmlVersion();
@@ -386,9 +384,8 @@ HardwareInfo HardwareInfo::probe() {
   info.vulkanVersion = kUnknown;
 
   // Keep Hardware in the same NVML-then-DXGI order as the live sampler.
-  const auto dxgiGpus = probeDxgiGpus();
-  appendDxgiGpus(info.perGpuLines, dxgiGpus, nvmlCount);
-  if (!nvmlCount && !dxgiGpus.empty()) {
+  appendDxgiGpus(info.perGpuLines, dxgiGpus, inventory);
+  if (inventory.nvml.empty() && !dxgiGpus.empty()) {
     const auto& first = dxgiGpus.front();
     if (!first.name.empty()) info.gpuName = first.name;
     const std::uint64_t mem = first.dedicatedBytes ? first.dedicatedBytes : first.sharedBytes;

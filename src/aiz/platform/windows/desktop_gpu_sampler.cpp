@@ -21,7 +21,7 @@ struct DesktopGpuSampler::Session {
   std::unique_ptr<IDXGIFactory1, ReleaseFactory> factory = createFactory();
   std::chrono::steady_clock::time_point created = std::chrono::steady_clock::now();
   GpuInventory inventory = detectGpus();
-  metrics::GpuReader reader{inventory.nvmlCount, inventory.drm};
+  metrics::GpuReader reader{inventory};
   std::vector<DesktopGpuReading> devices;
 
   Session() {
@@ -32,8 +32,9 @@ struct DesktopGpuSampler::Session {
         device.name = adapter->name;
         if (!adapter->luid) device.id = "dxgi-index:" + std::to_string(i);
       } else {
-        device.name = readNvmlGpuNameForGpu(i).value_or("NVIDIA GPU");
-        if (!luid) device.id = "nvml:" + readNvmlPciBusIdForGpu(i).value_or(std::to_string(i));
+        const auto& nvidia = inventory.nvml[i];
+        device.name = nvidia.name.empty() ? "NVIDIA GPU" : nvidia.name;
+        if (!luid) device.id = "nvml:" + (nvidia.pciSlotName.empty() ? std::to_string(i) : nvidia.pciSlotName);
       }
       if (luid) device.id = "dxgi:" + std::to_string(*luid);
     }

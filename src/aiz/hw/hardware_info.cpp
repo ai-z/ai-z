@@ -165,9 +165,7 @@ GpuDetails readDrmGpuDetails(const GpuInventory& inventory, unsigned index) {
 }
 
 static void appendDrmGpuDetails(HardwareInfo& info, const GpuInventory& inventory) {
-  if (std::none_of(inventory.drm.begin(), inventory.drm.end(),
-                   [](const auto& d) { return d.vendor == GpuVendor::Amd || d.vendor == GpuVendor::Intel; })) return;
-  for (unsigned i = inventory.nvmlCount; i < inventory.size(); ++i) {
+  for (unsigned i = inventory.nvmlCount(); i < inventory.size(); ++i) {
     const auto& dev = *inventory.device(i);
     auto details = readDrmGpuDetails(inventory, i);
     auto& name = details.name;
@@ -929,7 +927,7 @@ HardwareInfo HardwareInfo::probe() {
   info.gpuName = probeGpuName();
   info.gpuDriver = probeGpuDriver();
   const auto inventory = detectGpus();
-  info.perGpuLines = hw::probeNvidiaGpus(inventory.nvmlCount);
+  info.perGpuLines = hw::probeNvidiaGpus(inventory.nvmlCount());
   info.perNicLines = probePerNicLinesLinux();
   info.perDiskLines = probePerDiskLinesLinux();
   info.vramSummary = hw::nvmlVramSummary();

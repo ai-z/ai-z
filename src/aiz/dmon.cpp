@@ -520,7 +520,7 @@ int run(int argc, char** argv) {
   const auto selected = [&](char group) { return opts.groups.find(group) != std::string::npos; };
   if (selected('i')) configureIntelEuProfiling(Config::load().intelEuProfiling);
   const auto inventory = detectBenchmarkGpus();
-  metrics::GpuReader reader(inventory.nvmlCount, inventory.drm,
+  metrics::GpuReader reader(inventory,
                             {.smActivity = selected('u'),
                              .pcieTraffic = selected('t') || selected('x'),
                              .intelBandwidth = selected('i'), .intelRas = selected('e') || selected('q'),

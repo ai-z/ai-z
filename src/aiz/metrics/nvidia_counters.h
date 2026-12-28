@@ -3,6 +3,7 @@
 #include <aiz/metrics/nvidia_nvml.h>
 #include <span>
 #include <unordered_map>
+#include <vector>
 
 namespace aiz::nvml {
 
@@ -21,7 +22,7 @@ struct Identity {
   char name[128]{};
   char pci[32]{};
 };
-std::optional<Identity> identity(unsigned index);
+std::vector<Identity> identities();
 
 struct Summary {
   unsigned devices;

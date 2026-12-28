@@ -2,6 +2,9 @@
 
 #include "telemetry_readings.h"
 #include "gpu_inventory.h"
+#if defined(AI_Z_PLATFORM_WINDOWS)
+#include "windows_adapter.h"
+#endif
 #include <aiz/metrics/gpu_sampler.h>
 #include "nvidia_gpm.h"
 #if defined(AI_Z_PLATFORM_LINUX)
@@ -31,7 +34,7 @@ struct GpuReadOptions {
 // reads, whether the caller is the dashboard worker or the dmon command.
 class GpuReader {
 public:
-  GpuReader(unsigned int nvmlCount, const std::vector<LinuxGpuDevice>& devices, GpuReadOptions options = {});
+  explicit GpuReader(const GpuInventory& inventory, GpuReadOptions options = {});
   ~GpuReader();
   GpuReader(const GpuReader&) = delete;
   GpuReader& operator=(const GpuReader&) = delete;
@@ -45,9 +48,8 @@ public:
 
 private:
   std::optional<GpuTelemetry> readSensors(unsigned index);
-  const std::vector<LinuxGpuDevice> devices_;
+  const GpuInventory inventory_;
   GpuReadOptions options_;
-  unsigned nvmlCount_;
   std::vector<IntelGpuSampler> intel_;
 #if defined(AI_Z_PLATFORM_LINUX)
   platform::probe::Client nvmlClient_;

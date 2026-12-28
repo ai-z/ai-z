@@ -960,22 +960,40 @@ std::optional<NvmlPcieThroughput> readNvmlPcieThroughput() {
 #endif
 }
 
-std::optional<nvml::Identity> nvml::identity(unsigned index) {
+static std::optional<nvml::Identity> queryIdentity(unsigned index) {
 #if defined(AI_Z_PLATFORM_LINUX)
-  return Client{}.get<Identity>({Operation::Identity, index});
+  return Client{}.get<nvml::Identity>({Operation::Identity, index});
 #else
   return readIdentity(index);
 #endif
 }
 
+std::vector<nvml::Identity> nvml::identities() {
+#if defined(AI_Z_PLATFORM_LINUX)
+  // Use the same helper for the count and identity requests. A failed
+  // identity lookup still reserves the driver's ordinal.
+  Client client;
+  const unsigned count = client.get<unsigned>({Operation::Count}).value_or(0);
+  auto lookup = [&](unsigned index) { return client.get<Identity>({Operation::Identity, index}); };
+#else
+  const unsigned count = nvmlGpuCountUnsafe().value_or(0);
+  auto lookup = readIdentity;
+#endif
+  std::vector<Identity> result(count);
+  for (unsigned i = 0; i < count; ++i) {
+    if (const auto id = lookup(i)) result[i] = *id;
+  }
+  return result;
+}
+
 std::optional<std::string> readNvmlPciBusIdForGpu(unsigned int index) {
-  const auto id = nvml::identity(index);
+  const auto id = queryIdentity(index);
   if (!id || !*id->pci) return {};
   return id->pci;
 }
 
 std::optional<std::string> readNvmlGpuNameForGpu(unsigned int index) {
-  const auto id = nvml::identity(index);
+  const auto id = queryIdentity(index);
   if (!id || !*id->name) return {};
   return id->name;
 }

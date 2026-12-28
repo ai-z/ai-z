@@ -23,7 +23,7 @@ void GpuTelemetrySampler::start(Publish publish) {
         poll.devices.resize(gpuCount_);
         for (unsigned i = 0; i < gpuCount_ && !stop.stop_requested(); ++i) {
           try {
-            if (!read_ && !reader) reader.emplace(inventory_.nvmlCount, inventory_.drm);
+            if (!read_ && !reader) reader.emplace(inventory_);
             poll.devices[i] = read_ ? read_(i) : reader->read(i);
           } catch (...) {
             // Keep the gap on this adapter and continue sampling the others.
