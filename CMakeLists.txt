@@ -122,14 +122,13 @@ set(AI_Z_CORE_SOURCES
   src/aiz/metrics/cpu_usage.cpp
   src/aiz/metrics/disk_bandwidth.cpp
   src/aiz/metrics/network_bandwidth.cpp
-  src/aiz/metrics/gpu_memory_util.cpp
   src/aiz/metrics/timeline.cpp
   src/aiz/metrics/nvidia_nvml.cpp
   src/aiz/metrics/nvidia_counters.cpp
   src/aiz/metrics/amd_adlx.cpp
   src/aiz/metrics/intel_igcl.cpp
   src/aiz/metrics/intel_level_zero.cpp
-  src/aiz/metrics/gpu_stub.cpp
+  src/aiz/metrics/gpu_usage.cpp
   src/aiz/metrics/pcie_stub.cpp
   src/aiz/metrics/ram_usage.cpp
   src/aiz/metrics/process_list.cpp

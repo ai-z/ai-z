@@ -1,10 +1,10 @@
 #include <aiz/metrics/windows_d3dkmt.h>
 
-#if defined(_WIN32)
+#if defined(AI_Z_PLATFORM_WINDOWS)
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <dxgi1_4.h>
+#include "../platform/windows/dxgi_adapter.h"
 // initguid.h must be included BEFORE devpkey.h to define (not just declare) the GUIDs
 #include <initguid.h>
 #include <devpkey.h>
@@ -45,21 +45,6 @@ struct D3DKMT_CLOSEADAPTER {
   D3DKMT_HANDLE hAdapter;
 };
 
-enum D3DKMT_MEMORY_SEGMENT_GROUP : std::uint32_t {
-  D3DKMT_MEMORY_SEGMENT_GROUP_LOCAL = 0,
-  D3DKMT_MEMORY_SEGMENT_GROUP_NON_LOCAL = 1,
-};
-
-struct D3DKMT_QUERYVIDEOMEMORYINFO {
-  D3DKMT_HANDLE hAdapter;
-  std::uint32_t NodeOrdinal;
-  D3DKMT_MEMORY_SEGMENT_GROUP MemorySegmentGroup;
-  std::uint64_t Budget;
-  std::uint64_t CurrentUsage;
-  std::uint64_t AvailableForReservation;
-  std::uint64_t CurrentReservation;
-};
-
 // For D3DKMTQueryAdapterInfo
 struct D3DKMT_QUERYADAPTERINFO {
   D3DKMT_HANDLE hAdapter;
@@ -91,14 +76,12 @@ static constexpr std::uint32_t KMTQAITYPE_ADAPTERPERFDATA = 62;
 
 using PFN_D3DKMTOpenAdapterFromLuid = NtStatus(WINAPI*)(D3DKMT_OPENADAPTERFROMLUID*);
 using PFN_D3DKMTCloseAdapter = NtStatus(WINAPI*)(D3DKMT_CLOSEADAPTER*);
-using PFN_D3DKMTQueryVideoMemoryInfo = NtStatus(WINAPI*)(D3DKMT_QUERYVIDEOMEMORYINFO*);
 using PFN_D3DKMTQueryAdapterInfo = NtStatus(WINAPI*)(D3DKMT_QUERYADAPTERINFO*);
 
 struct D3dkmtApi {
   HMODULE gdi32 = nullptr;
   PFN_D3DKMTOpenAdapterFromLuid openAdapterFromLuid = nullptr;
   PFN_D3DKMTCloseAdapter closeAdapter = nullptr;
-  PFN_D3DKMTQueryVideoMemoryInfo queryVideoMemoryInfo = nullptr;
   PFN_D3DKMTQueryAdapterInfo queryAdapterInfo = nullptr;
   bool ready = false;
 };
@@ -114,12 +97,10 @@ static const D3dkmtApi& d3dkmtApi() {
         GetProcAddress(api.gdi32, "D3DKMTOpenAdapterFromLuid"));
     api.closeAdapter = reinterpret_cast<PFN_D3DKMTCloseAdapter>(
         GetProcAddress(api.gdi32, "D3DKMTCloseAdapter"));
-    api.queryVideoMemoryInfo = reinterpret_cast<PFN_D3DKMTQueryVideoMemoryInfo>(
-        GetProcAddress(api.gdi32, "D3DKMTQueryVideoMemoryInfo"));
     api.queryAdapterInfo = reinterpret_cast<PFN_D3DKMTQueryAdapterInfo>(
         GetProcAddress(api.gdi32, "D3DKMTQueryAdapterInfo"));
 
-    api.ready = api.openAdapterFromLuid && api.closeAdapter && api.queryVideoMemoryInfo;
+    api.ready = api.openAdapterFromLuid && api.closeAdapter && api.queryAdapterInfo;
   });
   return api;
 }
@@ -127,43 +108,20 @@ static const D3dkmtApi& d3dkmtApi() {
 }  // namespace
 
 std::optional<D3dkmtVideoMemoryInfo> queryD3dkmtLocalVideoMemoryForLuid(const LUID& luid) {
-  const auto& api = d3dkmtApi();
-  if (!api.ready) return std::nullopt;
-
-  D3DKMT_OPENADAPTERFROMLUID open{};
-  open.AdapterLuid = luid;
-  if (api.openAdapterFromLuid(&open) != kStatusSuccess) return std::nullopt;
-
-  auto closeAdapter = [&]() {
-    D3DKMT_CLOSEADAPTER close{};
-    close.hAdapter = open.hAdapter;
-    (void)api.closeAdapter(&close);
-  };
-
-  D3DKMT_QUERYVIDEOMEMORYINFO q{};
-  q.hAdapter = open.hAdapter;
-  q.NodeOrdinal = 0;
-  q.MemorySegmentGroup = D3DKMT_MEMORY_SEGMENT_GROUP_LOCAL;
-
-  if (api.queryVideoMemoryInfo(&q) != kStatusSuccess) {
-    closeAdapter();
+  // Compatibility entry point for diagnostics. Use the SDK's process-local
+  // query and keep its budget and usage out of adapter-wide measurements.
+  auto adapter = platform::dxgiAdapter<IDXGIAdapter3>(luid);
+  DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+  if (!adapter || FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)))
     return std::nullopt;
-  }
-
-  D3dkmtVideoMemoryInfo out;
-  out.budgetBytes = static_cast<std::uint64_t>(q.Budget);
-  out.currentUsageBytes = static_cast<std::uint64_t>(q.CurrentUsage);
-  out.availableForReservationBytes = static_cast<std::uint64_t>(q.AvailableForReservation);
-  out.currentReservationBytes = static_cast<std::uint64_t>(q.CurrentReservation);
-
-  closeAdapter();
-  return out;
+  return D3dkmtVideoMemoryInfo{info.Budget, info.CurrentUsage,
+                               info.AvailableForReservation, info.CurrentReservation};
 }
 
 std::optional<std::array<unsigned, 3>> queryWindowsAdapterAddress(const LUID& luid) {
   const auto& api = d3dkmtApi();
-  if (!api.ready || !api.queryAdapterInfo) return std::nullopt;
-  D3DKMT_OPENADAPTERFROMLUID open{luid};
+  if (!api.ready) return std::nullopt;
+  D3DKMT_OPENADAPTERFROMLUID open{luid, 0};
   if (api.openAdapterFromLuid(&open) != kStatusSuccess) return std::nullopt;
   std::array<unsigned, 3> address{};
   constexpr unsigned adapterAddress = 6;  // KMTQAITYPE_ADAPTERADDRESS
@@ -177,7 +135,7 @@ std::optional<std::array<unsigned, 3>> queryWindowsAdapterAddress(const LUID& lu
 
 std::optional<D3dkmtAdapterPerfData> queryD3dkmtAdapterPerfData(const LUID& luid) {
   const auto& api = d3dkmtApi();
-  if (!api.ready || !api.queryAdapterInfo) return std::nullopt;
+  if (!api.ready) return std::nullopt;
 
   D3DKMT_OPENADAPTERFROMLUID open{};
   open.AdapterLuid = luid;
@@ -236,7 +194,7 @@ std::optional<WinPcieLinkInfo> queryWinPcieLinkInfo(const LUID& luid) {
   std::wstring deviceInstanceId;
   for (UINT i = 0; ; ++i) {
     IDXGIAdapter1* adapter = nullptr;
-    if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND) break;
+    if (FAILED(factory->EnumAdapters1(i, &adapter)) || !adapter) break;
     DXGI_ADAPTER_DESC1 desc{};
     if (SUCCEEDED(adapter->GetDesc1(&desc))) {
       if (desc.AdapterLuid.LowPart == luid.LowPart && desc.AdapterLuid.HighPart == luid.HighPart) {
@@ -253,19 +211,7 @@ std::optional<WinPcieLinkInfo> queryWinPcieLinkInfo(const LUID& luid) {
         devInfoData.cbSize = sizeof(devInfoData);
 
         for (DWORD j = 0; SetupDiEnumDeviceInfo(devInfo, j, &devInfoData); ++j) {
-          // Check if vendor/device IDs match
-          DWORD hardwareIds[2] = {0};
           DEVPROPTYPE propType = 0;
-
-          // Get VendorID and DeviceID
-          DWORD vendorId = 0, deviceId = 0;
-          if (SetupDiGetDevicePropertyW(devInfo, &devInfoData, &DEVPKEY_Device_Address,
-                                        &propType, reinterpret_cast<PBYTE>(&hardwareIds),
-                                        sizeof(hardwareIds), nullptr, 0)) {
-            // DEVPKEY_Device_Address contains bus/device/function, not vendor/device.
-            // Try matching via DEVPKEY_Device_HardwareIds instead.
-          }
-
           // Get Hardware ID string to match vendor/device
           wchar_t hwIdBuf[512] = {0};
           if (SetupDiGetDevicePropertyW(devInfo, &devInfoData, &DEVPKEY_Device_HardwareIds,
@@ -372,19 +318,19 @@ std::string d3dkmtDiagnostics() {
   unsigned int idx = 0;
   for (UINT i = 0; ; ++i) {
     IDXGIAdapter1* adapter = nullptr;
-    if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND) break;
+    if (FAILED(factory->EnumAdapters1(i, &adapter)) || !adapter) break;
     DXGI_ADAPTER_DESC1 desc{};
     if (SUCCEEDED(adapter->GetDesc1(&desc))) {
       const std::string name = wideToUtf8(desc.Description);
       if (!isIgnoredAdapter(desc, name)) {
         oss << "  GPU" << idx++ << ": " << (name.empty() ? std::string("(unknown)") : name) << "\n";
         if (const auto d3 = queryD3dkmtLocalVideoMemoryForLuid(desc.AdapterLuid)) {
-          oss << "    budget: " << formatGiB(d3->budgetBytes)
+          oss << "    process budget: " << formatGiB(d3->budgetBytes)
               << " used: " << formatGiB(d3->currentUsageBytes) << "\n";
           oss << "    available: " << formatGiB(d3->availableForReservationBytes)
               << " reserved: " << formatGiB(d3->currentReservationBytes) << "\n";
         } else {
-          oss << "    d3dkmt memory: unavailable\n";
+          oss << "    process memory: unavailable\n";
         }
         if (const auto perf = queryD3dkmtAdapterPerfData(desc.AdapterLuid)) {
           oss << "    temp: " << perf->temperatureC << " C";

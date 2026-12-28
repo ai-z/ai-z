@@ -2,6 +2,9 @@
 
 #include "nvidia_counters.h"
 #include "intel_gpu.h"
+#if defined(AI_Z_PLATFORM_WINDOWS)
+#include "windows_adapter.h"
+#endif
 #include <aiz/metrics/telemetry.h>
 
 #include <cstdint>
@@ -12,7 +15,7 @@
 
 namespace aiz::metrics {
 
-#if defined(_WIN32)
+#if defined(AI_Z_PLATFORM_WINDOWS)
 // Per-process GPU usage from Windows PDH counters (GPU Engine).
 struct WindowsGpuProcessInfo {
   std::uint32_t pid = 0;
@@ -26,11 +29,7 @@ struct WindowsGpuProcessInfo {
 // Works for all GPU vendors (Intel, AMD, NVIDIA).
 std::vector<WindowsGpuProcessInfo> readWindowsGpuProcessList();
 
-struct WindowsAdapterCounters {
-  std::optional<double> busiestPct, computePct, copyPct;
-  std::optional<double> dedicatedGiB, sharedGiB;
-};
-std::map<std::uint64_t, WindowsAdapterCounters> readWindowsAdapterCounters();
+WindowsAdapterMap readWindowsAdapterCounters();
 #endif
 
 struct GpuTelemetry : GpuTelemetrySnapshot {
@@ -39,7 +38,7 @@ struct GpuTelemetry : GpuTelemetrySnapshot {
 
 std::optional<GpuTelemetry> readNvmlGpuTelemetry(unsigned int index, nvml::CounterSelection selected, bool traffic);
 #if defined(AI_Z_PLATFORM_WINDOWS)
-std::optional<GpuTelemetry> readWindowsGpuTelemetry(unsigned int index, std::optional<std::uint64_t> luid,
+std::optional<GpuTelemetry> readWindowsGpuTelemetry(std::uint64_t luid,
                                                      const std::string& pci = {}, IntelGpuSampler* sampler = nullptr,
                                                      IntelReadOptions options = {});
 #endif

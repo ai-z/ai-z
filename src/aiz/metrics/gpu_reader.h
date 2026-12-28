@@ -23,6 +23,7 @@ struct GpuReadOptions {
   bool intelRas = true;
   bool intelEu = true;
   nvml::CounterSelection counters{};
+  bool oneShot = false;
 };
 
 // One polling session per thread. Keep each adapter's counter baselines across
@@ -35,9 +36,14 @@ public:
   GpuReader& operator=(const GpuReader&) = delete;
 
   std::optional<GpuTelemetry> read(unsigned int index);
+#if defined(AI_Z_PLATFORM_WINDOWS)
+  const WindowsAdapter& adapter(unsigned index) const { return adapters_.at(index); }
+  std::optional<GpuTelemetry> read(unsigned index, const WindowsAdapterMap& counters);
+#endif
   bool matches(const GpuInventory& inventory) const;
 
 private:
+  std::optional<GpuTelemetry> readSensors(unsigned index);
   const std::vector<LinuxGpuDevice> devices_;
   GpuReadOptions options_;
   std::vector<std::optional<NvmlSmSampler>> smCounters_;
@@ -45,6 +51,7 @@ private:
 #if defined(AI_Z_PLATFORM_LINUX)
   std::vector<AmdPcieSampler> amdPcie_;
 #elif defined(AI_Z_PLATFORM_WINDOWS)
+  std::vector<WindowsAdapter> adapters_;
   bool coInited_ = false;
 #endif
 };
@@ -53,7 +60,7 @@ private:
 // fallback source are cached. A lost sensor never repeats the previous value.
 class GpuSamplingSession {
 public:
-  explicit GpuSamplingSession(const GpuInventory& inventory = detectGpus());
+  explicit GpuSamplingSession(const GpuInventory& inventory = detectGpus(), GpuReadOptions options = {});
   std::vector<aiz::GpuTelemetry> sample();
   bool matches(const GpuInventory& inventory) const;
 

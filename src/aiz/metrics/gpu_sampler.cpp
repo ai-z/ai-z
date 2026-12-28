@@ -38,35 +38,10 @@ void applyReading(GpuTelemetry& gpu, metrics::GpuTelemetry reading) {
   static_cast<GpuSensors&>(gpu) = std::move(reading);
 }
 
-GpuTelemetry sample(const GpuInventory& inventory, unsigned int index) {
-  auto t = gpuMetadata(inventory, index);
-  if (const auto* dev = inventory.device(index)) {
-#if defined(AI_Z_PLATFORM_WINDOWS)
-    if (dev->luid) {
-      if (auto reading = metrics::readWindowsGpuTelemetry(index, dev->luid, dev->pciSlotName))
-        applyReading(t, std::move(*reading));
-    }
-    if (!t.vramTotalGiB && dev->dedicatedBytes)
-      t.vramTotalGiB = static_cast<double>(dev->dedicatedBytes) / (1ULL << 30);
-#else
-    if (const auto reading = readLinuxGpuTelemetry(inventory.drm, index - inventory.nvmlCount)) {
-      static_cast<GpuSensors&>(t) = *reading;
-      t.powerWatts = reading->watts;
-      t.source = reading->source;
-      if (!reading->name.empty()) t.name = reading->name;
-    }
-#endif
-    return t;
-  }
-
-  if (auto reading = metrics::readNvmlGpuTelemetry(index, {}, true)) applyReading(t, std::move(*reading));
-  return t;
-}
-
 }  // namespace
 
-metrics::GpuSamplingSession::GpuSamplingSession(const GpuInventory& inventory)
-    : reader_(inventory.nvmlCount, inventory.drm) {
+metrics::GpuSamplingSession::GpuSamplingSession(const GpuInventory& inventory, GpuReadOptions options)
+    : reader_(inventory.nvmlCount, inventory.drm, options) {
   devices_.reserve(inventory.size());
   for (unsigned i = 0; i < inventory.size(); ++i) devices_.push_back(gpuMetadata(inventory, i));
 }
@@ -82,8 +57,16 @@ bool metrics::GpuSamplingSession::matches(const GpuInventory& inventory) const {
 
 std::vector<GpuTelemetry> metrics::GpuSamplingSession::sample() {
   auto result = devices_;
+#if defined(AI_Z_PLATFORM_WINDOWS)
+  const auto counters = readWindowsAdapterCounters();
+#endif
   for (auto& gpu : result) {
-    if (auto reading = reader_.read(gpu.index)) applyReading(gpu, std::move(*reading));
+#if defined(AI_Z_PLATFORM_WINDOWS)
+    auto reading = reader_.read(gpu.index, counters);
+#else
+    auto reading = reader_.read(gpu.index);
+#endif
+    if (reading) applyReading(gpu, std::move(*reading));
   }
   return result;
 }
@@ -93,15 +76,14 @@ unsigned int gpuCount() { return detectGpus().size(); }
 std::optional<GpuTelemetry> sampleGpuTelemetry(unsigned int index) {
   const auto inventory = detectGpus();
   if (index >= inventory.size()) return std::nullopt;
-  return sample(inventory, index);
+  metrics::GpuReader reader(inventory.nvmlCount, inventory.drm, {.oneShot = true});
+  auto gpu = gpuMetadata(inventory, index);
+  if (auto reading = reader.read(index)) applyReading(gpu, std::move(*reading));
+  return gpu;
 }
 
 std::vector<GpuTelemetry> sampleAllGpuTelemetry() {
-  const auto inventory = detectGpus();
-  std::vector<GpuTelemetry> result;
-  result.reserve(inventory.size());
-  for (unsigned int i = 0; i < inventory.size(); ++i) result.push_back(sample(inventory, i));
-  return result;
+  return metrics::GpuSamplingSession(detectGpus(), {.oneShot = true}).sample();
 }
 
 }  // namespace aiz

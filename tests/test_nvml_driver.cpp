@@ -1,4 +1,6 @@
 #include "test_framework.h"
+#include <aiz/metrics/gpu_memory_util.h>
+#include <aiz/metrics/gpu_usage.h>
 #include "../src/aiz/metrics/gpu_reader.h"
 
 #include <cstdlib>
@@ -32,6 +34,14 @@ TEST_CASE("NVML device counters fail independently in one-shot and streaming rea
     REQUIRE(once);
     check(*once);
     check(session.sample().at(0));
+    if (!missing("util")) {
+      auto active = GpuUsageCollector{}.sample();
+      auto memory = GpuMemoryUtilCollector{}.sample();
+      REQUIRE(active);
+      REQUIRE(memory);
+      REQUIRE(active->value == 37);
+      REQUIRE(memory->value == 8);
+    }
     const bool complete = !(missing("util") || missing("memory") || missing("power") || missing("temp"));
     REQUIRE(readNvmlTelemetryForGpu(0).has_value() == complete);
     REQUIRE(readNvmlTelemetry().has_value() == complete);

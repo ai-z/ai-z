@@ -63,6 +63,7 @@ endif()
 add_executable(ai-z-tests
   test_config.cpp
   test_bandwidth.cpp
+  test_windows_adapter.cpp
   test_framework.h
   minitest.h
   test_timeline.cpp

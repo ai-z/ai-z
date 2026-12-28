@@ -1,5 +1,6 @@
 #include <aiz/platform/process.h>
 #include "process_inventory.h"
+#include <bit>
 #include <memory>
 
 #define WIN32_LEAN_AND_MEAN
@@ -126,7 +127,12 @@ uint32_t endWindowsProcess(uint32_t pid, uint64_t expectedCreation) {
   if (!GetProcessTimes(process.get(), &created, &exited, &kernel, &user)) return GetLastError();
   if (fileTimeToU64(created) != expectedCreation) return ERROR_NOT_FOUND;
   BOOL critical = TRUE;
-  if (!IsProcessCritical(process.get(), &critical) || critical) return ERROR_ACCESS_DENIED;
+  // Some MinGW headers omit IsProcessCritical. Fail closed if the OS cannot
+  // confirm the process is safe to terminate.
+  using CheckCritical = BOOL(WINAPI*)(HANDLE, PBOOL);
+  static const auto check = std::bit_cast<CheckCritical>(
+      GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "IsProcessCritical"));
+  if (!check || !check(process.get(), &critical) || critical) return ERROR_ACCESS_DENIED;
   return TerminateProcess(process.get(), 1) ? ERROR_SUCCESS : GetLastError();
 }
 

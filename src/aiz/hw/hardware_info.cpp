@@ -1,5 +1,6 @@
 #include <aiz/hw/hardware_info.h>
 #include "cpu_identity.h"
+#include "../metrics/nvidia_counters.h"
 #include "amd_specs.h"
 #include "intel_specs_linux.h"
 #include "nvidia_specs.h"
@@ -238,15 +239,14 @@ static std::string probeNvmlVersion() {
 
 static std::string probeVramSummary() {
   // NVIDIA: use NVML (no external tools).
-  if (const auto t = readNvmlTelemetry()) {
-    const auto n = nvmlGpuCount();
-    const double total = t->memTotalGiB;
+  if (const auto t = nvml::summary()) {
+    const double total = t->totalGiB.value_or(0);
     if (total > 0.0) {
       std::ostringstream oss;
       oss.setf(std::ios::fixed);
       oss.precision(1);
       oss << total << " GiB";
-      if (n && *n > 1) oss << " (" << *n << " GPUs)";
+      if (t->devices > 1) oss << " (" << t->devices << " GPUs)";
       return oss.str();
     }
   }

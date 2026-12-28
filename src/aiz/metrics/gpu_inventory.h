@@ -4,6 +4,9 @@
 #include <aiz/metrics/nvidia_nvml.h>
 
 #include <algorithm>
+#if defined(AI_Z_PLATFORM_WINDOWS)
+#include "windows_adapter.h"
+#endif
 
 namespace aiz {
 
@@ -30,7 +33,7 @@ GpuTelemetry gpuMetadata(const GpuInventory& inventory, unsigned int index);
 // DXGI adapters also carry their LUID for per-device telemetry.
 GpuInventory detectGpus();
 // DXGI session identities for NVML adapters, matched by unambiguous PCI address.
-std::vector<std::optional<uint64_t>> windowsNvmlLuids(unsigned count);
+std::vector<metrics::WindowsAdapter> windowsNvmlAdapters(unsigned count);
 #else
 inline GpuInventory detectGpus() {
   return {nvmlGpuCount().value_or(0), enumerateLinuxGpus()};

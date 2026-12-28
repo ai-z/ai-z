@@ -499,6 +499,7 @@ static unsigned maxMemoryTransferRateMTs(nvmlDevice_t dev, NvmlApi& a) {
 // wire, including successful zero readings. Only the legacy API needs a
 // complete record and the extra hardware specifications.
 struct NvmlReading : GpuDeviceCounters {
+  unsigned devices = 1;
   std::optional<double> gpuUtilPct, memUtilPct, memUsedGiB, memTotalGiB, powerWatts, tempC;
   std::optional<double> encoderUtilPct, decoderUtilPct;
   std::optional<unsigned> pstate, gpuClockMHz, memClockMHz;
@@ -661,20 +662,30 @@ static OptReading readNvmlTelemetryUnsafe() {
   if (count == 0) return std::nullopt;
 
   NvmlReading agg;
+  agg.devices = count;
+  // Partial sums would make a missing board appear to have zero capacity
+  // or power. Maxima can still use the available readings.
+  unsigned memoryCount = 0, powerCount = 0;
   for (unsigned int i = 0; i < count; ++i) {
     nvmlDevice_t dev{};
     if (a.nvmlDeviceGetHandleByIndex_v2(i, &dev) != NVML_SUCCESS) continue;
     const auto t = readNvmlTelemetryWithSession(dev, a, false);
-    if (!t.complete()) continue;
     agg.gpuUtilPct = std::max(agg.gpuUtilPct, t.gpuUtilPct);
     agg.memUtilPct = std::max(agg.memUtilPct, t.memUtilPct);
-    agg.memUsedGiB = agg.memUsedGiB.value_or(0) + *t.memUsedGiB;
-    agg.memTotalGiB = agg.memTotalGiB.value_or(0) + *t.memTotalGiB;
-    agg.powerWatts = agg.powerWatts.value_or(0) + *t.powerWatts;
+    if (t.memUsedGiB && t.memTotalGiB) {
+      ++memoryCount;
+      agg.memUsedGiB = agg.memUsedGiB.value_or(0) + *t.memUsedGiB;
+      agg.memTotalGiB = agg.memTotalGiB.value_or(0) + *t.memTotalGiB;
+    }
+    if (t.powerWatts) {
+      ++powerCount;
+      agg.powerWatts = agg.powerWatts.value_or(0) + *t.powerWatts;
+    }
     agg.tempC = std::max(agg.tempC, t.tempC);
     if (t.pstate && (!agg.pstate || t.pstate < agg.pstate)) agg.pstate = t.pstate;
   }
-  if (!agg.complete()) return std::nullopt;
+  if (memoryCount != count) agg.memUsedGiB = agg.memTotalGiB = std::nullopt;
+  if (powerCount != count) agg.powerWatts.reset();
   return agg;
 }
 
@@ -1042,11 +1053,21 @@ std::optional<NvmlTelemetry> readNvmlTelemetryForGpu(unsigned int index) {
   return completeRecord(readDevice(index, {}, false, true));
 }
 
-std::optional<NvmlTelemetry> readNvmlTelemetry() {
+static OptReading readAggregate() {
   const auto msg = callWithTimeout<OptReading>([](OptReading& out) {
     out = readNvmlTelemetryUnsafe();
   }, kNvmlCallTimeout);
-  return completeRecord(msg.value_or(std::nullopt));
+  return msg.value_or(std::nullopt);
+}
+
+std::optional<NvmlTelemetry> readNvmlTelemetry() {
+  return completeRecord(readAggregate());
+}
+
+std::optional<nvml::Summary> nvml::summary() {
+  const auto r = readAggregate();
+  if (!r) return {};
+  return Summary{r->devices, r->gpuUtilPct, r->memUtilPct, r->memTotalGiB};
 }
 
 std::optional<NvmlPcieThroughput> readNvmlPcieThroughputForGpu(unsigned int index) {

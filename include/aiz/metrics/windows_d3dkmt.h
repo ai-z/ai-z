@@ -37,8 +37,8 @@ struct D3dkmtAdapterPerfData {
   std::uint8_t powerStateOverride = 0;      // 1 if GPU powered on
 };
 
-// Best-effort: queries video memory information for a DXGI adapter via D3DKMT.
-// Returns nullopt if D3DKMT is unavailable or the query fails.
+// Legacy diagnostic API. Queries this process's local segment budget and
+// usage via DXGI. These fields cannot measure adapter-wide VRAM usage.
 std::optional<D3dkmtVideoMemoryInfo> queryD3dkmtLocalVideoMemoryForLuid(const LUID& luid);
 
 // Best-effort: queries adapter performance data (temp, power, fan) via D3DKMT.
@@ -57,7 +57,7 @@ struct WinPcieLinkInfo {
 // Returns nullopt if the query fails or info is unavailable.
 std::optional<WinPcieLinkInfo> queryWinPcieLinkInfo(const LUID& luid);
 
-// Diagnostics: list adapters and their D3DKMT local memory stats.
+// Diagnostics: list adapters and this process's local memory stats.
 std::string d3dkmtDiagnostics();
 
 }  // namespace aiz

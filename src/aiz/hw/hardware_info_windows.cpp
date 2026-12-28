@@ -1,5 +1,6 @@
 #include <aiz/hw/hardware_info.h>
 #include "cpu_identity.h"
+#include "../metrics/nvidia_counters.h"
 #include "amd_specs.h"
 #include "nvidia_specs.h"
 #include "../bench/gpu_identity.h"
@@ -143,8 +144,6 @@ struct DxgiGpuInfo {
   std::string name;
   std::uint64_t dedicatedBytes = 0;
   std::uint64_t sharedBytes = 0;
-  std::uint64_t localBudgetBytes = 0;
-  std::uint64_t localCurrentUsageBytes = 0;
   std::uint32_t vendorId = 0;
   std::uint32_t deviceId = 0;
   std::uint32_t subsysId = 0;
@@ -185,21 +184,6 @@ static std::vector<DxgiGpuInfo> probeDxgiGpus() {
         info.adapterLuid = AmdAdapterLuid{static_cast<std::uint32_t>(desc.AdapterLuid.LowPart),
                   static_cast<std::int32_t>(desc.AdapterLuid.HighPart)};
 
-        // Best-effort: query current local VRAM usage/budget via DXGI.
-        // This works on WDDM 2.x and provides useful stats for Intel as well.
-        {
-          IDXGIAdapter3* adapter3 = nullptr;
-          if (SUCCEEDED(adapter->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&adapter3))) && adapter3) {
-            DXGI_QUERY_VIDEO_MEMORY_INFO vm{};
-            if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vm))) {
-              info.localBudgetBytes = static_cast<std::uint64_t>(vm.Budget);
-              info.localCurrentUsageBytes = static_cast<std::uint64_t>(vm.CurrentUsage);
-            }
-            adapter3->Release();
-            adapter3 = nullptr;
-          }
-        }
-
         // Identical boards have different LUIDs, even when every model
         // and memory field agrees.
         const auto k = std::to_string(bench::readLuid(&desc.AdapterLuid));
@@ -220,12 +204,12 @@ static std::vector<DxgiGpuInfo> probeDxgiGpus() {
   return gpus;
 }
 
-std::vector<std::optional<uint64_t>> windowsNvmlLuids(unsigned count) {
-  std::vector<std::optional<uint64_t>> result(count);
+std::vector<metrics::WindowsAdapter> windowsNvmlAdapters(unsigned count) {
+  std::vector<metrics::WindowsAdapter> result(count);
   if (!count) return result;
   using Slot = std::array<unsigned, 3>;
   std::map<Slot, std::vector<unsigned>> nvml;
-  std::map<Slot, std::vector<uint64_t>> windows;
+  std::map<Slot, std::vector<metrics::WindowsAdapter>> windows;
   for (unsigned i = 0; i < count; ++i) {
     const auto pci = bench::parsePciAddress(readNvmlPciBusIdForGpu(i).value_or(""));
     if (pci) nvml[{(*pci)[1], (*pci)[2], (*pci)[3]}].push_back(i);
@@ -234,7 +218,7 @@ std::vector<std::optional<uint64_t>> windowsNvmlLuids(unsigned count) {
     if (!adapter.adapterLuid || adapter.vendorId != 0x10de) continue;
     LUID luid{adapter.adapterLuid->lowPart, adapter.adapterLuid->highPart};
     if (const auto slot = queryWindowsAdapterAddress(luid))
-      windows[*slot].push_back(bench::readLuid(&luid));
+      windows[*slot].push_back({bench::readLuid(&luid), adapter.dedicatedBytes});
   }
   for (const auto& [slot, indices] : nvml) {
     const auto matched = windows.find(slot);
@@ -305,15 +289,14 @@ static std::string probeGpuDriver() {
 }
 
 static std::string probeVramSummary() {
-  if (const auto t = readNvmlTelemetry()) {
-    const auto n = nvmlGpuCount();
-    const double total = t->memTotalGiB;
+  if (const auto t = nvml::summary()) {
+    const double total = t->totalGiB.value_or(0);
     if (total > 0.0) {
       std::ostringstream oss;
       oss.setf(std::ios::fixed);
       oss.precision(1);
       oss << total << " GiB";
-      if (n && *n > 1) oss << " (" << *n << " GPUs)";
+      if (t->devices > 1) oss << " (" << t->devices << " GPUs)";
       return oss.str();
     }
   }
@@ -339,29 +322,6 @@ static void appendDxgiGpus(std::vector<std::string>& lines, const std::vector<Dx
       if (gpu.dedicatedBytes) l << " (Dedicated)";
       else if (gpu.sharedBytes) l << " (Shared)";
       lines.push_back(l.str());
-    }
-
-    // Best-effort VRAM usage via D3DKMT (works without vendor SDKs).
-    {
-      std::uint64_t used = gpu.localCurrentUsageBytes;
-      std::uint64_t budget = gpu.localBudgetBytes;
-
-      if ((used == 0 && budget == 0) && gpu.adapterLuid) {
-        LUID luid{};
-        luid.LowPart = gpu.adapterLuid->lowPart;
-        luid.HighPart = gpu.adapterLuid->highPart;
-        if (const auto vm = queryD3dkmtLocalVideoMemoryForLuid(luid)) {
-          used = vm->currentUsageBytes;
-          budget = vm->budgetBytes;
-        }
-      }
-
-      if (used > 0 || budget > 0) {
-        std::ostringstream l;
-        l << indent << "VRAM used: " << formatGiB(used);
-        if (budget > 0) l << " / " << formatGiB(budget) << " budget";
-        lines.push_back(l.str());
-      }
     }
 
     if (bench::gpuVendor(gpu.vendorId) == GpuVendor::Intel && gpu.adapterLuid) {
