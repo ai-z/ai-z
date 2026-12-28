@@ -15,7 +15,7 @@
 #include <aiz/platform/metrics/memory.h>
 
 #define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "../platform/windows/utf8.h"
 #include <dxgi1_4.h>
 #include <intrin.h>
 
@@ -32,16 +32,6 @@ namespace aiz {
 
 static constexpr const char* kUnknown = "--";
 
-static std::string wideToUtf8(const wchar_t* s) {
-  if (!s) return {};
-  int len = WideCharToMultiByte(CP_UTF8, 0, s, -1, nullptr, 0, nullptr, nullptr);
-  if (len <= 1) return {};
-  std::string out(len, '\0');
-  WideCharToMultiByte(CP_UTF8, 0, s, -1, out.data(), len, nullptr, nullptr);
-  out.pop_back();
-  return out;
-}
-
 static std::string readRegString(const wchar_t* keyPath, const wchar_t* valueName) {
   HKEY hKey;
   if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, keyPath, 0, KEY_READ, &hKey) != ERROR_SUCCESS) {
@@ -49,13 +39,13 @@ static std::string readRegString(const wchar_t* keyPath, const wchar_t* valueNam
   }
 
   wchar_t buf[256]{};
-  DWORD size = sizeof(buf);
+  DWORD size = sizeof(buf) - sizeof(wchar_t);
   if (RegQueryValueExW(hKey, valueName, nullptr, nullptr, reinterpret_cast<LPBYTE>(buf), &size) != ERROR_SUCCESS) {
     RegCloseKey(hKey);
     return {};
   }
   RegCloseKey(hKey);
-  return wideToUtf8(buf);
+  return platform::wideToUtf8(buf);
 }
 
 static std::string probeOsPrettyNameWindows() {
@@ -166,7 +156,7 @@ static std::vector<DxgiGpuInfo> probeDxgiGpus() {
     DXGI_ADAPTER_DESC1 desc{};
     if (SUCCEEDED(adapter->GetDesc1(&desc))) {
       // Skip known software / placeholder adapters.
-      const std::string name = wideToUtf8(desc.Description);
+      const std::string name = platform::wideToUtf8(desc.Description);
       const bool isSoftware = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
       const bool isBasicRenderDriver = (desc.VendorId == 0x1414) || (name == "Microsoft Basic Render Driver");
 

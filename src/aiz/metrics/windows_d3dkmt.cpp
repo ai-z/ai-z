@@ -3,7 +3,7 @@
 #if defined(AI_Z_PLATFORM_WINDOWS)
 
 #define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "../platform/windows/utf8.h"
 #include "../platform/windows/dxgi_adapter.h"
 // initguid.h must be included BEFORE devpkey.h to define (not just declare) the GUIDs
 #include <initguid.h>
@@ -278,15 +278,6 @@ std::optional<WinPcieLinkInfo> queryWinPcieLinkInfo(const LUID& luid) {
 
 namespace {
 
-static std::string wideToUtf8(const wchar_t* s) {
-  if (!s) return {};
-  int len = WideCharToMultiByte(CP_UTF8, 0, s, -1, nullptr, 0, nullptr, nullptr);
-  if (len <= 1) return {};
-  std::string out(len - 1, '\0');
-  WideCharToMultiByte(CP_UTF8, 0, s, -1, out.data(), len, nullptr, nullptr);
-  return out;
-}
-
 static bool isIgnoredAdapter(const DXGI_ADAPTER_DESC1& desc, const std::string& name) {
   const bool isSoftware = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
   const bool isBasicRenderDriver = (desc.VendorId == 0x1414) || (name == "Microsoft Basic Render Driver");
@@ -321,7 +312,7 @@ std::string d3dkmtDiagnostics() {
     if (FAILED(factory->EnumAdapters1(i, &adapter)) || !adapter) break;
     DXGI_ADAPTER_DESC1 desc{};
     if (SUCCEEDED(adapter->GetDesc1(&desc))) {
-      const std::string name = wideToUtf8(desc.Description);
+      const std::string name = platform::wideToUtf8(desc.Description);
       if (!isIgnoredAdapter(desc, name)) {
         oss << "  GPU" << idx++ << ": " << (name.empty() ? std::string("(unknown)") : name) << "\n";
         if (const auto d3 = queryD3dkmtLocalVideoMemoryForLuid(desc.AdapterLuid)) {

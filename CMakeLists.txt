@@ -186,8 +186,7 @@ elseif (AI_Z_PLATFORM_WINDOWS)
     src/aiz/platform/windows/metrics/disk_windows.cpp
     src/aiz/platform/windows/metrics/network_windows.cpp
     src/aiz/metrics/windows_d3dkmt.cpp
-    src/aiz/metrics/npu_intel_windows.cpp
-    src/aiz/metrics/npu_amd_windows.cpp
+    src/aiz/metrics/npu_windows.cpp
     src/aiz/metrics/linux_gpu_sysfs.cpp
     src/aiz/metrics/amd_rocm_smi_stub.cpp
     src/aiz/hw/hardware_info_windows.cpp

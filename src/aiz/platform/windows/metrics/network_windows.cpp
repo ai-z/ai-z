@@ -6,7 +6,7 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <windows.h>
+#include "../utf8.h"
 #include <iphlpapi.h>
 #include <netioapi.h>
 
@@ -14,15 +14,6 @@
 #include <memory>
 
 namespace aiz::platform {
-
-static std::string wideToUtf8(const wchar_t* s) {
-  if (!s) return {};
-  int len = WideCharToMultiByte(CP_UTF8, 0, s, -1, nullptr, 0, nullptr, nullptr);
-  if (len <= 1) return {};
-  std::string out(len - 1, '\0');
-  WideCharToMultiByte(CP_UTF8, 0, s, -1, out.data(), len, nullptr, nullptr);
-  return out;
-}
 
 std::optional<NetworkCounters> readNetworkCounters(const std::string& interfaceFilter) {
   MIB_IF_TABLE2* table = nullptr;
