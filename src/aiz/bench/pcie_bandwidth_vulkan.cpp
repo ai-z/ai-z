@@ -93,7 +93,7 @@ static bool createBuffer(VkDevice dev,
   const auto* vk = dyn::vulkan::api(&err);
   if (!vk) return false;
 
-  VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+  auto bci = bench::vkInfo<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
   bci.size = size;
   bci.usage = usage;
   bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -115,7 +115,7 @@ static bool createBuffer(VkDevice dev,
     return false;
   }
 
-  VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+  auto mai = bench::vkInfo<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
   mai.allocationSize = req.size;
   mai.memoryTypeIndex = *mt;
   r = vk->vkAllocateMemory(dev, &mai, nullptr, &out.mem);
@@ -164,12 +164,12 @@ public:
     }
 
     float prio = 1.0f;
-    VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+    auto qci = bench::vkInfo<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
     qci.queueFamilyIndex = qfam;
     qci.queueCount = 1;
     qci.pQueuePriorities = &prio;
 
-    VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    auto dci = bench::vkInfo<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
 
@@ -182,7 +182,7 @@ public:
     VkQueue q{};
     vk->vkGetDeviceQueue(dev, qfam, 0, &q);
 
-    VkCommandPoolCreateInfo cpci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    auto cpci = bench::vkInfo<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
     cpci.queueFamilyIndex = qfam;
     cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     VkCommandPool pool{};
@@ -192,7 +192,7 @@ public:
       return BenchResult{false, "vkCreateCommandPool failed: " + bench::vkErrToString(r)};
     }
 
-    VkCommandBufferAllocateInfo cbai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    auto cbai = bench::vkInfo<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
     cbai.commandPool = pool;
     cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     cbai.commandBufferCount = 1;
@@ -242,7 +242,7 @@ public:
       constexpr int iters = 10;
 
       auto doCopyOnce = [&]() -> std::optional<double> {
-        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        auto bi = bench::vkInfo<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
         if (vk->vkResetCommandBuffer(cb, 0) != VK_SUCCESS) return std::nullopt;
         if (vk->vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return std::nullopt;
 
@@ -252,7 +252,7 @@ public:
         if (h2d) {
           vk->vkCmdCopyBuffer(cb, staging.buf, deviceBuf.buf, 1, &region);
         } else {
-          VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+          auto barrier = bench::vkInfo<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
           barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
           barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
           vk->vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -265,7 +265,7 @@ public:
 
         if (vk->vkEndCommandBuffer(cb) != VK_SUCCESS) return std::nullopt;
 
-        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        auto si = bench::vkInfo<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
         si.commandBufferCount = 1;
         si.pCommandBuffers = &cb;
 

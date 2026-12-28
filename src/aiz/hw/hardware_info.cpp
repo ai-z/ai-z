@@ -135,8 +135,7 @@ GpuDetails readDrmGpuDetails(const GpuInventory& inventory, unsigned index) {
     }
 #ifdef AI_Z_ENABLE_OPENCL
     const auto& cl = bench::openClDevices();
-    const auto match = bench::matchGpu({dev->vendor, bench::parsePciAddress(dev->pciSlotName)},
-                                       cl.identities, inventory.size() == 1);
+    const auto match = bench::matchGpu(bench::gpuIdentity(*dev), cl.identities, inventory.size() == 1);
     if (match != bench::noGpu) {
       if (auto model = cl.deviceString(match, CL_DEVICE_NAME); !model.empty()) details.name = model;
       details.computeDriver = cl.deviceString(match, CL_DRIVER_VERSION);

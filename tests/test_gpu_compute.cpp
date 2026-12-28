@@ -112,10 +112,10 @@ TEST_CASE("AMD OpenCL topology must be unique across PCI domains and visible dev
 
 #ifdef AI_Z_ENABLE_VULKAN
 TEST_CASE("Vulkan prefers a transfer-only queue over compute and graphics queues") {
-  const VkQueueFamilyProperties graphics{VK_QUEUE_GRAPHICS_BIT, 1};
-  const VkQueueFamilyProperties compute{VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1};
-  const VkQueueFamilyProperties copy{VK_QUEUE_TRANSFER_BIT, 1};
-  const VkQueueFamilyProperties empty{VK_QUEUE_TRANSFER_BIT, 0};
+  const VkQueueFamilyProperties graphics{VK_QUEUE_GRAPHICS_BIT, 1, 0, {}};
+  const VkQueueFamilyProperties compute{VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1, 0, {}};
+  const VkQueueFamilyProperties copy{VK_QUEUE_TRANSFER_BIT, 1, 0, {}};
+  const VkQueueFamilyProperties empty{VK_QUEUE_TRANSFER_BIT, 0, 0, {}};
   REQUIRE(bench::transferQueueFamily({graphics, compute, copy}) == 2);
   REQUIRE(bench::transferQueueFamily({copy, compute, graphics}) == 0);
   REQUIRE(bench::transferQueueFamily({empty, graphics, compute}) == 2);

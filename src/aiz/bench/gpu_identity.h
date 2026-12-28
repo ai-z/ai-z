@@ -62,10 +62,14 @@ inline std::uint64_t readLuid(const void* bytes) {
 
 struct GpuIdentity {
   GpuVendor vendor = GpuVendor::Unknown;
-  std::optional<PciAddress> pci;
+  std::optional<PciAddress> pci{};
   bool hasDomain = true;
   std::optional<std::uint64_t> luid{};
 };
+
+inline GpuIdentity gpuIdentity(const LinuxGpuDevice& device) {
+  return {device.vendor, parsePciAddress(device.pciSlotName), true, device.luid};
+}
 
 // All backend factories treat an out-of-range ordinal as unavailable.
 // Preserve the column in Details even when no device can be matched.

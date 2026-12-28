@@ -1,10 +1,16 @@
 #pragma once
 
 #include <aiz/dyn/vulkan.h>
-#include <optional>
 #include <string>
 
 namespace aiz::bench {
+
+template<class T>
+T vkInfo(VkStructureType type) {
+  T value{};
+  value.sType = type;
+  return value;
+}
 
 inline std::string vkErrToString(VkResult r) {
   switch (r) {

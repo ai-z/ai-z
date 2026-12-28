@@ -16,8 +16,7 @@ GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory) {
   const auto* device = inventory.device(index);
   bench::GpuIdentity target;
   if (device) {
-    target = {device->vendor, bench::parsePciAddress(device->pciSlotName)};
-    target.luid = device->luid;
+    target = bench::gpuIdentity(*device);
   } else if (index < inventory.nvmlCount()) {
     target.vendor = GpuVendor::Nvidia;
     target.pci = bench::parsePciAddress(inventory.nvml[index].pciSlotName);

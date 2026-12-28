@@ -71,11 +71,13 @@ Gpu probe(const Api& vk, VkPhysicalDevice pd, uint32_t apiVersion) {
   // can still run the portable unpacking and half-rounding shaders.
   const auto version = std::min(apiVersion, props.apiVersion);
   if (vk.vkGetPhysicalDeviceFeatures2 && version >= VK_API_VERSION_1_2) {
-    VkPhysicalDeviceShaderFloat16Int8Features half{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
-    VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    auto half = bench::vkInfo<VkPhysicalDeviceShaderFloat16Int8Features>(
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES);
+    auto query = bench::vkInfo<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
     query.pNext = &half;
 #if defined(VK_VERSION_1_3)
-    VkPhysicalDeviceShaderIntegerDotProductFeatures dot{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES};
+    auto dot = bench::vkInfo<VkPhysicalDeviceShaderIntegerDotProductFeatures>(
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES);
     if (version >= VK_API_VERSION_1_3) half.pNext = &dot;
 #endif
     vk.vkGetPhysicalDeviceFeatures2(pd, &query);
@@ -84,9 +86,9 @@ Gpu probe(const Api& vk, VkPhysicalDevice pd, uint32_t apiVersion) {
     // The instruction may be legal but implemented by unpacking in the
     // driver. Only advertise the native path for accelerated signed dots.
     if (dot.shaderIntegerDotProduct && vk.vkGetPhysicalDeviceProperties2) {
-      VkPhysicalDeviceShaderIntegerDotProductProperties acceleration{
-          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_PROPERTIES};
-      VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+      auto acceleration = bench::vkInfo<VkPhysicalDeviceShaderIntegerDotProductProperties>(
+          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_PROPERTIES);
+      auto properties = bench::vkInfo<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
       properties.pNext = &acceleration;
       vk.vkGetPhysicalDeviceProperties2(pd, &properties);
       gpu.dot8 = acceleration.integerDotProduct4x8BitPackedSignedAccelerated;
@@ -127,7 +129,7 @@ struct Run {
   }
 
   void allocate(Buffer& buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, VkMemoryPropertyFlags flags) {
-    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    auto info = bench::vkInfo<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
     info.size = bytes;
     info.usage = usage;
     check(vk.vkCreateBuffer(device, &info, nullptr, &buffer.handle), "vkCreateBuffer");
@@ -137,7 +139,7 @@ struct Run {
     vk.vkGetPhysicalDeviceMemoryProperties(pd, &props);
     for (uint32_t i = 0; i < props.memoryTypeCount; ++i) {
       if (!(req.memoryTypeBits & (1u << i)) || (props.memoryTypes[i].propertyFlags & flags) != flags) continue;
-      VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+      auto alloc = bench::vkInfo<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
       alloc.allocationSize = req.size;
       alloc.memoryTypeIndex = i;
       check(vk.vkAllocateMemory(device, &alloc, nullptr, &buffer.memory), "vkAllocateMemory");
@@ -151,22 +153,24 @@ struct Run {
 
   void createPipeline(const Gpu& gpu, BenchMetric metric) {
     const float priority = 1;
-    VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+    auto qci = bench::vkInfo<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
     qci.queueFamilyIndex = gpu.family;
     qci.queueCount = 1;
     qci.pQueuePriorities = &priority;
     VkPhysicalDeviceFeatures features{};
-    VkDeviceCreateInfo ci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    auto ci = bench::vkInfo<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
     ci.queueCreateInfoCount = 1;
     ci.pQueueCreateInfos = &qci;
     ci.pEnabledFeatures = &features;
     std::span<const uint32_t> code;
     namespace spv = bench::spv;
 #if defined(VK_VERSION_1_2)
-    VkPhysicalDeviceShaderFloat16Int8Features half{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
+    auto half = bench::vkInfo<VkPhysicalDeviceShaderFloat16Int8Features>(
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES);
 #endif
 #if defined(VK_VERSION_1_3)
-    VkPhysicalDeviceShaderIntegerDotProductFeatures dot{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES};
+    auto dot = bench::vkInfo<VkPhysicalDeviceShaderIntegerDotProductFeatures>(
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES);
 #endif
     switch (metric) {
       case BenchMetric::VramRead:
@@ -201,7 +205,7 @@ struct Run {
       default: throw std::runtime_error("Invalid Vulkan compute test");
     }
     check(vk.vkCreateDevice(pd, &ci, nullptr, &device), "vkCreateDevice");
-    VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    auto sm = bench::vkInfo<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
     sm.codeSize = code.size_bytes();
     sm.pCode = code.data();
     check(vk.vkCreateShaderModule(device, &sm, nullptr, &shader), "vkCreateShaderModule");
@@ -209,18 +213,18 @@ struct Run {
     VkDescriptorSetLayoutBinding bindings[]{
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
         {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
-    VkDescriptorSetLayoutCreateInfo dsl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    auto dsl = bench::vkInfo<VkDescriptorSetLayoutCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
     dsl.bindingCount = vram::isMemory(metric) ? 2 : 1;
     dsl.pBindings = bindings;
     check(vk.vkCreateDescriptorSetLayout(device, &dsl, nullptr, &layout), "vkCreateDescriptorSetLayout");
     VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Params)};
-    VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    auto pl = bench::vkInfo<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
     pl.setLayoutCount = 1;
     pl.pSetLayouts = &layout;
     pl.pushConstantRangeCount = 1;
     pl.pPushConstantRanges = &range;
     check(vk.vkCreatePipelineLayout(device, &pl, nullptr, &pipelineLayout), "vkCreatePipelineLayout");
-    VkComputePipelineCreateInfo pipe{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    auto pipe = bench::vkInfo<VkComputePipelineCreateInfo>(VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO);
     pipe.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     pipe.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     pipe.stage.module = shader;
@@ -238,12 +242,12 @@ struct Run {
     allocate(staging, memory ? sizeof(vram::Samples) : sizeof(bench::Sample), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, count};
-    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    auto pool = bench::vkInfo<VkDescriptorPoolCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
     pool.maxSets = 1;
     pool.poolSizeCount = 1;
     pool.pPoolSizes = &size;
     check(vk.vkCreateDescriptorPool(device, &pool, nullptr, &descriptors), "vkCreateDescriptorPool");
-    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    auto alloc = bench::vkInfo<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
     alloc.descriptorPool = descriptors;
     alloc.descriptorSetCount = 1;
     alloc.pSetLayouts = &layout;
@@ -251,7 +255,7 @@ struct Run {
     check(vk.vkAllocateDescriptorSets(device, &alloc, &set), "vkAllocateDescriptorSets");
     for (uint32_t i = 0; i < count; ++i) {
       VkDescriptorBufferInfo buffer{i == 0 ? output.handle : scratch.handle, 0, VK_WHOLE_SIZE};
-      VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+      auto write = bench::vkInfo<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
       write.dstSet = set;
       write.dstBinding = i;
       write.descriptorCount = 1;
@@ -263,13 +267,13 @@ struct Run {
   }
 
   VkCommandBuffer beginCommands() {
-    VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    auto alloc = bench::vkInfo<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
     alloc.commandPool = commands;
     alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     alloc.commandBufferCount = 1;
     VkCommandBuffer cb{};
     check(vk.vkAllocateCommandBuffers(device, &alloc, &cb), "vkAllocateCommandBuffers");
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    auto begin = bench::vkInfo<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
     check(vk.vkBeginCommandBuffer(cb, &begin), "vkBeginCommandBuffer");
     return cb;
   }
@@ -283,14 +287,14 @@ struct Run {
 
   void barrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkAccessFlags writes,
                VkPipelineStageFlags dst, VkAccessFlags reads) {
-    VkMemoryBarrier dependency{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    auto dependency = bench::vkInfo<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
     dependency.srcAccessMask = writes;
     dependency.dstAccessMask = reads;
     vk.vkCmdPipelineBarrier(cb, src, dst, 0, 1, &dependency, 0, nullptr, 0, nullptr);
   }
 
   void submit(VkQueue queue, VkCommandBuffer cb) {
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    auto submit = bench::vkInfo<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &cb;
     check(vk.vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE), "vkQueueSubmit");
@@ -326,10 +330,10 @@ struct Run {
     createPipeline(gpu, metric);
     VkQueue queue{};
     vk.vkGetDeviceQueue(device, gpu.family, 0, &queue);
-    VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    auto pool = bench::vkInfo<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
     pool.queueFamilyIndex = gpu.family;
     check(vk.vkCreateCommandPool(device, &pool, nullptr, &commands), "vkCreateCommandPool");
-    VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+    auto info = bench::vkInfo<VkQueryPoolCreateInfo>(VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO);
     info.queryType = VK_QUERY_TYPE_TIMESTAMP;
     info.queryCount = 2;
     check(vk.vkCreateQueryPool(device, &info, nullptr, &queries), "vkCreateQueryPool");
