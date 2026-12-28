@@ -56,6 +56,8 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(AI_Z_PLATFORM_LINUX ON)
 elseif (WIN32)
   set(AI_Z_PLATFORM_WINDOWS ON)
+  # Keep the Windows SDK from rewriting standard C++ min/max calls.
+  add_compile_definitions(NOMINMAX)
 endif()
 
 # Backend defaults
