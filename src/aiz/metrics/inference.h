@@ -25,10 +25,11 @@ struct Target {
   bool slots = true;
 };
 
-struct Timings {
+struct LogReadings {
   std::optional<double> generation;
   std::optional<double> prompt;
   bool vllm = false;
+  ModelMemory memory;
   void parse(std::string_view line);
 };
 
@@ -64,7 +65,7 @@ bool validEndpoint(const std::string& url);
 class Journal {
 public:
   virtual ~Journal() = default;
-  virtual bool poll(Timings& timings) = 0;
+  virtual bool poll(LogReadings& readings) = 0;
 };
 
 #if defined(AI_Z_PLATFORM_LINUX)

@@ -219,16 +219,17 @@ void localGpus(const Column& a, const Column& b, const Layout& l, const TuiState
 
 }  // namespace
 
-void handleLlmCommand(TuiState& state, Command cmd, const Viewport& vp) {
+void handleLlmCommand(TuiState& state, const Config& cfg, Command cmd, const Viewport& vp) {
+  const bool memory = state.screen == Screen::MemoryMap;
   if (cmd == Command::Toggle) {
     if (state.llmFrozen) state.llmFrozen.reset();
-    else if (!state.latest.inference.empty()) state.llmFrozen = static_cast<const DashboardSample&>(state);
+    else if (memory || !state.latest.inference.empty()) state.llmFrozen = static_cast<const DashboardSample&>(state);
     return;
   }
   const auto& servers = sample(state).latest.inference;
-  if (servers.empty()) return;
+  if (servers.empty() && !memory) return;
   const auto index = selected(state);
-  if (cmd == Command::Left || cmd == Command::Right) {
+  if (!servers.empty() && (cmd == Command::Left || cmd == Command::Right)) {
     const auto next = (index + (cmd == Command::Right ? 1 : servers.size() - 1)) % servers.size();
     state.llmServer = servers[next].id;
     state.llmScroll = 0;
@@ -237,7 +238,9 @@ void handleLlmCommand(TuiState& state, Command cmd, const Viewport& vp) {
   const int page = std::max(1, vp.height - 5);
   const int step = cmd == Command::Up ? -1 : cmd == Command::Down ? 1 :
                    cmd == Command::CustomPageUp ? -page : cmd == Command::CustomPageDown ? page : 0;
-  const int last = Layout(state, servers[index], vp).maxScroll(vp.height);
+  if (!step) return;
+  const int last = memory ? memoryMapMaxScroll(state, cfg, sample(state), servers.empty() ? nullptr : &servers[index], vp)
+                          : Layout(state, servers[index], vp).maxScroll(vp.height);
   state.llmScroll = std::clamp(std::min(last, state.llmScroll) + step, 0, last);
 }
 
@@ -249,7 +252,9 @@ void renderLlm(Frame& out, const TuiState& state, const Config& cfg) {
   const int pad = w >= 44 ? 2 : 1;
   const Column full{out, data.customHistory, pad, std::max(1, w - 2 * pad)};
   const bool ready = cfg.inference.enabled && !servers.empty();
-  auto title = w < 34 ? std::wstring(L"LLM") : std::wstring(L"AI-Z  LLM");
+  const bool memory = state.dashboard() == Screen::MemoryMap;
+  auto title = memory ? label(MsgId::MemoryMap) : L"LLM";
+  if (w >= 34) title = L"AI-Z  " + title;
   if (state.llmFrozen) title += L"  " + label(MsgId::ProcPaused);
   full.text(0, title, state.llmFrozen ? Style::Warning : Style::Hot);
   int right = w - pad;
@@ -263,8 +268,12 @@ void renderLlm(Frame& out, const TuiState& state, const Config& cfg) {
     action(w < 32 ? L"V" : L"V " + label(MsgId::LlmSources));
     if (ready && servers.size() > 1)
       action(L"←→ " + label(MsgId::LlmServers) + L" " + std::to_wstring(index + 1) + L"/" + std::to_wstring(servers.size()));
-    if (ready && data.latest.gpus.size() > 1) action(L"Tab GPU");
-    if (ready) action(L"Space " + label(state.llmFrozen ? MsgId::ProcResume : MsgId::ProcPause));
+    if ((ready || memory) && data.latest.gpus.size() > 1) action(L"Tab GPU");
+    if (ready || memory) action(L"Space " + label(state.llmFrozen ? MsgId::ProcResume : MsgId::ProcPause));
+  }
+  if (memory) {
+    renderMemoryMap(out, state, cfg, data, ready ? &servers[index] : nullptr);
+    return;
   }
   if (!ready) {
     full.text(2, label(cfg.inference.enabled ? MsgId::MonNoServer : MsgId::LlmDisabled), Style::Section);

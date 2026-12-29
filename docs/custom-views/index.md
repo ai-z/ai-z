@@ -4,7 +4,7 @@ AI-Z starts on **System Overview**. Press `1` to return home, `2` for Timelines,
 
 ## Follow one GPU
 
-On a multi-GPU system, press `Tab` to move from **All GPUs** through each device and back to **All GPUs**. The choice follows you across Overview, Timelines, DMON, H. Bars and **Processes** for this session. The selector appears only when there are at least two GPUs. Custom JSON dashboards keep their own device bindings.
+On a multi-GPU system, press `Tab` to move from **All GPUs** through each device and back to **All GPUs**. The choice follows you across Overview, Timelines, DMON, H. Bars, LLM, Memory Map and **Processes** for this session. The selector appears only when there are at least two GPUs. Custom JSON dashboards keep their own device bindings.
 
 | View | What changes when you select a GPU |
 | --- | --- |
@@ -12,6 +12,7 @@ On a multi-GPU system, press `Tab` to move from **All GPUs** through each device
 | `2` Timelines | GPU charts use that adapter's samples. Host metrics and model servers keep their own identities. |
 | `3` DMON | Filter the device list and sample history to the selected GPU. Its index stays the same. |
 | `4` H. Bars | Select H. Bars in Custom to see live meters for all GPUs or one device. |
+| `6` LLM · `7` Memory Map | Filter local GPU readings. The selected server and its logged backends stay the same. |
 | `F5` Processes | The list opens filtered to that GPU. Press `G` to clear the device selection and include CPU processes. |
 
 In **All GPUs**, **Total PCIe** sums the adapters reporting directional traffic. A combined RX+TX reading stays on its own row. A system-wide counter is labeled **System PCIe**.
@@ -169,8 +170,8 @@ On Linux, open **F4 → Inference**. Use the arrow keys to select a setting and 
 
 - **Monitoring** controls all inference polling. **Local discovery** controls the Linux process scan. Turn discovery off to monitor only a manual source.
 - **Server URL** adds an HTTP(S) base URL such as `http://127.0.0.1:8000`. Use this for a published container port, a service under another user, or a remote host. Use a trusted endpoint. AI-Z makes read-only requests with short timeouts, bypasses proxies and follows no redirects. URLs with embedded credentials, queries or fragments are rejected. Authenticated endpoints are unsupported.
-- **Read timing logs** enables completed llama.cpp timings and the last pair of vLLM throughput averages. On Linux, AI-Z checks an open `--log-file`, redirected stderr/stdout regular files and the systemd journal for services. Journal access requires a readable journal and the optional `libsystemd.so.0` runtime. The initial search is limited to 512 matching journal entries or 128 KiB of file data. AI-Z retains numeric timings and leaves terminal and pipe output alone.
-- **Timing log path** accepts a regular file with llama.cpp or vLLM timing lines. Use it alone or with the server URL. For containers you can supply an exported log file. AI-Z does not access the Docker socket.
+- **Read inference logs** enables llama.cpp timings and [Memory Map](../monitoring.md#inspect-model-memory) reports, plus the last pair of vLLM throughput averages. On Linux, AI-Z checks an open `--log-file`, redirected stderr/stdout regular files and the systemd journal for services. Journal access requires a readable journal and the optional `libsystemd.so.0` runtime. The initial search is limited to 512 matching journal entries or 128 KiB of file data. AI-Z keeps numeric readings, recognized backend names and model events. It leaves terminal and pipe output alone.
+- **Inference log path** accepts a regular file with llama.cpp memory or timing reports or vLLM timings. Use it alone or with the server URL. For containers you can supply an exported log file. AI-Z does not access the Docker socket.
 - **Generation counter** and **Prompt counter** map a manual Prometheus endpoint to the two live token rates. Leave these blank for built-in engines.
 
 A custom dashboard controls presentation only. It cannot supply a server URL, select a local file or enable monitoring.
@@ -205,7 +206,7 @@ Add `{ "type": "inferencePanel" }` for the same panel as System Overview. It hid
 | `llm.lastGeneration`, `llm.lastPrompt` | `value` | Most recent logged rates or llama.cpp throughput gauges in tok/s |
 | `llm.active`, `llm.queued` | `value` | Running and waiting requests |
 | `llm.ttft` | `value` | Mean time to first token in milliseconds for the latest interval |
-| `llm.kv.usage` | `value`, `bar` | Mean percentage of KV cache in use across reporting vLLM engines |
+| `llm.kv.usage` | `value`, `bar` | KV cache occupancy when reported by llama.cpp, or the mean across reporting vLLM engines |
 | `llm.context.used`, `llm.context.size` | `value` | Tokens in the active llama.cpp slot buffers and their total capacity |
 
 ## Video activity

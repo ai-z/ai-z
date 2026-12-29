@@ -102,7 +102,30 @@ TEST_CASE("Demo and live samples share host, GPU and process publication") {
   REQUIRE(state.latest.ramPct.has_value());
   REQUIRE(state.customCpuProcesses.size() == 2);
   REQUIRE(state.customRamProcesses.size() == 3);
-  REQUIRE(state.customGpuProcesses.size() == 8);
+  REQUIRE(state.customGpuProcesses.size() == 9);
+  REQUIRE(state.customGpuProcesses[0].pid == 1000);
+  REQUIRE(state.customGpuProcesses[1].pid == 1000);
+  REQUIRE(state.customGpuProcesses[1].gpuIndex == 1);
   REQUIRE(state.customCpuProcesses.front().pid == 1000);
   REQUIRE(state.customRamProcesses.front().pid == 1011);
+}
+
+TEST_CASE("Memory Map samples one RSS per process lifetime and separate per-GPU VRAM") {
+  ProcessRequest request;
+  request.memoryServers.emplace(42, 123);
+  REQUIRE(request.gpu());
+  HostPoll poll;
+  poll.selectProcesses({{{42, "worker", {}, 0, 2ull << 30, 123}, {{0, {}, 0, {}}, {1, {}, 3, {}}, {2, {}, {}, {}}}},
+                        {{42, "other", {}, 0, 5ull << 30, 124}, {}}}, request);
+  REQUIRE(poll.processRows.empty());
+  TuiState state;
+  publishHost(state, Config{}, request, std::move(poll));
+  REQUIRE(state.serverMemory.size() == 1);
+  const auto& usage = state.serverMemory.at({42, 123});
+  REQUIRE(usage.ramGiB == 2);
+  REQUIRE(usage.vramGiB.size() == 2);
+  REQUIRE(usage.vramGiB.at(0) == 0);
+  REQUIRE(usage.vramGiB.at(1) == 3);
+  publishHost(state, Config{}, request, {});
+  REQUIRE(state.serverMemory.empty());
 }

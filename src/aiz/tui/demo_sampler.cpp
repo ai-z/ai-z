@@ -5,23 +5,66 @@
 namespace aiz {
 
 static std::vector<metrics::UserProcess> demoProcesses(
-    const std::vector<std::optional<metrics::GpuTelemetry>>& gpus) {
+    const std::vector<std::optional<metrics::GpuTelemetry>>& gpus, const ModelMemory& memory) {
   std::vector<metrics::UserProcess> processes;
   const char* names[] = {"inference", "renderer", "terminal", "editor", "worker", "indexer",
                          "compositor", "file-manager", "audio", "sync", "agent", "shell"};
   for (int i = 0; i < 12; ++i) {
     auto& row = processes.emplace_back();
     row.cpu = {1000 + i, names[i], {}, 83.0 / (i + 1), 1024ull * 1024 * (64 + i * 36)};
-    if (!i) row.cpu.cmdline = "llama-server --model demo-8b.gguf --ctx-size 32768 --port 8080";
+    if (!i) {
+      row.cpu.cmdline = "llama-server --model demo-8b.gguf --ctx-size 32768 --port 8080";
+      // Only part of the mapped file is resident. Both GPU rows belong to this PID.
+      if (memory.buffers.contains("CPU_Mapped")) row.cpu.ramBytes += 256ull << 20;
+      for (unsigned device = 0; device < 2; ++device) {
+        const auto it = memory.buffers.find("CUDA" + std::to_string(device));
+        if (it == memory.buffers.end()) continue;
+        double gib = 0.125;  // Runtime overhead
+        for (const auto& [_, size] : it->second) gib += size;
+        row.gpus.push_back({device, *gpus[device]->utilPct * 0.75, gib, {}});
+      }
+      continue;
+    }
     if (i < 8 && !gpus.empty()) {
       const auto index = static_cast<unsigned>(i % gpus.size());
       const auto& gpu = gpus[index];
-      const double share = static_cast<unsigned>(i) < gpus.size() ? 0.75 : 0.1;
+      const double share = i > 1 && static_cast<unsigned>(i) < gpus.size() ? 0.75 : 0.1;
       if (gpu && gpu->utilPct && gpu->vramUsedGiB)
         row.gpus.push_back({index, *gpu->utilPct * share, *gpu->vramUsedGiB * share, {}});
     }
   }
   return processes;
+}
+
+// Start with a loaded model, then replay an unload and staged reload.
+static bool demoMemory(ModelMemory& memory, std::uint64_t tick) {
+  using Kind = ModelMemory::Kind;
+  const auto step = (tick + 6) % 60;
+  if (tick >= 54) memory.events.push_back({Kind::Unloaded, {}});
+  if (step < 2) return false;
+  memory.events.push_back({Kind::Loading, {}});
+  const auto report = [&](Kind kind, const char* backend, double gib) {
+    memory.buffers[backend][kind] = gib;
+    memory.events.push_back({kind, backend, gib});
+  };
+  report(Kind::Weights, "CPU_Mapped", 0.75);
+  for (unsigned i = 0; i < 4; ++i) memory.layers[i] = "CPU";
+  if (step == 2) return false;
+  report(Kind::Weights, "CUDA0", 2);
+  for (unsigned i = 4; i < 20; ++i) memory.layers[i] = "CUDA0";
+  if (step == 3) return false;
+  report(Kind::Weights, "CUDA1", 1.5);
+  for (unsigned i = 20; i < 32; ++i) memory.layers[i] = "CUDA1";
+  memory.offloaded = {28, 32};
+  if (step == 4) return false;
+  report(Kind::Kv, "CUDA0", 0.5);
+  report(Kind::Kv, "CUDA1", 0.375);
+  if (step == 5) return false;
+  report(Kind::Compute, "CUDA0", 0.25);
+  report(Kind::Compute, "CUDA1", 0.125);
+  report(Kind::Output, "CPU", 1.0 / 1024);
+  memory.events.push_back({Kind::Ready, {}});
+  return true;
 }
 
 DemoPoll DemoSampler::sample(const ProcessRequest& request) {
@@ -147,7 +190,6 @@ DemoPoll DemoSampler::sample(const ProcessRequest& request) {
   }
 
   latest.cpuTempsC = {dbgGpuTemp.next()};
-  if (request.any()) poll.host.selectProcesses(demoProcesses(gpuTel), request);
   poll.gpu.sequence = uiTick;
   poll.gpu.acquired = SampleClock::now();
   poll.gpu.wallTime = std::chrono::system_clock::now();
@@ -155,10 +197,13 @@ DemoPoll DemoSampler::sample(const ProcessRequest& request) {
   auto& demo = poll.server;
   demo.id = "demo";
   demo.engine = "llama.cpp";
-  demo.model = "Demo 8B";
   demo.pid = 1000;
   demo.address = ":8080";
   demo.source = "simulated";
+  const bool ready = demoMemory(demo.memory, uiTick);
+  if (request.any()) poll.host.selectProcesses(demoProcesses(gpuTel, demo.memory), request);
+  if (!ready) return poll;
+  demo.model = "Demo 8B";
   demo.generation = 45.0 + 6 * std::sin(uiTick * 0.25);
   demo.prompt = uiTick % 40 < 4 ? 924.8 : 0.0;
   demo.lastGeneration = 46.3;

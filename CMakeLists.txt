@@ -443,6 +443,7 @@ if (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING))
     src/aiz/tui/tui_core.cpp
     src/aiz/tui/tui_help.cpp
     src/aiz/tui/tui_llm.cpp
+    src/aiz/tui/tui_memory_map.cpp
     src/aiz/tui/tui_monitoring.cpp
     src/aiz/tui/tui_history.cpp
     src/aiz/tui/tui_settings.cpp
