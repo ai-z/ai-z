@@ -162,6 +162,7 @@ TEST_CASE("Hardware shows AMD compute, cache and memory specs in Summary and boa
   ui.info.perGpuLines = {"GPU0: Radeon", " Memory: 31.9 GiB"};
   hw::AmdSpecs gpu;
   gpu.architecture = "gfx1201";
+  gpu.deviceType = "Discrete";
   gpu.computeUnits = 64;
   gpu.memoryType = "GDDR6";
   gpu.memoryVendor = "Samsung";
@@ -184,6 +185,9 @@ TEST_CASE("Hardware shows AMD compute, cache and memory specs in Summary and boa
   REQUIRE(ui.lineWith(L"Peak bandwidth").find(L"est.") == std::wstring::npos);
   ui.key(Command::HardwareDetails);
   REQUIRE(ui.lineWith(L"Architecture").find(L"gfx1201") != std::wstring::npos);
+  REQUIRE(std::any_of(ui.view.sections[0].fields.begin(), ui.view.sections[0].fields.end(), [](const auto& field) {
+    return field.label == L"Device type" && field.value == L"Discrete";
+  }));
   REQUIRE(ui.lineWith(L"Compute units").find(L"64") != std::wstring::npos);
   REQUIRE(ui.lineWith(L"Memory type").find(L"GDDR6") != std::wstring::npos);
   REQUIRE(ui.lineWith(L"L2 cache").find(L"8 MiB") != std::wstring::npos);

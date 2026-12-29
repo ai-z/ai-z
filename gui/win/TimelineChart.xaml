@@ -1,0 +1,21 @@
+<UserControl x:Class="Aiz.Gui.TimelineChart"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:win2d="using:Microsoft.Graphics.Canvas.UI.Xaml">
+  <Grid RowSpacing="8">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <StackPanel x:Name="Legend" Orientation="Horizontal" Spacing="16"/>
+    <Grid Grid.Row="1">
+      <win2d:CanvasControl x:Name="Canvas" Height="154" Draw="DrawChart" IsTabStop="True"
+          PointerMoved="InspectChart" PointerExited="LeaveChart" KeyDown="ChartKey" LostFocus="LeaveChart"
+          AutomationProperties.Name="Timeline chart"/>
+    </Grid>
+    <Grid Grid.Row="2">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="StartTime" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+      <TextBlock x:Name="Inspected" Grid.Column="1" HorizontalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}"/>
+      <TextBlock x:Name="ScaleText" Grid.Column="2" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+    </Grid>
+    <Border x:Name="GridColor" Visibility="Collapsed" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+  </Grid>
+</UserControl>

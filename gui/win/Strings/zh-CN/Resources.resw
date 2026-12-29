@@ -17,6 +17,12 @@
   <data name="GPUmemory" xml:space="preserve"><value>GPU 内存</value></data>
   <data name="Generation" xml:space="preserve"><value>生成</value></data>
   <data name="Hardware" xml:space="preserve"><value>硬件</value></data>
+  <data name="Processor" xml:space="preserve"><value>处理器</value></data>
+  <data name="System" xml:space="preserve"><value>系统</value></data>
+  <data name="Network" xml:space="preserve"><value>网络</value></data>
+  <data name="Storage" xml:space="preserve"><value>存储</value></data>
+  <data name="DriversApis" xml:space="preserve"><value>驱动程序与 API</value></data>
+  <data name="Details" xml:space="preserve"><value>详情</value></data>
   <data name="IOread" xml:space="preserve"><value>I/O 读取</value></data>
   <data name="IOwrite" xml:space="preserve"><value>I/O 写入</value></data>
   <data name="Inference" xml:space="preserve"><value>推理</value></data>
@@ -46,7 +52,8 @@
   <data name="LabelOpenReport.Content" xml:space="preserve"><value>打开基准测试报告…</value></data>
   <data name="LabelPCIereceivesend.Text" xml:space="preserve"><value>PCIe 接收 / 发送</value></data>
   <data name="LabelPageTitle.Text" xml:space="preserve"><value>性能</value></data>
-  <data name="LabelRefreshHardware.Content" xml:space="preserve"><value>刷新硬件信息</value></data>
+  <data name="LabelRefreshHardware.Text" xml:space="preserve"><value>刷新硬件信息</value></data>
+  <data name="LabelHardwareSubtitle.Text" xml:space="preserve"><value>组件清单与驱动程序详情</value></data>
   <data name="LabelSearch.PlaceholderText" xml:space="preserve"><value>按名称或 PID 筛选</value></data>
   <data name="LabelSharedGPUmemory.Text" xml:space="preserve"><value>共享 GPU 内存</value></data>
   <data name="LabelSlow2s.Content" xml:space="preserve"><value>慢速 · 2 秒</value></data>
@@ -75,6 +82,16 @@
   <data name="RunBenchmarks" xml:space="preserve"><value>运行基准测试</value></data>
   <data name="RunStopped" xml:space="preserve"><value>基准测试已停止</value></data>
   <data name="SavedReport" xml:space="preserve"><value>报告已保存</value></data>
+  <data name="Settings" xml:space="preserve"><value>设置</value></data>
+  <data name="LabelAppearance.Text" xml:space="preserve"><value>外观</value></data>
+  <data name="LabelAppearanceHelp.Text" xml:space="preserve"><value>选择 AI-Z 在此设备上的显示外观。</value></data>
+  <data name="LabelTheme.Header" xml:space="preserve"><value>主题</value></data>
+  <data name="LabelThemeSystem.Content" xml:space="preserve"><value>使用系统设置</value></data>
+  <data name="LabelThemeLight.Content" xml:space="preserve"><value>浅色</value></data>
+  <data name="LabelThemeDark.Content" xml:space="preserve"><value>深色</value></data>
+  <data name="LabelThemeStatus.Text" xml:space="preserve"><value>更改会立即应用，并在下次启动时保留。</value></data>
+  <data name="ThemeSaved" xml:space="preserve"><value>主题偏好已保存。</value></data>
+  <data name="SettingsSaveFailed" xml:space="preserve"><value>无法保存主题偏好。</value></data>
   <data name="NoReportTitle.Text" xml:space="preserve"><value>暂无基准测试结果</value></data>
   <data name="NoReportHelp.Text" xml:space="preserve"><value>运行基准测试或打开已保存的 AI-Z 报告。</value></data>
   <data name="CompareDevices.Text" xml:space="preserve"><value>设备对比</value></data>
@@ -100,4 +117,33 @@
   <data name="OtherTests" xml:space="preserve"><value>其他测量</value></data>
   <data name="MeasurementDetails.Content" xml:space="preserve"><value>显示详情</value></data>
   <data name="Emulated" xml:space="preserve"><value>模拟</value></data>
+  <data name="Timelines" xml:space="preserve"><value>时间线</value></data>
+  <data name="Dmon" xml:space="preserve"><value>DMON</value></data>
+  <data name="LabelNavTimelines.Content" xml:space="preserve"><value>时间线</value></data>
+  <data name="LabelNavDmon.Content" xml:space="preserve"><value>DMON</value></data>
+  <data name="AllGpus" xml:space="preserve"><value>全部 GPU</value></data>
+  <data name="GpuUsage" xml:space="preserve"><value>利用率</value></data>
+  <data name="SmActivity" xml:space="preserve"><value>SM</value></data>
+  <data name="PcieActivity" xml:space="preserve"><value>PCIe</value></data>
+  <data name="CpuUsage" xml:space="preserve"><value>CPU</value></data>
+  <data name="HottestCore" xml:space="preserve"><value>最热核心</value></data>
+  <data name="DiskRead" xml:space="preserve"><value>磁盘读取</value></data>
+  <data name="DiskWrite" xml:space="preserve"><value>磁盘写入</value></data>
+  <data name="NetRx" xml:space="preserve"><value>网络接收</value></data>
+  <data name="NetTx" xml:space="preserve"><value>网络发送</value></data>
+  <data name="DiskNetwork" xml:space="preserve"><value>磁盘与网络</value></data>
+  <data name="LogicalCores" xml:space="preserve"><value>个逻辑核心</value></data>
+  <data name="SecondsAgo" xml:space="preserve"><value>{0} 秒前</value></data>
+  <data name="ChartScale" xml:space="preserve"><value>刻度 {0}</value></data>
+  <data name="Pause" xml:space="preserve"><value>暂停</value></data>
+  <data name="Resume" xml:space="preserve"><value>继续</value></data>
+  <data name="PausedSampling" xml:space="preserve"><value>显示已暂停 · 继续采样</value></data>
+  <data name="MetricGroups" xml:space="preserve"><value>指标：{0}</value></data>
+  <data name="AllMetrics" xml:space="preserve"><value>全部指标</value></data>
+  <data name="ExportFailed" xml:space="preserve"><value>无法导出 CSV 文件。</value></data>
+  <data name="Label30Seconds.Content" xml:space="preserve"><value>30 秒</value></data>
+  <data name="Label60Seconds.Content" xml:space="preserve"><value>60 秒</value></data>
+  <data name="Label300Seconds.Content" xml:space="preserve"><value>5 分钟</value></data>
+  <data name="LabelPause.Content" xml:space="preserve"><value>暂停</value></data>
+  <data name="LabelExportCsv.Content" xml:space="preserve"><value>导出 CSV</value></data>
 </root>

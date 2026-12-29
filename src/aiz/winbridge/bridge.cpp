@@ -1,10 +1,13 @@
 #include "bridge.h"
+#include "../dmon_columns.h"
 #include "../platform/windows/process_sampler.h"
 #include "../metrics/inference.h"
 #include <aiz/hw/hardware_info.h>
 #include "../platform/windows/desktop_gpu_sampler.h"
 
 #include <aiz/metrics/cpu_usage.h>
+#include <aiz/metrics/disk_bandwidth.h>
+#include <aiz/metrics/network_bandwidth.h>
 #include <aiz/metrics/ram_usage.h>
 #include <nlohmann/json.hpp>
 
@@ -62,6 +65,9 @@ struct AizEngine {
     try {
       aiz::platform::DesktopGpuSampler gpus;
       aiz::CpuUsageCollector cpu;
+      aiz::CpuCoreUsageCollector cores;
+      aiz::DiskBandwidthCollector disk;
+      aiz::NetworkBandwidthCollector network{aiz::NetworkBandwidthMode::Rx};
       for (;;) {
         milliseconds cadence;
         {
@@ -72,7 +78,7 @@ struct AizEngine {
         }
         const auto start = steady_clock::now();
         try {
-          publish(collect(gpus, cpu));
+          publish(collect(gpus, cpu, cores, disk, network));
         } catch (const std::exception& error) {
           publish({{"error", error.what()}, {"devices", json::array()}});
         } catch (...) {
@@ -88,17 +94,31 @@ struct AizEngine {
     }
   }
 
-  static json collect(aiz::platform::DesktopGpuSampler& gpus, aiz::CpuUsageCollector& cpu) {
-    json sample = {{"devices", json::array()}};
+  static json collect(aiz::platform::DesktopGpuSampler& gpus, aiz::CpuUsageCollector& cpu,
+                      aiz::CpuCoreUsageCollector& cores, aiz::DiskBandwidthCollector& disk,
+                      aiz::NetworkBandwidthCollector& network) {
+    json sample = {{"devices", json::array()}, {"cores", json::array()}};
     if (const auto value = cpu.sample()) sample["cpu"] = value->value;
+    for (const auto& core : cores.sample()) {
+      json c = {{"group", core.group}, {"index", core.index}};
+      put(c, "busy", core.busyPct);
+      sample["cores"].push_back(std::move(c));
+    }
     if (const auto ram = aiz::readRamUsage()) {
       sample["usedGiB"] = ram->usedGiB;
       sample["totalGiB"] = ram->totalGiB;
     }
+    const auto diskRates = disk.sampleBoth();
+    if (diskRates.input) sample["diskRead"] = diskRates.input->value;
+    if (diskRates.output) sample["diskWrite"] = diskRates.output->value;
+    const auto networkRates = network.sampleBoth();
+    if (networkRates.input) sample["netRx"] = networkRates.input->value;
+    if (networkRates.output) sample["netTx"] = networkRates.output->value;
     for (const auto& reading : gpus.sample()) {
       json d = {{"id", reading.id}, {"name", reading.name}};
       if (const auto& gpu = reading.sensors) {
         put(d, "util", gpu->utilPct);
+        put(d, "smActive", gpu->smActivePct);
         put(d, "temperature", gpu->tempC);
         put(d, "power", gpu->watts);
         put(d, "memoryUsed", gpu->vramUsedGiB);
@@ -109,6 +129,17 @@ struct AizEngine {
         put(d, "copy", gpu->copyUtilPct);
         put(d, "rx", gpu->pcieRxMBps);
         put(d, "tx", gpu->pcieTxMBps);
+        put(d, "pcieLoad", aiz::pcieLoadPct(*gpu));
+        put(d, "pcieGen", gpu->pcieLinkGen);
+        put(d, "pcieLanes", gpu->pcieLinkWidth);
+        d["metrics"] = json::array();
+        for (const char group : aiz::dmon::groups) {
+          for (const auto& column : aiz::dmon::dashboardColumns(std::string_view(&group, 1), *gpu, false)) {
+            d["metrics"].push_back({{"name", column.name}, {"group", std::string(1, group)},
+                                    {"unit", column.unit}, {"value", column.value},
+                                    {"available", column.value != "-"}});
+          }
+        }
       }
       put(d, "shared", reading.sharedGiB);
       sample["devices"].push_back(std::move(d));

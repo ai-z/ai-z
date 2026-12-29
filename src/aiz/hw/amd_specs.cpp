@@ -30,6 +30,7 @@ void appendAmdSpecs(std::vector<std::string>& lines, const AmdSpecs& s) {
   };
   add("Driver Version", s.driverVersion);
   add("Architecture", s.architecture);
+  add("Device type", s.deviceType);
   if (s.computeUnits) add("Compute units", std::to_string(s.computeUnits));
   add("Memory type", s.memoryType);
   add("Memory vendor", s.memoryVendor);

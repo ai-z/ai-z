@@ -45,7 +45,7 @@ internal static class Program
             {
                 if (engine.Read() is { } s)
                 {
-                    if (s.Error != null || s.TimeMs <= 0 || s.Devices.Any(d => string.IsNullOrEmpty(d.Id)) ||
+                    if (s.Error != null || s.TimeMs <= 0 || s.Devices.Any(d => string.IsNullOrEmpty(d.Id) || d.Metrics.Length == 0) ||
                         s.Devices.Select(d => d.Id).Distinct().Count() != s.Devices.Length) return 2;
                     ++samples;
                 }

@@ -20,6 +20,7 @@ public sealed partial class MainWindow : Window
     private bool minimized;
     private bool closed;
     private bool started;
+    private bool themeReady;
     private readonly record struct PointSample(long Time, double? Util, double? Dedicated, double? Power, uint Cadence);
     private long? inspectedTime;
     private double chartMaximum = 100;
@@ -31,7 +32,13 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(Chrome);
+        if (Nav.SettingsItem is NavigationViewItem settingsItem) settingsItem.Content = Strings.Get("Settings");
+        string savedTheme = GuiSettingsStore.LoadTheme();
+        ThemeChoices.SelectedIndex = savedTheme switch { "Light" => 1, "Dark" => 2, _ => 0 };
+        ApplyTheme(savedTheme);
+        themeReady = true;
         Nav.SelectedItem = NavPerformance;
+        DmonPage.WindowId = AppWindow.Id;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "ai-z.ico"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1050, 770));
         Layout.ActualThemeChanged += (_, _) => Chart.Invalidate();
@@ -96,6 +103,35 @@ public sealed partial class MainWindow : Window
 
     private void ChangeSpeed(object sender, SelectionChangedEventArgs args) => ApplySpeed();
 
+    private void ChangeTheme(object sender, SelectionChangedEventArgs args)
+    {
+        if (!themeReady) return;
+        string theme = (ThemeChoices.SelectedItem as RadioButton)?.Tag as string ?? "System";
+        ApplyTheme(theme);
+        try
+        {
+            GuiSettingsStore.SaveTheme(theme);
+            ThemeStatus.Text = Strings.Get("ThemeSaved");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ThemeStatus.Text = Strings.Get("SettingsSaveFailed");
+        }
+    }
+
+    private void ApplyTheme(string theme)
+    {
+        var requested = theme switch
+        {
+            "Light" => ElementTheme.Light,
+            "Dark" => ElementTheme.Dark,
+            _ => ElementTheme.Default
+        };
+        if (Content is FrameworkElement root) root.RequestedTheme = requested;
+        Layout.RequestedTheme = requested;
+        Chart.Invalidate();
+    }
+
     private void ApplySpeed()
     {
         if (engine is null || engine.IsInvalid || closed) return;
@@ -118,12 +154,15 @@ public sealed partial class MainWindow : Window
             }
             return;
         }
+        if (Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_NO_GPU") == "1") next = next with { Devices = [] };
         ApplySnapshot(next);
     }
 
     private void ApplySnapshot(Snapshot next)
     {
         latest = next;
+        TimelinesPage.AddSample(next);
+        DmonPage.AddSample(next);
         Cpu.Text = Format(next.Cpu, "%");
         Ram.Text = Memory(next.UsedGiB, next.TotalGiB);
         foreach (var gpu in next.Devices)

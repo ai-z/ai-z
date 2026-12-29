@@ -5,12 +5,29 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Aiz.Gui;
 
+internal sealed record DmonMetric(string Name, string Group, string Unit, string Value, bool Available);
+internal sealed record CpuCore(uint Group, uint Index, double? Busy);
+
 internal sealed record Gpu(string Id, string Name, double? Util, double? Temperature,
     double? Power, double? MemoryUsed, double? MemoryTotal, double? Clock,
-    double? Compute, double? Copy, double? Rx, double? Tx, double? Shared, double? Dedicated);
+    double? Compute, double? Copy, double? Rx, double? Tx, double? Shared, double? Dedicated)
+{
+    public double? SmActive { get; init; }
+    public double? PcieLoad { get; init; }
+    public uint? PcieGen { get; init; }
+    public uint? PcieLanes { get; init; }
+    public DmonMetric[] Metrics { get; init; } = [];
+}
 
 internal sealed record Snapshot(long TimeMs, double? Cpu, double? UsedGiB, double? TotalGiB,
-    Gpu[] Devices, string? Error);
+    Gpu[] Devices, string? Error)
+{
+    public CpuCore[] Cores { get; init; } = [];
+    public double? DiskRead { get; init; }
+    public double? DiskWrite { get; init; }
+    public double? NetRx { get; init; }
+    public double? NetTx { get; init; }
+}
 
 internal sealed record Server(string Engine, string Address, string Model, string Source, double? Generation,
     double? Prompt, double? Ttft, double? Queued);
