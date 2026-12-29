@@ -142,21 +142,31 @@ std::optional<std::string> writeBenchmarkReport(const std::vector<BenchReportRow
   return writeReportIn(reportDirectory(), rows, hwLines);
 }
 
+void bench::writeNewReport(const std::filesystem::path& path, const std::string& contents) {
+#if defined(_WIN32)
+  auto* file = _wfopen(path.c_str(), L"wbx");
+#else
+  auto* file = std::fopen(path.c_str(), "wbx");
+#endif
+  if (!file) throw std::filesystem::filesystem_error("create report", path, {errno, std::generic_category()});
+  const auto written = std::fwrite(contents.data(), 1, contents.size(), file);
+  if (std::fclose(file) || written != contents.size()) {
+    const auto error = std::error_code(errno ? errno : EIO, std::generic_category());
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    throw std::filesystem::filesystem_error("write report", path, error);
+  }
+}
+
 std::optional<std::string> bench::saveReport(const std::string& prefix, const std::string& contents) {
-  // Exclusive creation also protects exports from concurrent AI-Z processes.
   for (unsigned suffix = 0; ; ++suffix) {
     const auto path = prefix + (suffix ? "-" + std::to_string(suffix) : "") + ".html";
-    auto* file = std::fopen(path.c_str(), "wbx");
-    if (!file) {
-      if (errno == EEXIST) continue;
-      return std::nullopt;
+    try {
+      writeNewReport(path, contents);
+      return path;
+    } catch (const std::filesystem::filesystem_error& error) {
+      if (error.code() != std::errc::file_exists) return {};
     }
-    const auto written = std::fwrite(contents.data(), 1, contents.size(), file);
-    if (std::fclose(file) || written != contents.size()) {
-      std::remove(path.c_str());
-      return std::nullopt;
-    }
-    return path;
   }
 }
 

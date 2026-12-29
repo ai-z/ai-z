@@ -78,6 +78,7 @@ if (AI_Z_ENABLE_LIBTORCH OR AI_Z_ENABLE_SYCL)
   message(DEPRECATION "AI_Z_ENABLE_LIBTORCH and AI_Z_ENABLE_SYCL are ignored. No benchmarks implement these backends.")
 endif()
 option(AI_Z_ENABLE_WARNINGS "Enable -Wall/-Wextra style warnings" OFF)
+option(AI_Z_BUILD_SDK "Build the C++20 sampling and benchmark SDK" ON)
 option(AI_Z_BUILD_CLI "Build the ai-z CLI executable (requires FTXUI)" ON)
 set(AI_Z_WINDOWS_X64 OFF)
 if (AI_Z_PLATFORM_WINDOWS AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
@@ -197,8 +198,11 @@ endif()
 # Build the core metrics library (shared with Python bindings)
 add_library(aiz-core STATIC ${AI_Z_CORE_SOURCES} ${AI_Z_PLATFORM_SOURCES})
 set_target_properties(aiz-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(aiz-core PUBLIC include)
-target_include_directories(aiz-core PUBLIC ${AI_Z_GENERATED_DIR})
+target_compile_features(aiz-core PUBLIC cxx_std_20)
+target_include_directories(aiz-core PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<BUILD_INTERFACE:${AI_Z_GENERATED_DIR}>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 # Read localized labels and symbols consistently in the core, CLI and tests.
 target_compile_options(aiz-core PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>")
 
@@ -332,7 +336,7 @@ if (AI_Z_PLATFORM_WINDOWS)
   )
 
   if (AI_Z_ADLX_INCLUDE_DIR)
-    target_include_directories(aiz-core PUBLIC ${AI_Z_ADLX_INCLUDE_DIR})
+    target_include_directories(aiz-core PUBLIC "$<BUILD_INTERFACE:${AI_Z_ADLX_INCLUDE_DIR}>")
     target_compile_definitions(aiz-core PUBLIC AI_Z_HAS_ADLX_HEADERS=1)
     message(STATUS "ADLX headers found: ${AI_Z_ADLX_INCLUDE_DIR} (ADLX integration enabled)")
   else()
@@ -368,7 +372,7 @@ if (AI_Z_PLATFORM_WINDOWS)
   )
 
   if (AI_Z_IGCL_INCLUDE_DIR AND AI_Z_IGCL_WRAPPER_CPP)
-    target_include_directories(aiz-core PUBLIC ${AI_Z_IGCL_INCLUDE_DIR})
+    target_include_directories(aiz-core PUBLIC "$<BUILD_INTERFACE:${AI_Z_IGCL_INCLUDE_DIR}>")
     target_sources(aiz-core PRIVATE ${AI_Z_IGCL_WRAPPER_CPP})
     target_compile_definitions(aiz-core PUBLIC AI_Z_HAS_IGCL_HEADERS=1)
     message(STATUS "IGCL headers+wrapper found (Intel telemetry enabled): ${AI_Z_IGCL_INCLUDE_DIR}")
@@ -378,12 +382,34 @@ if (AI_Z_PLATFORM_WINDOWS)
   endif()
 endif()
 
+# The response parser has no network dependency and is shared with the dashboard.
+if (AI_Z_BUILD_SDK OR AI_Z_BUILD_WIN_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
+  if (NOT TARGET nlohmann_json::nlohmann_json)
+    find_package(nlohmann_json 3.10 CONFIG REQUIRED)
+  endif()
+  target_sources(aiz-core PRIVATE src/aiz/metrics/inference_parsers.cpp)
+  target_link_libraries(aiz-core PRIVATE "$<BUILD_INTERFACE:nlohmann_json::nlohmann_json>")
+endif()
+
+if (AI_Z_BUILD_SDK)
+  find_package(Threads REQUIRED)
+  add_library(aiz-sdk STATIC
+    src/aiz/sdk/sampling.cpp src/aiz/sdk/inference.cpp
+    src/aiz/sdk/json.cpp src/aiz/sdk/benchmarks.cpp)
+  add_library(aiz::sdk ALIAS aiz-sdk)
+  if (TARGET ai-z-probe)
+    add_executable(aiz::ai-z-probe ALIAS ai-z-probe)
+    add_dependencies(aiz-sdk ai-z-probe)
+  endif()
+  set_target_properties(aiz-sdk PROPERTIES EXPORT_NAME sdk POSITION_INDEPENDENT_CODE ON)
+  target_link_libraries(aiz-sdk PUBLIC aiz-core Threads::Threads PRIVATE "$<BUILD_INTERFACE:nlohmann_json::nlohmann_json>")
+endif()
+
 if (AI_Z_BUILD_WIN_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
   find_package(nlohmann_json 3.10 CONFIG REQUIRED)
   find_package(CURL 7.61 REQUIRED)
   add_library(aiz-inference STATIC
     src/aiz/metrics/inference.cpp
-    src/aiz/metrics/inference_parsers.cpp
   )
   if (AI_Z_PLATFORM_LINUX)
     target_sources(aiz-inference PRIVATE src/aiz/platform/linux/inference_linux.cpp)
@@ -480,7 +506,7 @@ else()
 endif()
 
 if (AI_Z_ONNXRUNTIME_INCLUDE_DIR)
-  target_include_directories(aiz-core PUBLIC ${AI_Z_ONNXRUNTIME_INCLUDE_DIR})
+  target_include_directories(aiz-core PUBLIC "$<BUILD_INTERFACE:${AI_Z_ONNXRUNTIME_INCLUDE_DIR}>")
   target_compile_definitions(aiz-core PUBLIC AI_Z_HAS_ONNXRUNTIME_C_API=1)
   message(STATUS "ONNX Runtime C API headers found: ${AI_Z_ONNXRUNTIME_INCLUDE_DIR} (real ORT benchmarks enabled)")
 elseif (MINGW)
@@ -497,7 +523,7 @@ elseif (AI_Z_PLATFORM_LINUX AND AI_Z_ENABLE_LEVEL_ZERO)
   find_path(AI_Z_LEVEL_ZERO_INCLUDE_DIR NAMES level_zero/zes_api.h)
   if (AI_Z_LEVEL_ZERO_INCLUDE_DIR)
     target_sources(aiz-core PRIVATE src/aiz/metrics/intel_eu.cpp)
-    target_include_directories(aiz-core PUBLIC ${AI_Z_LEVEL_ZERO_INCLUDE_DIR})
+    target_include_directories(aiz-core PUBLIC "$<BUILD_INTERFACE:${AI_Z_LEVEL_ZERO_INCLUDE_DIR}>")
     target_compile_definitions(aiz-core PUBLIC AI_Z_HAS_LEVEL_ZERO_SYSMAN=1)
   endif()
 endif()
@@ -548,7 +574,7 @@ if (AI_Z_ENABLE_OPENCL)
       src/aiz/bench/pcie_bandwidth_opencl.cpp
       src/aiz/bench/gpu_compute_opencl.cpp
     )
-    target_include_directories(aiz-core PUBLIC ${AI_Z_OPENCL_INCLUDE_DIR})
+    target_include_directories(aiz-core PUBLIC "$<BUILD_INTERFACE:${AI_Z_OPENCL_INCLUDE_DIR}>")
   endif()
 endif()
 
@@ -589,7 +615,7 @@ if (AI_Z_ENABLE_VULKAN)
       src/aiz/bench/gpu_compute_vulkan.cpp
     )
 
-    target_include_directories(aiz-core PUBLIC ${AI_Z_VULKAN_INCLUDE_DIR})
+    target_include_directories(aiz-core PUBLIC "$<BUILD_INTERFACE:${AI_Z_VULKAN_INCLUDE_DIR}>")
 
     # Optional: shaderc enables runtime GLSL->SPIR-V compilation for Vulkan compute benchmarks.
     # Install via distro package (e.g. libshaderc-dev) to enable.
@@ -597,6 +623,7 @@ if (AI_Z_ENABLE_VULKAN)
     set(AI_Z_SHADERC_FOUND FALSE)
     if (shaderc_FOUND)
       set(AI_Z_SHADERC_FOUND TRUE)
+      set(AI_Z_SDK_FIND_SHADERC_CONFIG ON)
       if (TARGET shaderc::shaderc)
         target_link_libraries(aiz-core PUBLIC shaderc::shaderc)
       elseif (TARGET shaderc_shared)
@@ -620,8 +647,10 @@ if (AI_Z_ENABLE_VULKAN)
       )
       if (SHADERC_INCLUDE_DIR AND SHADERC_LIBRARY)
         set(AI_Z_SHADERC_FOUND TRUE)
-        target_include_directories(aiz-core PUBLIC ${SHADERC_INCLUDE_DIR})
-        target_link_libraries(aiz-core PUBLIC ${SHADERC_LIBRARY})
+        target_include_directories(aiz-core PUBLIC "$<BUILD_INTERFACE:${SHADERC_INCLUDE_DIR}>")
+        target_link_libraries(aiz-core PUBLIC "$<BUILD_INTERFACE:${SHADERC_LIBRARY}>"
+                              "$<INSTALL_INTERFACE:aiz_shaderc_library>")
+        set(AI_Z_SDK_FIND_SHADERC_LIBRARY ON)
       endif()
     endif()
 
@@ -643,7 +672,7 @@ function(aiz_warnings target)
     endif()
   endif()
 endfunction()
-foreach(target IN ITEMS aiz-core ai-z-probe aiz-custom-view aiz-inference aiz-cli-common aiz-dashboard ai-z)
+foreach(target IN ITEMS aiz-core aiz-sdk ai-z-probe aiz-custom-view aiz-inference aiz-cli-common aiz-dashboard ai-z)
   if (TARGET ${target})
     aiz_warnings(${target})
   endif()
@@ -657,6 +686,39 @@ if(AI_Z_BUILD_WIN_GUI)
   add_subdirectory(gui/win)
   if (TARGET ai-z)
     add_dependencies(ai-z ai-z-gui)
+  endif()
+endif()
+
+if (AI_Z_BUILD_SDK)
+  include(CMakePackageConfigHelpers)
+  set(sdk_config_dir "${CMAKE_INSTALL_LIBDIR}/cmake/aiz")
+  configure_package_config_file(cmake/aizConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/aizConfig.cmake"
+    INSTALL_DESTINATION "${sdk_config_dir}")
+  write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/aizConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}" COMPATIBILITY SameMinorVersion)
+  # CLI packages keep their established runtime-only layout. SDK consumers may
+  # explicitly install the SDK component from any configuration.
+  set(sdk_component COMPONENT SDK)
+  if (AI_Z_BUILD_CLI OR AI_Z_BUILD_WIN_GUI)
+    list(APPEND sdk_component EXCLUDE_FROM_ALL)
+  endif()
+  install(TARGETS aiz-core aiz-sdk EXPORT aizTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" ${sdk_component})
+  if (AI_Z_PLATFORM_LINUX)
+    install(TARGETS ai-z-probe EXPORT aizTargets RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" ${sdk_component})
+  endif()
+  install(EXPORT aizTargets NAMESPACE aiz:: DESTINATION "${sdk_config_dir}" ${sdk_component})
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/aizConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/aizConfigVersion.cmake"
+    DESTINATION "${sdk_config_dir}" ${sdk_component})
+  install(DIRECTORY include/aiz DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" ${sdk_component}
+    FILES_MATCHING PATTERN "*.h" PATTERN "tui" EXCLUDE PATTERN "app.h" EXCLUDE PATTERN "dyn" EXCLUDE)
+  install(FILES "${AI_Z_GENERATED_DIR}/aiz/version.h" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/aiz" ${sdk_component})
+  install(FILES LICENSE python/aiz/LICENSE-nlohmann-json DESTINATION "${CMAKE_INSTALL_DOCDIR}" ${sdk_component})
+  if (AI_Z_ONNXRUNTIME_INCLUDE_DIR)
+    install(FILES third_party/onnxruntime/LICENSE.onnxruntime DESTINATION "${CMAKE_INSTALL_DOCDIR}" ${sdk_component})
+  endif()
+  if (AI_Z_ENABLE_LEVEL_ZERO AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    install(FILES third_party/level_zero/LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}"
+      RENAME LICENSE-level-zero ${sdk_component})
   endif()
 endif()
 

@@ -2,17 +2,8 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
-#include <aiz/metrics/gpu_sampler.h>
-#include <aiz/metrics/process_list.h>
-
-#include "aiz/metrics/process_usage.h"
-#include "aiz/metrics/gpu_reader.h"
-#include "aiz/metrics/inference.h"
-
-#include <chrono>
-#include <cmath>
-#include <memory>
-#include <mutex>
+#include "record_fields.h"
+#include <aiz/sdk/sampling.h>
 
 namespace py = pybind11;
 
@@ -25,73 +16,11 @@ std::unique_ptr<Session> makeSession() {
     return std::make_unique<Session>();
 }
 
-class GpuSampler {
-    std::mutex mutex_;
-    aiz::metrics::GpuSamplingSession session_;
-
-public:
-    std::vector<aiz::GpuTelemetry> sample() {
-        std::lock_guard lock(mutex_);
-        return session_.sample();
-    }
-};
-
-using aiz::metrics::ProcessGpuUsage;
-using ProcessInfo = aiz::metrics::UserProcess;
-
-class ProcessSampler {
-    std::mutex mutex_;
-    aiz::metrics::UserProcessSampler session_;
-
-public:
-    std::vector<ProcessInfo> sample(std::optional<std::size_t> limit) {
-        std::lock_guard lock(mutex_);
-        auto rows = session_.sample();
-        if (limit && rows.size() > *limit) rows.resize(*limit);
-        return rows;
-    }
-};
-
-// One server per instance. Empty or malformed responses break the corresponding
-// baseline, so a later scrape cannot attribute work across a gap.
-class InferenceSampler {
-    aiz::inference::Samples metrics_;
-    aiz::inference::SlotHistory slots_;
-    std::optional<double> lastTimestamp_;
-
-public:
-    std::optional<aiz::InferenceTelemetry> sample(std::string_view metrics, std::string_view slots,
-                                                  std::optional<double> timestamp) {
-        using namespace std::chrono;
-        if (timestamp && (!std::isfinite(*timestamp) || (lastTimestamp_ && *timestamp <= *lastTimestamp_)))
-            throw py::value_error("timestamp must be finite and strictly increasing");
-        const double now = timestamp.value_or(duration<double>(steady_clock::now().time_since_epoch()).count());
-        const bool changedClock = timestamp.has_value() != lastTimestamp_.has_value();
-
-        // readMetrics replaces its baseline. Stage a combined scrape until we
-        // know that both bodies can come from the same server.
-        aiz::inference::Samples next;
-        if (!changedClock) {
-            if (slots.empty()) next = std::move(metrics_);
-            else if (!metrics.empty()) next = metrics_;
-        }
-        aiz::InferenceTelemetry row;
-        if (aiz::inference::readMetrics(metrics, now, next, row)) {
-            if (!slots.empty() && row.engine != "llama.cpp")
-                throw py::value_error("slots can only be combined with llama.cpp metrics");
-            row.source = "metrics";
-        }
-        slots_.observeStart(next.start);
-        metrics_ = std::move(next);
-        lastTimestamp_ = timestamp;
-        if (slots.empty() || changedClock) slots_.samples = {};
-        if (!slots.empty() && aiz::inference::readSlots(slots, now, slots_.samples, row)) {
-            row.source = row.source.empty() ? "slots" : "slots + metrics";
-        }
-        if (row.source.empty()) return {};
-        return row;
-    }
-};
+using aiz::GpuSampler;
+using aiz::InferenceSampler;
+using aiz::ProcessGpuUsage;
+using ProcessInfo = aiz::UserProcess;
+using ProcessSampler = aiz::UserProcessSampler;
 
 // Linux process names and arguments can contain arbitrary filesystem bytes.
 py::str processText(const std::string& text) {
@@ -103,7 +32,7 @@ py::str processText(const std::string& text) {
 }  // namespace
 
 void bindSamplers(py::module_& m) {
-    m.def("sample_cpu_temperatures", py::overload_cast<>(&aiz::metrics::readCpuTemperatures),
+    m.def("sample_cpu_temperatures", &aiz::sampleCpuTemperatures,
           py::call_guard<py::gil_scoped_release>(), "Return available CPU package temperatures in degrees Celsius.");
 
     py::class_<GpuSampler>(m, "GpuSampler", "One GPU inventory and a persistent reader per sampling session.")
@@ -112,32 +41,8 @@ void bindSamplers(py::module_& m) {
              "Read all GPUs in unified index order. Delta counters may need a second poll.");
 
     using aiz::InferenceTelemetry;
-    py::class_<InferenceTelemetry>(m, "InferenceTelemetry")
-        .def_readonly("engine", &InferenceTelemetry::engine)
-        .def_readonly("source", &InferenceTelemetry::source)
-        .def_readonly("generation_tps", &InferenceTelemetry::generation)
-        .def_readonly("prompt_tps", &InferenceTelemetry::prompt)
-        .def_readonly("last_generation_tps", &InferenceTelemetry::lastGeneration)
-        .def_readonly("last_prompt_tps", &InferenceTelemetry::lastPrompt)
-        .def_readonly("active", &InferenceTelemetry::active)
-        .def_readonly("queued", &InferenceTelemetry::queued)
-        .def_readonly("kv_pct", &InferenceTelemetry::kvPct)
-        .def_readonly("ttft_ms", &InferenceTelemetry::ttftMs)
-        .def_readonly("context_used", &InferenceTelemetry::contextUsed)
-        .def_readonly("context_size", &InferenceTelemetry::contextSize)
-        .def_readonly("kv_max_tokens", &InferenceTelemetry::kvMaxTokens)
-        .def_readonly("kv_max_gib", &InferenceTelemetry::kvMaxGiB)
-        .def_readonly("kv_type", &InferenceTelemetry::kvType)
-        .def_readonly("prefix_hit_pct", &InferenceTelemetry::prefixHitPct)
-        .def_readonly("draft_accepted_pct", &InferenceTelemetry::draftAcceptedPct)
-        .def_readonly("preemptions", &InferenceTelemetry::preemptions)
-        .def_readonly("requests", &InferenceTelemetry::requests)
-        .def_readonly("prompt_tokens", &InferenceTelemetry::promptTokens)
-        .def_readonly("output_tokens", &InferenceTelemetry::outputTokens)
-        .def_readonly("mean_first_ms", &InferenceTelemetry::meanFirstMs)
-        .def_readonly("mean_token_ms", &InferenceTelemetry::meanTokenMs)
-        .def_readonly("mean_queue_ms", &InferenceTelemetry::meanQueueMs)
-        .def_readonly("mean_request_ms", &InferenceTelemetry::meanRequestMs);
+    auto clsInferenceTelemetry = py::class_<InferenceTelemetry>(m, "InferenceTelemetry");
+    bindFields(clsInferenceTelemetry);
 
     py::class_<InferenceSampler>(m, "InferenceSampler")
         .def(py::init<>())
@@ -145,11 +50,8 @@ void bindSamplers(py::module_& m) {
              py::arg("slots") = "", py::arg("timestamp") = py::none(),
              "Parse metrics and/or llama.cpp slots from one server. Replay timestamps must strictly increase.");
 
-    py::class_<ProcessGpuUsage>(m, "ProcessGpuUsage")
-        .def_readonly("index", &ProcessGpuUsage::index)
-        .def_readonly("util_pct", &ProcessGpuUsage::utilPct)
-        .def_readonly("vram_used_gib", &ProcessGpuUsage::vramUsedGiB)
-        .def_readonly("gtt_used_gib", &ProcessGpuUsage::gttUsedGiB);
+    auto clsProcessGpuUsage = py::class_<ProcessGpuUsage>(m, "ProcessGpuUsage");
+    bindFields(clsProcessGpuUsage);
 
     py::class_<ProcessInfo>(m, "ProcessInfo")
         .def_property_readonly("pid", [](const ProcessInfo& p) { return p.cpu.pid; })

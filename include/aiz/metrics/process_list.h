@@ -17,6 +17,16 @@ struct CpuProcessInfo {
   std::uint64_t startTicks = 0;
 };
 
+struct ProcessGpuUsage {
+  unsigned index = 0;
+  std::optional<double> utilPct, vramUsedGiB, gttUsedGiB;
+};
+
+struct UserProcess {
+  CpuProcessInfo cpu;
+  std::vector<ProcessGpuUsage> gpus;
+};
+
 struct ProcessIdentity {
   std::string name;
   std::string cmdline;

@@ -49,9 +49,11 @@ wheel.packages = ["aiz"]
 [tool.scikit-build.sdist.force-include]
 "../CMakeLists.txt" = "core/CMakeLists.txt"
 "../include" = "core/include"
+"../cmake" = "core/cmake"
 "../src" = "core/src"
 "../third_party/level_zero" = "core/third_party/level_zero"
 "../third_party/onnxruntime" = "core/third_party/onnxruntime"
+"aiz/LICENSE-nlohmann-json" = "core/python/aiz/LICENSE-nlohmann-json"
 "../LICENSE" = "core/LICENSE"
 
 [tool.scikit-build.cmake.define]
