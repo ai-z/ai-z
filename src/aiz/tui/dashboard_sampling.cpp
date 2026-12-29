@@ -13,7 +13,14 @@ void HostPoll::selectProcesses(std::vector<metrics::UserProcess> processes, cons
   for (const auto& process : processes) {
     const auto& p = process.cpu;
     if (cpuProcesses.size() < static_cast<std::size_t>(request.cpuRows)) cpuProcesses.push_back(p);
-    if (!request.gpu()) continue;
+    const ProcessLifetime key{p.pid, p.startTicks};
+    if (request.memoryServers.contains(key)) {
+      auto& usage = serverMemory[key];
+      usage.ramGiB = static_cast<double>(p.ramBytes) / (1ull << 30);
+      for (const auto& gpu : process.gpus)
+        if (gpu.vramUsedGiB) usage.vramGiB[gpu.index] = *gpu.vramUsedGiB;
+    }
+    if (!request.showProcesses && !request.gpuTable) continue;
     if (process.gpus.empty() && !request.gpuTable)
       processRows.push_back({p.pid, p.name, p.cmdline, p.cpuPct, p.ramBytes, {}, {}, {}, {}, p.startTicks});
     for (const auto& gpu : process.gpus) {
@@ -68,6 +75,7 @@ void publishHost(TuiState& state, const Config& cfg, const ProcessRequest& reque
   latest.pcieTx = std::move(state.latest.pcieTx);
   if (cfg.inference.enabled) latest.inference = std::move(state.latest.inference);
   state.latest = std::move(latest);
+  state.serverMemory = std::move(poll.serverMemory);
   ++state.tick;
   updateHostHistory(state, cfg, SampleClock::now());
   state.customCpuProcesses = std::move(poll.cpuProcesses);

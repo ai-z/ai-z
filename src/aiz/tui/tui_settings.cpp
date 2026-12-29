@@ -353,7 +353,7 @@ std::optional<ViewDefinition> configuredDashboard(const TuiState& state, const C
 Rows settingsRows(const TuiState& state) {
   Rows rows;
   if (state.screen == Screen::Config) appRows(rows, state.draft, state);
-  else if (state.settingsFrom == Screen::Llm) inferenceRows(rows, state.draft);
+  else if (isInferenceDashboard(state.settingsFrom)) inferenceRows(rows, state.draft);
   else if (state.settingsFrom == Screen::Timelines || isBarsView(state, state.draft))
     metricRows(rows, state, state.settingsFrom == Screen::Custom);
   else configuredDashboard(state, state.draft, &rows);
@@ -375,7 +375,7 @@ void resetSettings(TuiState& state) {
     draft.metricNameColor = defaults.metricNameColor;
     draft.customView = defaults.customView;
     draft.inference = defaults.inference;
-  } else if (state.settingsFrom == Screen::Llm) {
+  } else if (isInferenceDashboard(state.settingsFrom)) {
     draft.inference = defaults.inference;
   } else if (state.settingsFrom == Screen::Timelines || isBarsView(state, draft)) {
     const bool bars = state.settingsFrom == Screen::Custom;
@@ -423,6 +423,7 @@ void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
         state.llmFrozen.reset();
         state.llmScroll = 0;
         state.latest.inference.clear();
+        state.serverMemory.clear();
         state.customHistory.inference.clear();
       }
       cfg = std::move(state.draft);
@@ -588,6 +589,7 @@ void renderSettings(Frame& out, const TuiState& state) {
   std::wstring title = label(MsgId::ConfigTitle);
   if (!global) {
     if (state.settingsFrom == Screen::Llm) title = L"LLM";
+    else if (state.settingsFrom == Screen::MemoryMap) title = label(MsgId::MemoryMap);
     else if (state.settingsFrom == Screen::Timelines) title = label(MsgId::FooterViewTimelines);
     else if (isBarsView(state, state.draft)) title = label(MsgId::FooterViewBars);
     else if (state.settingsFrom == Screen::Overview) title = label(MsgId::Overview);

@@ -168,13 +168,17 @@ Cycle through custom dashboards without changing the default.
 Open the LLM dashboard. Use Left and Right to select a server,
 Space to pause the display and V to configure inference sources.
 .TP
+.B 7
+Open Memory Map. Compare local RAM and VRAM with the selected server's
+reported buffers and layer assignments. Use the same controls as LLM.
+.TP
 .B V
 Configure the current dashboard. Wide terminals show a live preview.
 Use arrows and Space to edit, Tab to change sections, D to reset this view,
 S to save or Esc to cancel. Custom view preferences are stored separately from the JSON file.
 .SH MONITORING
 On systems with multiple GPUs, Tab cycles through all GPUs and individual
-devices. System Overview, Timelines, DMON, LLM, H. Bars and Processes
+devices. System Overview, Timelines, DMON, LLM, Memory Map, H. Bars and Processes
 follow the selected GPU. DMON keeps its original GPU index.
 The selection lasts for the current session.
 .PP
@@ -232,8 +236,13 @@ prefix hits, draft acceptance, latency averages and cumulative totals
 when available. Local GPU readings follow Tab independently of the server.
 Timelines and System Overview also show available servers and token rates.
 On Linux, AI-Z discovers local Radiance, llama.cpp, vLLM and Ollama servers owned by
-your user. Ollama shows model information only. AI-Z can read numeric timing
-reports from regular files or the systemd journal.
+your user. Ollama shows model information only. AI-Z can read timing and
+memory reports from regular files or the systemd journal.
+.PP
+For Memory Map, start llama-server with \-\-log-file llama.log and add
+\-\-verbose for per-layer assignments. Buffer sizes describe reservations
+in the server log. Actual resident memory can differ. The PID column
+shows local server process readings when available.
 .PP
 Open F4 > Inference to disable monitoring, discovery or log access,
 supply an HTTP(S) server URL or a log file, or map Prometheus token counters.

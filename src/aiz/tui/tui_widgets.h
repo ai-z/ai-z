@@ -36,7 +36,11 @@ std::optional<double> drawDashboardHistory(HistoryPlot plot, const CustomViewHis
                                            Style accent, std::optional<ViewMetric> overviewMetric = {},
                                            std::size_t gpu = 0);
 void renderLlm(Frame& frame, const TuiState& state, const Config& cfg);
-void handleLlmCommand(TuiState& state, Command cmd, const Viewport& vp);
+void renderMemoryMap(Frame& out, const TuiState& state, const Config& cfg, const DashboardSample& data,
+                     const InferenceTelemetry* server);
+int memoryMapMaxScroll(const TuiState& state, const Config& cfg, const DashboardSample& data,
+                       const InferenceTelemetry* server, const Viewport& vp);
+void handleLlmCommand(TuiState& state, const Config& cfg, Command cmd, const Viewport& vp);
 void handleMonitoringCommand(TuiState& state, const Config& cfg, Command cmd, const Viewport& vp);
 void renderMonitoring(Frame& frame, int headerWidth, const TuiState& state, const Config& cfg);
 std::wstring busiestCpu(const TelemetrySnapshot& latest);

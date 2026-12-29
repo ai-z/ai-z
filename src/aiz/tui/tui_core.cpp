@@ -43,7 +43,7 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
 
   const bool monitoring = state.screen == Screen::Timelines || isBarsView(state, cfg);
   if (cmd == Command::CycleGpu && (state.screen == Screen::Overview || state.screen == Screen::Dmon ||
-      state.screen == Screen::Llm || monitoring || state.screen == Screen::Processes)) {
+      isInferenceDashboard(state.screen) || monitoring || state.screen == Screen::Processes)) {
     const auto count = state.screen == Screen::Processes && state.processes.sampled
         ? state.processes.devices.size() : state.latest.gpus.size();
     if (count < 2) return;
@@ -67,12 +67,13 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     case Command::NavBenchmarks: state.screen = Screen::Benchmarks; return;
     case Command::NavProcesses: state.screen = Screen::Processes; return;
     case Command::ViewLlm:
-      state.screen = Screen::Llm;
+    case Command::ViewMemoryMap:
+      state.screen = cmd == Command::ViewLlm ? Screen::Llm : Screen::MemoryMap;
       state.llmScroll = 0;
       return;
     case Command::ConfigureView:
     case Command::NavConfig:
-      if (cmd == Command::ConfigureView && state.screen != Screen::Llm && state.screen != Screen::Timelines &&
+      if (cmd == Command::ConfigureView && !isInferenceDashboard(state.screen) && state.screen != Screen::Timelines &&
           state.screen != Screen::Overview && state.screen != Screen::Dmon && state.screen != Screen::Custom) return;
       state.draft = cfg;
       state.settingsFrom = state.screen;
@@ -169,7 +170,7 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
     return;
   }
 
-  if (state.screen == Screen::Timelines || state.screen == Screen::Llm ||
+  if (state.screen == Screen::Timelines || isInferenceDashboard(state.screen) ||
       isCustomDashboard(state.screen) || state.screen == Screen::CustomPicker) {
     if (cmd == Command::CycleCustomViews) {
       auto next = selectedCustomView(state, cfg);
@@ -188,7 +189,7 @@ void applyCommand(TuiState& state, Config& cfg, Command cmd, const Viewport& vp)
       state.metricOffset = 0;
       return;
     }
-    if (state.screen == Screen::Llm) handleLlmCommand(state, cmd, vp);
+    if (isInferenceDashboard(state.screen)) handleLlmCommand(state, cfg, cmd, vp);
     else if (monitoring) handleMonitoringCommand(state, cfg, cmd, vp);
     return;
   }
@@ -440,7 +441,7 @@ static int renderViewActions(Frame& out, const TuiState& state, bool bars) {
 }
 
 void renderDashboard(Frame& out, const TuiState& state, const Config& cfg) {
-  if (state.dashboard() == Screen::Llm) {
+  if (isInferenceDashboard(state.dashboard())) {
     renderLlm(out, state, cfg);
     return;
   }
@@ -465,7 +466,7 @@ static void renderFooter(Frame& out, const TuiState& state) {
     x = end + 1;
   };
   if (out.width < 45) {
-    drawText(out, 0, y, L"ESC 1 2 3 4 6 F4 F5", Style::FooterBlock);
+    drawText(out, 0, y, L"ESC 1 2 3 4 6 7 F4 F5", Style::FooterBlock);
     return;
   }
   const bool shortNames = out.width < 65;
@@ -474,6 +475,7 @@ static void renderFooter(Frame& out, const TuiState& state) {
   item(L"3", L"DMON", state.screen == Screen::Dmon);
   item(L"4", tr(MsgId::FooterViewCustom), state.screen == Screen::Custom || state.screen == Screen::CustomPicker);
   item(L"6", L"LLM", state.screen == Screen::Llm);
+  item(L"7", tr(shortNames ? MsgId::MemoryShort : MsgId::MemoryMap), state.screen == Screen::MemoryMap);
   item(L"F5", tr(MsgId::ScreenProcessesTitle), state.screen == Screen::Processes);
   item(L"F4", tr(MsgId::ConfigTitle));
   item(L"F1", tr(MsgId::ScreenHelpTitle), state.screen == Screen::Help);

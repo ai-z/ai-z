@@ -52,7 +52,7 @@ struct FileTail {
   ino_t inode = 0;
   dev_t device = 0;
 #endif
-  bool poll(const std::filesystem::path& path, Timings& timings) {
+  bool poll(const std::filesystem::path& path, LogReadings& readings) {
     constexpr std::uint64_t limit = 128 * 1024;
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec)) return false;
@@ -67,7 +67,7 @@ struct FileTail {
     }
     if (info.st_dev != device || info.st_ino != inode) {
       offset = 0;
-      timings = {};
+      readings = {};
     }
     device = info.st_dev;
     inode = info.st_ino;
@@ -78,10 +78,14 @@ struct FileTail {
 #endif
     if (size < offset) {
       offset = 0;
-      timings = {};
+      readings = {};
     }
     const bool truncated = size - offset > limit;
-    if (truncated) offset = size - limit;
+    if (truncated) {
+      // A skipped region may contain a reload or unload.
+      readings.memory = {};
+      offset = size - limit;
+    }
     std::string data(size - offset, '\0');
 #if defined(AI_Z_PLATFORM_LINUX)
     auto n = pread(fd, data.data(), data.size(), static_cast<off_t>(offset));
@@ -98,7 +102,7 @@ struct FileTail {
     while (!remaining.empty()) {
       const auto end = remaining.find('\n');
       if (end == remaining.npos) break;
-      if (!truncated || remaining.size() < data.size()) timings.parse(remaining.substr(0, end));
+      if (!truncated || remaining.size() < data.size()) readings.parse(remaining.substr(0, end));
       remaining.remove_prefix(end + 1);
       offset += end + 1;
     }
@@ -111,7 +115,7 @@ struct Server {
   SlotHistory slots;
   FileTail file;
   std::unique_ptr<Journal> journal;
-  Timings last;
+  LogReadings last;
   std::string model;
   std::optional<double> modelLimit;
   std::string detected;
@@ -121,6 +125,7 @@ struct Server {
     InferenceTelemetry row;
     row.engine = t.engine.empty() ? detected : t.engine;
     row.pid = t.pid;
+    row.startTicks = t.start;
     row.address = t.endpoint;
     if (t.pid && !t.endpoint.empty()) row.address = t.endpoint.substr(t.endpoint.rfind(':'));
     const auto now = [] { return std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); };
@@ -170,6 +175,7 @@ struct Server {
       if (last.vllm && row.engine.empty()) row.engine = "vLLM";
       if (last.generation) row.lastGeneration = last.generation;
       if (last.prompt) row.lastPrompt = last.prompt;
+      if (row.engine.empty() || row.engine == "llama.cpp") row.memory = last.memory;
     }
     if (row.engine.empty()) row.engine = t.endpoint.empty() ? "llama.cpp" : "LLM";
     if (row.source.empty()) row.source = "unavailable";

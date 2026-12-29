@@ -1,0 +1,142 @@
+#include "monitor_fixture.h"
+
+TEST_CASE("Memory Map keeps local usage, PID readings, log allocations and KV occupancy separate") {
+  Monitor ui;
+  ui.size = {80, 24};
+  ui.devices(2);
+  ui.state.latest.ram = RamUsage{16, 32, 50};
+  auto& server = ui.state.latest.inference.emplace_back();
+  server.engine = "llama.cpp";
+  server.model = "Example 8B";
+  server.id = "local";
+  server.pid = 42;
+  server.startTicks = 7;
+  server.kvPct = 25;
+  server.contextUsed = 4096;
+  server.contextSize = 8192;
+  using Kind = ModelMemory::Kind;
+  auto& memory = server.memory;
+  memory.buffers["CPU_Mapped"][Kind::Weights] = 20;
+  memory.buffers["CUDA3"] = {{Kind::Weights, 5}, {Kind::Kv, 1}, {Kind::Compute, 0.25}, {Kind::Output, 0}};
+  memory.layers = {{0, "CPU"}, {1, "CPU"}, {2, "CUDA3"}, {4, "CUDA3"}, {5, "CUDA3"}};
+  memory.offloaded = {4, 6};
+  memory.events.push_back({Kind::Ready, {}});
+  ui.state.serverMemory[{42, 7}] = {3.5, {{0, 2.5}, {1, 0}}};
+  ui.sample(1);
+  ui.key(Command::ViewMemoryMap);
+  REQUIRE(ui.state.screen == Screen::MemoryMap);
+  auto screen = ui.screen();
+  REQUIRE(screen.find(L"7Memory Map") != screen.npos);
+  REQUIRE(sameRow(screen, L"RAM", L"16.0 / 32.0 GiB"));
+  REQUIRE(sameRow(screen, L"RAM", L"3.50 GiB"));
+  REQUIRE(sameRow(screen, L"GPU 0", L"8.0 / 16.0 GiB"));
+  REQUIRE(sameRow(screen, L"GPU 0", L"2.50 GiB"));
+  REQUIRE(sameRow(screen, L"GPU 1", L"0.00 MiB"));
+  REQUIRE(sameRow(screen, L"KV cache", L"25.0%"));
+  REQUIRE(sameRow(screen, L"Context", L"4096 / 8192"));
+  REQUIRE(sameRow(screen, L"Logged buffers", L"Scale  20.00 GiB"));
+  REQUIRE(sameRow(screen, L"CPU_Mapped", L"20.00 GiB"));
+  REQUIRE(sameRow(screen, L"CUDA3", L"5.00 GiB"));
+  REQUIRE(sameRow(screen, L"CUDA3", L"1.00 GiB"));
+  REQUIRE(sameRow(screen, L"CUDA3", L"256 MiB"));
+  REQUIRE(sameRow(screen, L"CUDA3", L"0.00 MiB"));
+  REQUIRE(sameRow(screen, L"CPU", L"0–1"));
+  REQUIRE(sameRow(screen, L"CUDA3", L"4–5"));
+  REQUIRE(!sameRow(screen, L"CUDA3", L"2–5"));
+  REQUIRE(sameRow(screen, L"Offloaded", L"4 / 6"));
+  ui.key(Command::CycleGpu);
+  screen = ui.screen();
+  REQUIRE(screen.find(L"GPU 1") == screen.npos);
+  REQUIRE(screen.find(L"CUDA3") != screen.npos);
+  server.startTicks = 8;
+  REQUIRE(ui.screen().find(L"2.50 GiB") == screen.npos);
+}
+
+TEST_CASE("Memory Map works without an inference source and distinguishes unavailable GPU memory from zero") {
+  Monitor ui;
+  ui.devices(2);
+  ui.state.latest.gpus[0].vramUsedGiB.reset();
+  ui.state.latest.gpus[1].vramUsedGiB = 0;
+  ui.key(Command::ViewMemoryMap);
+  auto text = ui.screen();
+  REQUIRE(text.find(L"No server detected") != text.npos);
+  REQUIRE(sameRow(text, L"GPU 0", L"— / 16.0 GiB"));
+  REQUIRE(sameRow(text, L"GPU 1", L"0.0 / 16.0 GiB"));
+  REQUIRE(text.find(L"Press V") != text.npos);
+  ui.key(Command::Toggle);
+  ui.state.latest.gpus[1].vramUsedGiB = 7;
+  REQUIRE(sameRow(ui.screen(), L"GPU 1", L"0.0 / 16.0 GiB"));
+  ui.key(Command::Toggle);
+  REQUIRE(sameRow(ui.screen(), L"GPU 1", L"7.0 / 16.0 GiB"));
+  ui.key(Command::ConfigureView);
+  REQUIRE(ui.screen().find(L"Inference log path") != text.npos);
+  ui.key(Command::Back);
+  REQUIRE(ui.state.screen == Screen::MemoryMap);
+  ui.cfg.inference.enabled = false;
+  text = ui.screen();
+  REQUIRE(text.find(L"Inference monitoring is off") != text.npos);
+  REQUIRE(sameRow(text, L"GPU 1", L"7.0 / 16.0 GiB"));
+  ui.key(Command::Back);
+  REQUIRE(ui.state.screen == Screen::Overview);
+}
+
+TEST_CASE("Memory Map scrolls small terminals and shares the LLM selection and paused sample") {
+  Monitor ui;
+  ui.size = {40, 10};
+  InferenceTelemetry a, b;
+  a.id = "a";
+  a.engine = "llama.cpp";
+  a.memory.offloaded = {12, 32};
+  a.memory.events.push_back({ModelMemory::Kind::Loading, {}});
+  a.memory.events.push_back({ModelMemory::Kind::Unloaded, {}});
+  b.id = "b";
+  b.engine = "Radiance";
+  b.model = "Remote";
+  b.kvMaxGiB = 2;
+  b.kvPct = 0;
+  ui.state.latest.inference = {a, b};
+  ui.key(Command::ViewMemoryMap);
+  ui.key(Command::CustomPageDown);
+  auto text = ui.screen();
+  REQUIRE(text.find(L"Model unloaded") < text.find(L"Loading model"));
+  REQUIRE(ui.state.llmScroll > 0);
+  ui.key(Command::Right);
+  REQUIRE(ui.state.llmScroll == 0);
+  REQUIRE(ui.screen().find(L"Remote") != text.npos);
+  REQUIRE(sameRow(ui.screen(), L"KV max / GPU", L"2.00 GiB"));
+  REQUIRE(sameRow(ui.screen(), L"KV cache", L"0.0%"));
+  ui.key(Command::Toggle);
+  ui.state.latest.inference.clear();
+  ui.key(Command::ViewLlm);
+  REQUIRE(ui.screen().find(L"Remote") != text.npos);
+  ui.key(Command::ViewMemoryMap);
+  REQUIRE(ui.screen().find(L"PAUSED") != text.npos);
+  ui.key(Command::Toggle);
+  REQUIRE(ui.screen().find(L"Remote") == text.npos);
+  ui.key(Command::ViewTimelines);
+  REQUIRE(ui.state.screen == Screen::Timelines);
+}
+
+TEST_CASE("Memory Map shows Radiance fleet changes and retains independent local device totals") {
+  Monitor ui;
+  ui.size = {80, 24};
+  ui.devices(1);
+  auto& server = ui.state.latest.inference.emplace_back();
+  server.engine = "Radiance";
+  server.source = "metrics";
+  server.id = "r";
+  server.memory.models.push_back({"First", 12, 0.5, true, false, 3, 2});
+  server.memory.models.push_back({"Second", 0, {}, false, true, 1, 1});
+  ui.key(Command::ViewMemoryMap);
+  auto text = ui.screen();
+  REQUIRE(sameRow(text, L"First", L"Serving"));
+  REQUIRE(sameRow(text, L"First", L"Loads 3"));
+  REQUIRE(sameRow(text, L"First", L"Unloads 2"));
+  REQUIRE(sameRow(text, L"VRAM / GPU", L"12.00 GiB"));
+  REQUIRE(sameRow(text, L"Host weights", L"512 MiB"));
+  REQUIRE(sameRow(text, L"Second", L"Parked"));
+  REQUIRE(sameRow(text, L"GPU 0", L"8.0 / 16.0 GiB"));
+  REQUIRE(text.find(L"llama.cpp") == text.npos);
+  server.memory.models.resize(1);
+  REQUIRE(ui.screen().find(L"Second") == text.npos);
+}

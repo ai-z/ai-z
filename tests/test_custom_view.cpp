@@ -791,7 +791,7 @@ TEST_CASE("A custom dashboard reflows and distinguishes zero from absent history
   REQUIRE(rowText(frame, 0).starts_with(L"Custom charts"));
   REQUIRE(rowText(frame, 0).ends_with(L"5 Cycle   V Edit "));
   REQUIRE(rowText(frame, frame.height - 2).starts_with(L"4 Choose view   I Import   ↑↓"));
-  REQUIRE(rowText(frame, frame.height - 1).starts_with(L"ESC 1 2 3 4 6 F4"));
+  REQUIRE(rowText(frame, frame.height - 1).starts_with(L"ESC 1 2 3 4 6 7 F4"));
 }
 
 TEST_CASE("Custom GPU metrics show per-adapter readings and PCIe history") {
@@ -1175,6 +1175,7 @@ TEST_CASE("Help places the full CLI parameter list beside the page shortcuts") {
     REQUIRE(shows(frame, L"3 DMON"));
     REQUIRE(shows(frame, L"4 Custom"));
     REQUIRE(shows(frame, L"6 LLM"));
+    REQUIRE(shows(frame, L"7 Memory Map"));
     REQUIRE(shows(frame, L"Space Pause"));
     std::size_t column = std::wstring::npos;
     for (int y = 0; y < frame.height; ++y) {

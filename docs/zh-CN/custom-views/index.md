@@ -4,7 +4,7 @@ AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timeli
 
 ## 跟踪单块 GPU {#follow-one-gpu}
 
-多 GPU 系统中，按 `Tab` 从 **All GPUs** 依次切换到各设备，再回到 **All GPUs**。本次会话的概览、Timelines、DMON、H. Bars和 **Processes** 共用该选择。至少有两块 GPU 时才显示选择器。自定义 JSON 仪表盘保留各自的设备绑定。
+多 GPU 系统中，按 `Tab` 从 **All GPUs** 依次切换到各设备，再回到 **All GPUs**。本次会话的概览、Timelines、DMON、H. Bars、LLM、Memory Map 和 **Processes** 共用该选择。至少有两块 GPU 时才显示选择器。自定义 JSON 仪表盘保留各自的设备绑定。
 
 | 视图 | 选中 GPU 后的变化 |
 | --- | --- |
@@ -12,6 +12,7 @@ AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timeli
 | `2` Timelines | GPU 图表使用所选设备的样本。主机指标和模型服务器仍各自显示。 |
 | `3` DMON | 设备列表和采样历史仅显示所选 GPU，编号保持不变。 |
 | `4` H. Bars | 在 Custom 中选择 H. Bars，查看全部 GPU 或单个设备的实时条形图。 |
+| `6` LLM · `7` Memory Map | 筛选本机 GPU 的读数。所选服务器及其日志中的后端保持不变。 |
 | `F5` Processes | 列表只显示该 GPU 的进程。按 `G` 取消设备选择并加入 CPU 进程。 |
 
 在 **All GPUs** 中，**Total PCIe** 只汇总提供分方向流量的设备。合并的 RX+TX 单独成行，系统级计数器标为 **System PCIe**。
@@ -169,8 +170,8 @@ Linux 上，AI-Z 每五秒检查一次当前用户的进程，将监听套接字
 
 - **Monitoring** 控制所有推理轮询，**Local discovery** 控制 Linux 进程扫描。若只监控手动来源，关闭自动发现。
 - **Server URL** 可添加 HTTP(S) 基础 URL，如 `http://127.0.0.1:8000`。适用于已发布的容器端口、其他用户的服务或远程主机。请使用可信端点。AI-Z 发送短超时只读请求，绕过代理且不跟随重定向。拒绝内嵌凭据、查询或片段的 URL，不支持需要身份验证的端点。
-- **Read timing logs** 启用已完成的 llama.cpp 请求计时和 vLLM 最近一对吞吐量均值。Linux 上会检查打开的 `--log-file`、stderr/stdout 重定向到的普通文件和服务的 systemd 日志。访问日志需读取权限和可选运行库 `libsystemd.so.0`。首次最多搜索 512 条匹配日志或 128 KiB 文件内容。AI-Z 仅保留数值计时，不读取终端或管道输出。
-- **Timing log path** 接受包含 llama.cpp 或 vLLM 计时行的普通文件。可单独使用或搭配服务器 URL。容器可提供导出的日志文件。AI-Z 不访问 Docker 套接字。
+- **Read inference logs** 启用 llama.cpp 请求计时、[内存分布](../monitoring.md#inspect-model-memory)报告和 vLLM 最近一对吞吐量均值。Linux 上会检查打开的 `--log-file`、stderr/stdout 重定向到的普通文件和服务的 systemd 日志。访问日志需读取权限和可选运行库 `libsystemd.so.0`。首次最多搜索 512 条匹配日志或 128 KiB 文件内容。AI-Z 保留数值读数、识别出的后端名称和模型事件，不读取终端或管道输出。
+- **Inference log path** 接受包含 llama.cpp 内存或计时报告、或 vLLM 计时记录的普通文件。可单独使用或搭配服务器 URL。容器可提供导出的日志文件。AI-Z 不访问 Docker 套接字。
 - **Generation counter** 和 **Prompt counter** 将手动配置的 Prometheus 端点映射到两个实时 token 速率。内置引擎请留空。
 
 自定义仪表盘只控制展示，不能指定服务器 URL、选择本地文件或启用监控。
@@ -205,7 +206,7 @@ Linux 上，AI-Z 每五秒检查一次当前用户的进程，将监听套接字
 | `llm.lastGeneration`, `llm.lastPrompt` | `value` | 最近记录的速率或 llama.cpp 吞吐量（tok/s） |
 | `llm.active`, `llm.queued` | `value` | 运行中和等待中的请求数 |
 | `llm.ttft` | `value` | 最近间隔的平均首 token 延迟（毫秒） |
-| `llm.kv.usage` | `value`, `bar` | 提供数据的各 vLLM 引擎的 KV 缓存平均使用率 |
+| `llm.kv.usage` | `value`, `bar` | llama.cpp 报告的 KV 缓存使用率，或提供数据的各 vLLM 引擎的平均使用率 |
 | `llm.context.used`, `llm.context.size` | `value` | 活跃 llama.cpp 槽位缓冲区中的 token 数及总容量 |
 
 ## 视频活动 {#video-activity}

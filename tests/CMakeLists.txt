@@ -103,6 +103,7 @@ if (AI_Z_BUILD_CLI)
     test_monitoring.cpp
     test_overview.cpp
     test_llm_view.cpp
+    test_memory_map.cpp
     test_timeline_view.cpp
     test_tui_history.cpp
     test_benchmarks.cpp

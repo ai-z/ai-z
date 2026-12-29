@@ -15,7 +15,8 @@ struct ProcessRequest {
   bool gpuTable = false;
   int cpuRows = 0;
   int ramRows = 0;
-  bool gpu() const { return showProcesses || gpuTable; }
+  std::set<ProcessLifetime> memoryServers{};
+  bool gpu() const { return showProcesses || gpuTable || !memoryServers.empty(); }
   bool any() const { return gpu() || cpuRows || ramRows; }
 };
 
@@ -23,6 +24,7 @@ struct HostPoll {
   TelemetrySnapshot latest;
   std::vector<CpuProcessInfo> cpuProcesses, ramProcesses;
   std::vector<ProcessEntry> processRows;
+  std::map<ProcessLifetime, ServerMemoryUsage> serverMemory;
 
   void selectProcesses(std::vector<metrics::UserProcess> processes, const ProcessRequest& request);
 };
