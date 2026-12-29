@@ -154,6 +154,7 @@ public sealed partial class MainWindow : Window
             }
             return;
         }
+        if (Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_NO_GPU") == "1") next = next with { Devices = [] };
         ApplySnapshot(next);
     }
 

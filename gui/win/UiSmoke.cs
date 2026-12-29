@@ -46,7 +46,7 @@ public sealed partial class MainWindow
             string? timelinesScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_TIMELINES_SCREENSHOT");
             if (!string.IsNullOrWhiteSpace(timelinesScreenshot)) await CaptureWindow(timelinesScreenshot);
             var beforeDmon = latest;
-            ApplySnapshot(beforeDmon with { Devices = [..beforeDmon.Devices, adapter with { Metrics = [
+            ApplySnapshot(beforeDmon with { TimeMs = beforeDmon.TimeMs + 1, Devices = [..beforeDmon.Devices, adapter with { Metrics = [
                 new DmonMetric("Power", "p", "W", "42", true),
                 new DmonMetric("Usage", "u", "%", "25", true),
                 new DmonMetric("Clock", "c", "MHz", "1000", true)

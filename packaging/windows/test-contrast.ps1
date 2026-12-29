@@ -24,11 +24,13 @@ public static class ContrastTest {
 '@
 $original = [ContrastTest]::Read().flags
 $previous = $env:AI_Z_GUI_TEST_HIGH_CONTRAST
+$previousNoGpu = $env:AI_Z_GUI_TEST_NO_GPU
 $stdout = [IO.Path]::GetTempFileName()
 $stderr = [IO.Path]::GetTempFileName()
 try {
     [ContrastTest]::Set($original -bor 1)
     $env:AI_Z_GUI_TEST_HIGH_CONTRAST = '1'
+    $env:AI_Z_GUI_TEST_NO_GPU = '1'
     $app = Start-Process (Resolve-Path -LiteralPath $GuiPath).Path -ArgumentList '--ui-smoke' -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     if (!$app.WaitForExit(90000)) { $app.Kill(); throw 'Contrast theme UI smoke timed out' }
     if ($app.ExitCode) {
@@ -37,6 +39,7 @@ try {
     }
 } finally {
     $env:AI_Z_GUI_TEST_HIGH_CONTRAST = $previous
+    $env:AI_Z_GUI_TEST_NO_GPU = $previousNoGpu
     [ContrastTest]::Set($original)
     Remove-Item -LiteralPath $stdout, $stderr -Force -ErrorAction SilentlyContinue
 }
