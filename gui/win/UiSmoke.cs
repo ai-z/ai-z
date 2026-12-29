@@ -45,6 +45,12 @@ public sealed partial class MainWindow
             TimelinesPage.ExerciseControls();
             string? timelinesScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_TIMELINES_SCREENSHOT");
             if (!string.IsNullOrWhiteSpace(timelinesScreenshot)) await CaptureWindow(timelinesScreenshot);
+            var beforeDmon = latest;
+            ApplySnapshot(beforeDmon with { Devices = [..beforeDmon.Devices, adapter with { Metrics = [
+                new DmonMetric("Power", "p", "W", "42", true),
+                new DmonMetric("Usage", "u", "%", "25", true),
+                new DmonMetric("Clock", "c", "MHz", "1000", true)
+            ] }] });
             Nav.SelectedItem = NavDmon;
             await Task.Delay(250);
             string? dmonScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_DMON_SCREENSHOT");
@@ -52,6 +58,7 @@ public sealed partial class MainWindow
             if (DmonPage.RowCount == 0 || DmonPage.ColumnCount < 5)
                 throw new InvalidOperationException($"DMON table unavailable: rows={DmonPage.RowCount}, columns={DmonPage.ColumnCount}, native metrics={latest.Devices.FirstOrDefault()?.Metrics.Length}");
             DmonPage.ExerciseControls();
+            ApplySnapshot(beforeDmon);
             Nav.SelectedItem = NavHardware;
             while (readingHardware && timeout.Elapsed.TotalSeconds < 45) await Task.Delay(100);
             if (readingHardware || !HardwareView.HasHardware || HardwareView.CardCount == 0)
