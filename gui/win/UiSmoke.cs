@@ -30,8 +30,16 @@ public sealed partial class MainWindow
             if (overviewButtons.Count != latest.Devices.Length) throw new InvalidOperationException("Missing overview device");
             var actual = latest;
             var adapter = new Gpu("smoke-adapter", "Test adapter", 0, null, null, null, null,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null)
+            {
+                Metrics = [new DmonMetric("pwr", "p", "W", "42", true),
+                    new DmonMetric("used", "m", "MiB", "4096", true),
+                    new DmonMetric("pclk", "c", "MHz", "1000", true),
+                    new DmonMetric("pstate", "b", "-", "P0", true)]
+            };
             ApplySnapshot(actual with { Devices = [..actual.Devices, adapter] });
+            if (TimelinesPage.SensorHistoryCount < 3 || !TimelinesPage.HasRamHistory)
+                throw new InvalidOperationException("Timeline sensor histories were not collected");
             Adapters.SelectedIndex = deviceIds.Length - 1;
             ApplySnapshot(actual);
             if (overviewButtons.ContainsKey(adapter.Id) || history.ContainsKey(adapter.Id) ||
@@ -42,9 +50,11 @@ public sealed partial class MainWindow
             await Task.Delay(1600);
             timer.Stop();
             if (TimelinesPage.ChartCount < 2) throw new InvalidOperationException("Timelines cards unavailable");
-            TimelinesPage.ExerciseControls();
+            if (TimelinesPage.SelectedGroupCount != 0)
+                throw new InvalidOperationException("Timelines did not open on the Activity preset");
             string? timelinesScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_TIMELINES_SCREENSHOT");
             if (!string.IsNullOrWhiteSpace(timelinesScreenshot)) await CaptureWindow(timelinesScreenshot);
+            TimelinesPage.ExerciseControls();
             var beforeDmon = latest;
             ApplySnapshot(beforeDmon with { TimeMs = beforeDmon.TimeMs + 1, Devices = [..beforeDmon.Devices, adapter with { Metrics = [
                 new DmonMetric("Power", "p", "W", "42", true),
@@ -61,7 +71,7 @@ public sealed partial class MainWindow
             ApplySnapshot(beforeDmon);
             Nav.SelectedItem = NavHardware;
             while (readingHardware && timeout.Elapsed.TotalSeconds < 45) await Task.Delay(100);
-            if (readingHardware || !HardwareView.HasHardware || HardwareView.CardCount == 0)
+            if (readingHardware || !HardwareView.HasHardware || HardwareView.CardCount == 0 || HardwareView.FieldCount < 5)
                 throw new InvalidOperationException("Hardware unavailable");
             string? hardwareScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_HARDWARE_SCREENSHOT");
             if (!string.IsNullOrWhiteSpace(hardwareScreenshot)) await CaptureWindow(hardwareScreenshot);
@@ -170,6 +180,15 @@ public sealed partial class TimelineView
 {
     internal void ExerciseControls()
     {
+        SelectAllGroups(this, new RoutedEventArgs());
+        if (selectedGroups.Count != 16) throw new InvalidOperationException("Timeline sensor selection failed");
+        ToggleCores(this, new RoutedEventArgs());
+        if (!showCores) throw new InvalidOperationException("Per-core timeline selection failed");
+        ToggleCores(this, new RoutedEventArgs());
+        if (showCores) throw new InvalidOperationException("Per-core timeline did not collapse");
+        if (!NumericValue(new DmonMetric("link", "x", "%", "~42.5", true), out double value) || value != 42.5 ||
+            NumericValue(new DmonMetric("pstate", "b", "-", "P0", true), out _))
+            throw new InvalidOperationException("Timeline numeric parsing failed");
         WindowFilter.SelectedIndex = 2;
         if (bindings.Count == 0 || bindings[0].Chart.WindowSeconds != 300)
             throw new InvalidOperationException("Timeline duration did not change");
@@ -212,6 +231,8 @@ public sealed partial class ProcessView
         var synthetic = Enumerable.Range(0, 1000).Select(i => new ProcessData(
             (uint)i + 1, (ulong)i + 1, $"Worker {i:D4}", "", i % 100, 1024, null, null, null, null)).ToArray();
         Update(synthetic);
+        if (List.ItemContainerTransitions.Count != 0)
+            throw new InvalidOperationException("Process refresh animations are enabled");
         var firstRow = (ListViewItem?)List.ContainerFromIndex(0);
         if (firstRow == null) { await Task.Delay(120); firstRow = (ListViewItem?)List.ContainerFromIndex(0); }
         var template = firstRow?.ContentTemplateRoot as FrameworkElement;
@@ -262,20 +283,31 @@ public sealed partial class BenchmarkResults
     internal async Task ExerciseReport()
     {
         if (report == null || DeviceCount == 0) throw new InvalidOperationException("Missing benchmark devices");
-        for (int i = 0; i < report.Devices.Count; ++i)
+        void CheckTables(bool details)
         {
-            Device.SelectedIndex = i;
-            var d = report.Devices[i];
-            if (Measured.Items.Cast<MeasurementGroup>().Sum(g => g.Tests.Count) != d.Tests.Count(t => t.Available) ||
-                OtherTests.Items.Count != d.Tests.Count(t => !t.Available))
-                throw new InvalidOperationException($"Result count for {d.Name}");
+            var tables = DeviceTables.Items.Cast<BenchmarkDeviceTable>().ToArray();
+            if (tables.Length != DeviceCount) throw new InvalidOperationException("Missing terminal-style device table");
+            for (int i = 0; i < report.Devices.Count; ++i)
+            {
+                var tests = report.Devices[i].Tests.Where(test => details || test.Available).ToArray();
+                int backends = tests.Select(test => test.Backend).Distinct().Count();
+                int rows = tests.GroupBy(test => test.Test).Sum(group => group.Any(test => test.Tx.HasValue) ? 2 : 1);
+                int cells = tests.Sum(test => test.Tx.HasValue ? 2 : 1);
+                if (tables[i].Backends.Count != backends || tables[i].Rows.Count != rows ||
+                    tables[i].Rows.Any(row => row.Cells.Count != backends) ||
+                    tables[i].Rows.Sum(row => row.Cells.Count(cell => cell.Measurement != null)) != cells)
+                    throw new InvalidOperationException($"Terminal table mismatch for {report.Devices[i].Name}");
+            }
         }
-        Device.SelectedIndex = Math.Min(1, DeviceCount - 1);
+        Details.IsChecked = false;
+        CheckTables(false);
         Details.IsChecked = true;
-        if (Measured.Items.Cast<MeasurementGroup>().SelectMany(g => g.Tests).Any(t => !t.ShowDetails))
+        CheckTables(true);
+        if (DeviceTables.Items.Cast<BenchmarkDeviceTable>().SelectMany(table => table.Rows)
+            .SelectMany(row => row.Cells).Any(cell => cell.Measurement is { ShowDetails: false }))
             throw new InvalidOperationException("Measurement details did not expand");
         Details.IsChecked = false;
-        if (Metric.Items.Count > 0 && Bars.Items.Count < 2) throw new InvalidOperationException("Missing device comparison");
+        CheckTables(false);
         await Task.Delay(150);
     }
 }

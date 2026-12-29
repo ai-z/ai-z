@@ -66,11 +66,17 @@ std::vector<std::string> HardwareInfo::toLines() const {
   field("CPU: ", cpuName);
   field(" Physical cores: ", cpuPhysicalCores);
   field(" Logical cores: ", cpuLogicalCores);
+  if (!cpuSockets.empty()) field(" Sockets: ", cpuSockets);
+  if (!cpuNumaNodes.empty()) field(" NUMA nodes: ", cpuNumaNodes);
+  if (!cpuProcessorGroups.empty()) field(" Processor groups: ", cpuProcessorGroups);
+  if (!cpuBaseClock.empty()) field(" Base clock: ", cpuBaseClock);
+  if (!cpuVirtualization.empty()) field(" Virtualization: ", cpuVirtualization);
   field(" Cache L1: ", cpuCacheL1);
   field(" Cache L2: ", cpuCacheL2);
   field(" Cache L3: ", cpuCacheL3);
   field(" Instructions: ", cpuInstructions);
   field(" RAM: ", ramSummary);
+  append(ramDetails);
   lines.emplace_back();
 
   if (perGpuLines.empty()) {

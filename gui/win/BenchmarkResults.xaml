@@ -8,19 +8,19 @@
       <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/>
       <Setter Property="Padding" Value="18,14"/>
     </Style>
-    <DataTemplate x:Key="Measurement" x:DataType="local:BenchmarkMeasurement">
-      <Grid Padding="0,9" ToolTipService.ToolTip="{Binding Description}" ColumnSpacing="14" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="4*"/></Grid.ColumnDefinitions>
-        <StackPanel><TextBlock Text="{Binding Test}" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
-          <TextBlock Visibility="{Binding BackendVisibility}" Text="{Binding Backend}" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
-        <StackPanel Grid.Column="1" HorizontalAlignment="Right">
-          <TextBlock Text="{Binding DisplayValue}" TextAlignment="Right" TextWrapping="Wrap" IsTextSelectionEnabled="True" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
-          <TextBlock Visibility="{Binding DetailVisibility}" Text="{Binding DetailText}" TextAlignment="Right" TextWrapping="Wrap" IsTextSelectionEnabled="True" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-        </StackPanel>
-      </Grid>
+    <DataTemplate x:Key="BackendHeader">
+      <TextBlock Width="160" Text="{Binding}" TextAlignment="Right" TextWrapping="Wrap"
+          Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+    </DataTemplate>
+    <DataTemplate x:Key="ResultCell" x:DataType="local:BenchmarkResultCell">
+      <StackPanel Width="160" Margin="0,3" ToolTipService.ToolTip="{Binding Description}">
+        <TextBlock Text="{Binding Value}" TextAlignment="Right" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+        <TextBlock Visibility="{Binding DetailVisibility}" Text="{Binding DetailText}" TextAlignment="Right" TextWrapping="Wrap"
+            IsTextSelectionEnabled="True" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+      </StackPanel>
     </DataTemplate>
   </UserControl.Resources>
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+  <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto">
     <StackPanel Spacing="16" Padding="0,0,8,4">
       <Border x:Name="Empty" Style="{StaticResource ResultCard}">
         <StackPanel Padding="8,20" Spacing="8">
@@ -29,42 +29,43 @@
           <TextBlock x:Uid="NoReportHelp" Text="Run the benchmark suite or open a saved AI-Z report." TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
-      <Border x:Name="CompareCard" Visibility="Collapsed" Style="{StaticResource ResultCard}">
-        <StackPanel Spacing="12">
-          <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-            <TextBlock x:Uid="CompareDevices" Text="Compare devices" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" Style="{ThemeResource SubtitleTextBlockStyle}"/>
-            <ComboBox x:Name="Metric" Grid.Column="1" HorizontalAlignment="Right" MaxWidth="360" SelectionChanged="SelectComparison" AutomationProperties.Name="Benchmark to compare"/>
-          </Grid>
-          <ItemsControl x:Name="Bars"><ItemsControl.ItemTemplate><DataTemplate x:DataType="local:ComparisonBar">
-            <StackPanel Margin="0,2,0,9" Spacing="4">
-              <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding Device}" TextWrapping="Wrap"/><TextBlock Grid.Column="1" Text="{Binding Value}" Style="{ThemeResource SubtitleTextBlockStyle}"/></Grid>
-              <ProgressBar Value="{Binding Percent}" Height="8" AutomationProperties.AccessibilityView="Raw"/>
-            </StackPanel>
-          </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-        </StackPanel>
-      </Border>
       <Border x:Name="ResultsCard" Visibility="Collapsed" Style="{StaticResource ResultCard}">
         <StackPanel Spacing="12">
-          <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-            <TextBlock x:Uid="DeviceResults" Text="Device results" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" Style="{ThemeResource SubtitleTextBlockStyle}"/>
-            <ComboBox x:Name="Device" Grid.Column="1" HorizontalAlignment="Right" MaxWidth="360" SelectionChanged="SelectDevice" AutomationProperties.Name="Device results"/>
-          </Grid>
           <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="Summary" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{ThemeResource CaptionTextBlockStyle}"/>
+            <TextBlock x:Uid="DeviceResults" Text="Device results" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" Style="{ThemeResource SubtitleTextBlockStyle}"/>
             <CheckBox x:Name="Details" x:Uid="MeasurementDetails" Grid.Column="1" MinWidth="0" Content="Show details" Checked="ChangeDetails" Unchecked="ChangeDetails"/>
           </Grid>
-          <ItemsControl x:Name="Measured">
-            <ItemsControl.ItemTemplate><DataTemplate x:DataType="local:MeasurementGroup">
-              <StackPanel Margin="0,4,0,8">
-                <TextBlock Text="{Binding Name}" Margin="0,0,0,6" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Style="{ThemeResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3"/>
-                <ItemsControl ItemsSource="{Binding Tests}" ItemTemplate="{StaticResource Measurement}"/>
+          <ItemsControl x:Name="DeviceTables" FontFamily="Consolas">
+            <ItemsControl.ItemTemplate><DataTemplate x:DataType="local:BenchmarkDeviceTable">
+              <StackPanel Margin="0,4,0,20">
+                <Grid Padding="0,0,0,7" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding Name}" TextWrapping="Wrap" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Summary}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </Grid>
+                <Grid Margin="0,4,0,0" Padding="0,0,0,4" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="100"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <TextBlock Text="Test" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                  <TextBlock Grid.Column="1" Text="Unit" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                  <ItemsControl Grid.Column="2" ItemsSource="{Binding Backends}" ItemTemplate="{StaticResource BackendHeader}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </Grid>
+                <ItemsControl ItemsSource="{Binding Rows}">
+                  <ItemsControl.ItemTemplate><DataTemplate x:DataType="local:BenchmarkResultRow">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="100"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                      <TextBlock Margin="0,3" Text="{Binding Test}" TextWrapping="Wrap"/>
+                      <TextBlock Grid.Column="1" Margin="0,3" Text="{Binding Unit}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                      <ItemsControl Grid.Column="2" ItemsSource="{Binding Cells}" ItemTemplate="{StaticResource ResultCell}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      </ItemsControl>
+                    </Grid>
+                  </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
               </StackPanel>
             </DataTemplate></ItemsControl.ItemTemplate>
           </ItemsControl>
-          <Expander x:Name="Unavailable" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-            <ItemsControl x:Name="OtherTests" ItemTemplate="{StaticResource Measurement}"/>
-          </Expander>
         </StackPanel>
       </Border>
     </StackPanel>

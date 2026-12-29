@@ -1,3 +1,6 @@
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
 #include <aiz/hw/hardware_info.h>
 #include "cpu_identity.h"
 #include "hardware_summary.h"
@@ -17,6 +20,13 @@
 #include "../platform/windows/utf8.h"
 #include <dxgi1_4.h>
 #include <intrin.h>
+#include <comdef.h>
+#include <wbemidl.h>
+#include <winioctl.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <netioapi.h>
 
 #include <array>
 #include <cmath>
@@ -46,6 +56,18 @@ static std::string readRegString(const wchar_t* keyPath, const wchar_t* valueNam
   }
   RegCloseKey(hKey);
   return platform::wideToUtf8(buf);
+}
+
+static std::optional<std::uint32_t> readRegDword(const wchar_t* keyPath, const wchar_t* valueName) {
+  HKEY key;
+  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, keyPath, 0, KEY_READ, &key) != ERROR_SUCCESS) return {};
+  DWORD value = 0;
+  DWORD size = sizeof(value);
+  DWORD type = 0;
+  const auto status = RegQueryValueExW(key, valueName, nullptr, &type, reinterpret_cast<LPBYTE>(&value), &size);
+  RegCloseKey(key);
+  if (status != ERROR_SUCCESS || type != REG_DWORD || size != sizeof(value)) return {};
+  return value;
 }
 
 static std::string probeOsPrettyNameWindows() {
@@ -106,6 +128,28 @@ static std::string probeCpuPhysicalCoresWindows() {
     ptr += current->Size;
   }
   return count ? std::to_string(count) : kUnknown;
+}
+
+static std::string countProcessorRelations(LOGICAL_PROCESSOR_RELATIONSHIP relationship) {
+  DWORD length = 0;
+  GetLogicalProcessorInformationEx(relationship, nullptr, &length);
+  if (length == 0) return {};
+  std::vector<char> buffer(length);
+  auto* info = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buffer.data());
+  if (!GetLogicalProcessorInformationEx(relationship, info, &length)) return {};
+  unsigned count = 0;
+  char* ptr = buffer.data();
+  while (ptr < buffer.data() + length) {
+    const auto* current = reinterpret_cast<const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(ptr);
+    if (current->Relationship == relationship) ++count;
+    ptr += current->Size;
+  }
+  return count ? std::to_string(count) : std::string{};
+}
+
+static std::string probeCpuBaseClockWindows() {
+  const auto mhz = readRegDword(L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"~MHz");
+  return mhz ? std::to_string(*mhz) + " MHz" : std::string{};
 }
 
 static std::string formatCpuCache(std::uint64_t bytes) {
@@ -207,6 +251,94 @@ static std::string formatGiB(std::uint64_t bytes) {
   oss.precision(1);
   oss << totalGiB << " GiB";
   return oss.str();
+}
+
+_COM_SMARTPTR_TYPEDEF(IWbemLocator, IID_IWbemLocator);
+_COM_SMARTPTR_TYPEDEF(IWbemServices, IID_IWbemServices);
+_COM_SMARTPTR_TYPEDEF(IEnumWbemClassObject, IID_IEnumWbemClassObject);
+_COM_SMARTPTR_TYPEDEF(IWbemClassObject, IID_IWbemClassObject);
+
+static std::string wmiText(IWbemClassObject* object, const wchar_t* name) {
+  VARIANT value;
+  VariantInit(&value);
+  if (FAILED(object->Get(name, 0, &value, nullptr, nullptr))) {
+    VariantClear(&value);
+    return {};
+  }
+  VARIANT text;
+  VariantInit(&text);
+  const auto status = VariantChangeType(&text, &value, VARIANT_ALPHABOOL, VT_BSTR);
+  std::string result = SUCCEEDED(status) ? platform::wideToUtf8(V_BSTR(&text)) : std::string{};
+  VariantClear(&text);
+  VariantClear(&value);
+  return result;
+}
+
+static void queryWmi(const wchar_t* query, auto&& visit) {
+  const auto initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) return;
+  struct ComSession {
+    HRESULT status;
+    ~ComSession() { if (SUCCEEDED(status)) CoUninitialize(); }
+  } session{initialized};
+  try {
+    const auto security = CoInitializeSecurity(nullptr, -1, nullptr, nullptr, RPC_C_AUTHN_LEVEL_DEFAULT,
+                                               RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE, nullptr);
+    if (FAILED(security) && security != RPC_E_TOO_LATE) return;
+    IWbemLocatorPtr locator;
+    if (FAILED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator,
+                                reinterpret_cast<void**>(&locator)))) return;
+    IWbemServicesPtr services;
+    if (FAILED(locator->ConnectServer(_bstr_t(L"ROOT\\CIMV2"), nullptr, nullptr, nullptr, 0, nullptr, nullptr,
+                                      &services))) return;
+    if (FAILED(CoSetProxyBlanket(services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+                                 RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE))) return;
+    IEnumWbemClassObjectPtr objects;
+    if (FAILED(services->ExecQuery(_bstr_t(L"WQL"), _bstr_t(query), WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+                                   nullptr, &objects))) return;
+    for (;;) {
+      IWbemClassObjectPtr object;
+      ULONG count = 0;
+      if (FAILED(objects->Next(WBEM_INFINITE, 1, &object, &count)) || count == 0) break;
+      visit(object.GetInterfacePtr());
+    }
+  } catch (...) {
+    // Hardware inventory remains available when WMI is disabled or partially configured.
+  }
+}
+
+static std::vector<std::string> probeRamModulesWindows() {
+  struct Module {
+    std::string capacity, speed, configured, locator, formFactor;
+  };
+  std::vector<Module> modules;
+  queryWmi(L"SELECT Capacity,Speed,ConfiguredClockSpeed,DeviceLocator,FormFactor FROM Win32_PhysicalMemory",
+           [&](IWbemClassObject* object) {
+             modules.push_back({wmiText(object, L"Capacity"), wmiText(object, L"Speed"),
+                                wmiText(object, L"ConfiguredClockSpeed"), wmiText(object, L"DeviceLocator"),
+                                wmiText(object, L"FormFactor")});
+           });
+  std::vector<std::string> lines;
+  unsigned slots = 0;
+  queryWmi(L"SELECT MemoryDevices FROM Win32_PhysicalMemoryArray", [&](IWbemClassObject* object) {
+    const auto value = wmiText(object, L"MemoryDevices");
+    unsigned count = 0;
+    if (std::from_chars(value.data(), value.data() + value.size(), count).ec == std::errc{}) slots += count;
+  });
+  if (slots) lines.push_back(" Slots: " + std::to_string(modules.size()) + " of " + std::to_string(slots) + " populated");
+  for (std::size_t i = 0; i < modules.size(); ++i) {
+    const auto& module = modules[i];
+    std::uint64_t capacity = 0;
+    const auto parsed = std::from_chars(module.capacity.data(), module.capacity.data() + module.capacity.size(), capacity);
+    std::string value = parsed.ec == std::errc{} ? formatGiB(capacity) : std::string(kUnknown);
+    const auto& speed = module.configured.empty() ? module.speed : module.configured;
+    if (!speed.empty()) value += " · " + speed + " MT/s";
+    if (!module.locator.empty()) value += " · " + module.locator;
+    if (module.formFactor == "8") value += " · DIMM";
+    else if (module.formFactor == "12") value += " · SODIMM";
+    lines.push_back(" Module " + std::to_string(i + 1) + ": " + value);
+  }
+  return lines;
 }
 
 struct DxgiGpuInfo {
@@ -359,6 +491,32 @@ static void appendDxgiGpus(std::vector<std::string>& lines, const std::vector<Dx
       else if (gpu.sharedBytes) l << " (Shared)";
       lines.push_back(l.str());
     }
+    const auto hex = [](std::uint32_t value, int digits) {
+      std::ostringstream out;
+      out << "0x" << std::hex << std::setw(digits) << std::setfill('0') << value;
+      return out.str();
+    };
+    lines.push_back(indent + "Vendor ID: " + hex(gpu.vendorId, 4));
+    lines.push_back(indent + "Device ID: " + hex(gpu.deviceId, 4));
+    if (gpu.subsysId) lines.push_back(indent + "Subsystem ID: " + hex(gpu.subsysId, 8));
+    if (gpu.revision) lines.push_back(indent + "Revision: " + hex(gpu.revision, 2));
+    if (gpu.dedicatedBytes) lines.push_back(indent + "Dedicated memory: " + formatGiB(gpu.dedicatedBytes));
+    if (gpu.sharedBytes) lines.push_back(indent + "Shared memory: " + formatGiB(gpu.sharedBytes));
+    const auto appendPcieLink = [&] {
+      if (!gpu.adapterLuid) return false;
+      LUID luid{gpu.adapterLuid->lowPart, gpu.adapterLuid->highPart};
+      const auto link = queryWinPcieLinkInfo(luid);
+      if (!link) return false;
+      std::ostringstream text;
+      text << indent << "PCIe link: ";
+      if (link->currentLinkSpeed && link->currentLinkWidth) text << link->currentLinkSpeed << ".0 x" << link->currentLinkWidth;
+      else text << kUnknown;
+      if (link->maxLinkSpeed && link->maxLinkWidth)
+        text << " (max " << link->maxLinkSpeed << ".0 x" << link->maxLinkWidth << ")";
+      lines.push_back(text.str());
+      return true;
+    };
+    if (device.vendor != GpuVendor::Amd) appendPcieLink();
 
     if (device.vendor == GpuVendor::Intel && !device.pciSlotName.empty()) {
       lines.push_back(indent + std::string("PCI address: ") + device.pciSlotName);
@@ -368,7 +526,7 @@ static void appendDxgiGpus(std::vector<std::string>& lines, const std::vector<Dx
       auto specs = hw::readAdlxSpecs(gpu.adapterLuid);
       if (gpu.deviceId < UINT16_MAX) specs.deviceId = gpu.deviceId;
       hw::appendAmdSpecs(lines, specs);
-      if (!specs.link) {
+      if (!specs.link && !appendPcieLink()) {
         const std::string note = amdPcieLinkNoteForDxgi(gpu.adapterLuid);
         if (!note.empty()) {
           lines.push_back(indent + std::string("PCIe: unavailable (") + note + ")");
@@ -414,6 +572,110 @@ static std::vector<std::string> driverStatus() {
   return lines;
 }
 
+static std::vector<std::string> probeNetworkHardwareWindows() {
+  MIB_IF_TABLE2* table = nullptr;
+  if (GetIfTable2(&table) != NO_ERROR) return {};
+  std::unique_ptr<MIB_IF_TABLE2, decltype(&FreeMibTable)> owner(table, FreeMibTable);
+  std::vector<std::string> lines;
+  unsigned index = 0;
+  for (ULONG i = 0; i < table->NumEntries; ++i) {
+    const auto& row = table->Table[i];
+    if (!row.InterfaceAndOperStatusFlags.HardwareInterface || row.Type == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+    lines.push_back("NIC" + std::to_string(index++) + ": " + platform::wideToUtf8(row.Description));
+    lines.push_back(" Name: " + platform::wideToUtf8(row.Alias));
+    if (row.Type == IF_TYPE_ETHERNET_CSMACD) lines.emplace_back(" Type: Ethernet");
+    else if (row.Type == IF_TYPE_IEEE80211) lines.emplace_back(" Type: Wi-Fi");
+    const auto speed = std::max(row.ReceiveLinkSpeed, row.TransmitLinkSpeed);
+    if (speed) {
+      std::ostringstream text;
+      text << " Link speed: " << std::fixed << std::setprecision(speed >= 1000000000 ? 2 : 0)
+           << static_cast<double>(speed) / 1000000 << " Mbps";
+      lines.push_back(text.str());
+    }
+    lines.push_back(std::string(" State: ") + (row.OperStatus == IfOperStatusUp ? "Connected" : "Disconnected"));
+  }
+  return lines;
+}
+
+static std::string diskText(const char* text) {
+  if (!text) return {};
+  std::string value(text);
+  const auto first = value.find_first_not_of(' ');
+  const auto last = value.find_last_not_of(' ');
+  return first == std::string::npos ? std::string{} : value.substr(first, last - first + 1);
+}
+
+static std::string diskBus(STORAGE_BUS_TYPE type) {
+  switch (type) {
+    case BusTypeSata: return "SATA";
+    case BusTypeNvme: return "NVMe";
+    case BusTypeSas: return "SAS";
+    case BusTypeUsb: return "USB";
+    case BusTypeSd: return "SD";
+    case BusTypeMmc: return "MMC";
+    case BusTypeScsi: return "SCSI";
+    case BusTypeAta: return "ATA";
+    case BusTypeRAID: return "RAID";
+    default: return {};
+  }
+}
+
+static std::vector<std::string> probeDiskHardwareWindows() {
+  std::map<unsigned, std::uint64_t> capacities;
+  queryWmi(L"SELECT Index,Size FROM Win32_DiskDrive", [&](IWbemClassObject* object) {
+    const auto index = wmiText(object, L"Index");
+    const auto size = wmiText(object, L"Size");
+    unsigned disk = 0;
+    std::uint64_t bytes = 0;
+    if (std::from_chars(index.data(), index.data() + index.size(), disk).ec == std::errc{} &&
+        std::from_chars(size.data(), size.data() + size.size(), bytes).ec == std::errc{}) capacities[disk] = bytes;
+  });
+  std::vector<std::string> lines;
+  for (unsigned index = 0; index < 16; ++index) {
+    const auto path = "\\\\.\\PhysicalDrive" + std::to_string(index);
+    HANDLE disk = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (disk == INVALID_HANDLE_VALUE)
+      disk = CreateFileA(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (disk == INVALID_HANDLE_VALUE) continue;
+    STORAGE_PROPERTY_QUERY query{StorageDeviceProperty, PropertyStandardQuery, {}};
+    STORAGE_DESCRIPTOR_HEADER header{};
+    DWORD bytes = 0;
+    std::vector<char> buffer(4096);
+    if (DeviceIoControl(disk, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query), &header, sizeof(header), &bytes, nullptr) &&
+        header.Size >= sizeof(STORAGE_DESCRIPTOR_HEADER) && header.Size <= buffer.size() &&
+        DeviceIoControl(disk, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query), buffer.data(), header.Size, &bytes, nullptr)) {
+      const auto* descriptor = reinterpret_cast<const STORAGE_DEVICE_DESCRIPTOR*>(buffer.data());
+      const auto vendor = descriptor->VendorIdOffset ? diskText(buffer.data() + descriptor->VendorIdOffset) : std::string{};
+      const auto product = descriptor->ProductIdOffset ? diskText(buffer.data() + descriptor->ProductIdOffset) : std::string{};
+      std::string model = vendor;
+      if (!vendor.empty() && !product.empty()) model += ' ';
+      model += product;
+      if (model.empty()) model = "PhysicalDrive" + std::to_string(index);
+      lines.push_back("Disk" + std::to_string(index) + ": " + model);
+      if (const auto capacity = capacities.find(index); capacity != capacities.end()) {
+        lines.push_back(" Capacity: " + formatGiB(capacity->second));
+      } else {
+        GET_LENGTH_INFORMATION size{};
+        if (DeviceIoControl(disk, IOCTL_DISK_GET_LENGTH_INFO, nullptr, 0, &size, sizeof(size), &bytes, nullptr))
+          lines.push_back(" Capacity: " + formatGiB(size.Length.QuadPart));
+      }
+      const auto bus = diskBus(descriptor->BusType);
+      if (!bus.empty()) lines.push_back(" Bus: " + bus);
+      if (descriptor->ProductRevisionOffset) {
+        const auto firmware = diskText(buffer.data() + descriptor->ProductRevisionOffset);
+        if (!firmware.empty()) lines.push_back(" Firmware: " + firmware);
+      }
+      lines.push_back(std::string(" Removable: ") + (descriptor->RemovableMedia ? "Yes" : "No"));
+      STORAGE_PROPERTY_QUERY trimQuery{StorageDeviceTrimProperty, PropertyStandardQuery, {}};
+      DEVICE_TRIM_DESCRIPTOR trim{};
+      if (DeviceIoControl(disk, IOCTL_STORAGE_QUERY_PROPERTY, &trimQuery, sizeof(trimQuery), &trim, sizeof(trim), &bytes, nullptr) &&
+          trim.TrimEnabled) lines.emplace_back(" Type: SSD");
+    }
+    CloseHandle(disk);
+  }
+  return lines;
+}
+
 hw::CpuIdentity hw::cpuIdentity() {
   return {probeCpuNameWindows(), probeCpuLogicalCoresWindows()};
 }
@@ -426,12 +688,20 @@ HardwareInfo HardwareInfo::probe() {
   info.cpuName = cpu.name;
   info.cpuPhysicalCores = probeCpuPhysicalCoresWindows();
   info.cpuLogicalCores = cpu.logicalCores;
+  info.cpuSockets = countProcessorRelations(RelationProcessorPackage);
+  info.cpuNumaNodes = countProcessorRelations(RelationNumaNode);
+  info.cpuProcessorGroups = std::to_string(GetActiveProcessorGroupCount());
+  info.cpuBaseClock = probeCpuBaseClockWindows();
+  info.cpuVirtualization = IsProcessorFeaturePresent(PF_VIRT_FIRMWARE_ENABLED) ? "Enabled" : "Disabled";
   const auto caches = probeCpuCachesWindows();
   info.cpuCacheL1 = caches[0];
   info.cpuCacheL2 = caches[1];
   info.cpuCacheL3 = caches[2];
   info.cpuInstructions = probeCpuInstructionsWindows();
   info.ramSummary = probeRamSummary();
+  info.ramDetails = probeRamModulesWindows();
+  info.perNicLines = probeNetworkHardwareWindows();
+  info.perDiskLines = probeDiskHardwareWindows();
   info.gpuName = probeGpuName();
   info.gpuDriver = probeGpuDriver();
   const auto dxgiGpus = probeDxgiGpus();

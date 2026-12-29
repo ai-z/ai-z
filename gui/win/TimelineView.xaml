@@ -13,15 +13,38 @@
   <Grid RowSpacing="14">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid ColumnSpacing="10">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <ComboBox x:Name="DeviceFilter" MinWidth="210" SelectionChanged="ChangeDevice" AutomationProperties.Name="GPU filter"/>
-      <ComboBox x:Name="WindowFilter" Grid.Column="1" SelectedIndex="1" SelectionChanged="ChangeWindow" AutomationProperties.Name="Timeline duration">
+      <DropDownButton x:Name="MetricsButton" Grid.Column="1" Content="Activity · Add sensors" AutomationProperties.Name="Timeline sensor groups">
+        <DropDownButton.Flyout><MenuFlyout x:Name="GroupMenu">
+          <ToggleMenuFlyoutItem Text="Power and temperatures" Tag="p" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="GPU memory" Tag="m" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Clocks" Tag="c" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Additional utilization" Tag="u" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="PCIe traffic" Tag="t" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Fan" Tag="f" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="ECC errors" Tag="e" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Throttling" Tag="v" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Power policy" Tag="b" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Throttle durations" Tag="r" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="PCIe link" Tag="l" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Media" Tag="a" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="AMD firmware" Tag="h" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Intel metrics" Tag="i" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Intel RAS" Tag="q" Click="ToggleGroup"/>
+          <ToggleMenuFlyoutItem Text="Board extras" Tag="x" Click="ToggleGroup"/>
+          <MenuFlyoutSeparator/>
+          <ToggleMenuFlyoutItem Text="Logical CPU cores" Click="ToggleCores"/>
+          <MenuFlyoutItem Text="Select all sensor groups" Click="SelectAllGroups"/>
+        </MenuFlyout></DropDownButton.Flyout>
+      </DropDownButton>
+      <ComboBox x:Name="WindowFilter" Grid.Column="2" SelectedIndex="1" SelectionChanged="ChangeWindow" AutomationProperties.Name="Timeline duration">
         <ComboBoxItem x:Uid="Label30Seconds" Content="30 seconds" Tag="30"/>
         <ComboBoxItem x:Uid="Label60Seconds" Content="60 seconds" Tag="60"/>
         <ComboBoxItem x:Uid="Label300Seconds" Content="5 minutes" Tag="300"/>
       </ComboBox>
-      <Button x:Uid="LabelPause" x:Name="PauseButton" Grid.Column="2" Content="Pause" Click="TogglePause"/>
-      <TextBlock x:Name="TimelineStatus" Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center"
+      <Button x:Uid="LabelPause" x:Name="PauseButton" Grid.Column="3" Content="Pause" Click="TogglePause"/>
+      <TextBlock x:Name="TimelineStatus" Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Center"
           TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
     </Grid>
     <ScrollViewer Grid.Row="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">

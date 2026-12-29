@@ -3,7 +3,26 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Aiz.Gui;
 
-public sealed record ComparisonBar(string Device, string Value, double Percent);
+public sealed record BenchmarkResultCell(BenchmarkMeasurement? Measurement, bool Transmit = false)
+{
+    public string Value
+    {
+        get
+        {
+            if (Measurement == null) return "—";
+            double? rate = Transmit ? Measurement.Tx : Measurement.Rate;
+            if (rate is not double value) return Measurement.Value;
+            return $"{value:N2}{(Measurement.Emulated ? "*" : "")}";
+        }
+    }
+    public string DetailText => Measurement?.DetailText ?? "";
+    public string Description => Measurement?.Description ?? "";
+    public Visibility DetailVisibility => Measurement?.DetailVisibility ?? Visibility.Collapsed;
+}
+
+public sealed record BenchmarkResultRow(string Test, string Unit, IReadOnlyList<BenchmarkResultCell> Cells);
+public sealed record BenchmarkDeviceTable(string Name, string Summary,
+    IReadOnlyList<string> Backends, IReadOnlyList<BenchmarkResultRow> Rows);
 
 public sealed partial class BenchmarkResults : UserControl
 {
@@ -16,51 +35,35 @@ public sealed partial class BenchmarkResults : UserControl
         report = result;
         Empty.Visibility = Visibility.Collapsed;
         ResultsCard.Visibility = Visibility.Visible;
-        Device.ItemsSource = result.Devices;
-        Device.SelectedItem = result.Devices.FirstOrDefault(d => d.Tests.Any(t => t.Available)) ?? result.Devices[0];
-        var comparable = result.Devices
-            .SelectMany(d => d.Tests.SelectMany(t => t.ComparisonRates()).Select(r => (Device: d.Name, r.Key)))
-            .GroupBy(x => x.Key)
-            .Where(g => g.Count() > 1 && g.Select(x => x.Device).Distinct().Count() == g.Count())
-            .Select(g => g.Key).ToArray();
-        CompareCard.Visibility = comparable.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Metric.ItemsSource = comparable;
-        int fp32 = Array.FindIndex(comparable, s => s.Contains(" FP32 ·", StringComparison.Ordinal));
-        Metric.SelectedIndex = comparable.Length == 0 ? -1 : Math.Max(0, fp32);
+        ShowTables();
     }
 
-    private void SelectComparison(object sender, SelectionChangedEventArgs args)
-    {
-        if (report == null || Metric.SelectedItem is not string key) return;
-        var rows = report.Devices.SelectMany(d => d.Tests
-            .SelectMany(t => t.ComparisonRates().Where(r => r.Key == key)
-                .Select(r => (d.Name, Value: $"{r.Rate:N2} {t.Unit}", r.Rate)))).ToArray();
-        if (rows.Length == 0) return;
-        double max = rows.Max(r => r.Rate);
-        Bars.ItemsSource = rows.Select(r => new ComparisonBar(r.Name, r.Value, max == 0 ? 0 : 100 * r.Rate / max)).ToArray();
-    }
+    private void ChangeDetails(object sender, RoutedEventArgs args) => ShowTables();
 
-    private void SelectDevice(object sender, SelectionChangedEventArgs args) => ShowDevice();
-    private void ChangeDetails(object sender, RoutedEventArgs args) => ShowDevice();
-
-    private void ShowDevice()
+    private void ShowTables()
     {
-        if (Details == null || Device.SelectedItem is not BenchmarkDevice device) return;
-        var measured = device.Tests.Where(t => t.Available).ToArray();
-        var unavailable = device.Tests.Where(t => !t.Available).ToArray();
-        Measured.ItemsSource = measured.GroupBy(test => test.Family)
-            .OrderBy(g => g.Key == "ComputeTests" ? 0 : g.Key == "MemoryTransfers" ? 1 : 2)
-            .Select(group => {
-                var backends = group.Select(test => test.Backend).Distinct().ToArray();
-                string name = Strings.Get(group.Key);
-                if (backends.Length == 1 && backends[0].Length > 0) name += $"  ·  {backends[0]}";
-                return new MeasurementGroup(name, group.Select(test => test with {
-                    ShowDetails = Details.IsChecked == true, ShowBackend = backends.Length > 1 }).ToArray());
+        if (Details == null || report == null) return;
+        DeviceTables.ItemsSource = report.Devices.Select(device =>
+        {
+            var tests = device.Tests.Where(test => Details.IsChecked == true || test.Available).ToArray();
+            var backends = tests.Select(test => test.Backend).Distinct().ToArray();
+            var rows = tests.GroupBy(test => test.Test).SelectMany(group =>
+            {
+                bool duplex = group.Any(test => test.Tx.HasValue);
+                int rowCount = duplex ? 2 : 1;
+                return Enumerable.Range(0, rowCount).Select(direction =>
+                {
+                    var first = group.First();
+                    string name = duplex ? $"{first.Test} {(direction == 0 ? "RX" : "TX")}" : first.Test;
+                    var cells = backends.Select(backend => new BenchmarkResultCell(
+                        group.FirstOrDefault(test => test.Backend == backend && (!duplex || test.Tx.HasValue)) is { } test
+                            ? test with { ShowDetails = Details.IsChecked == true } : null, direction == 1)).ToArray();
+                    return new BenchmarkResultRow(name, first.Unit, cells);
+                });
             }).ToArray();
-        Summary.Text = string.Format(Strings.Get("MeasurementCount"), measured.Length, device.Tests.Count);
-        OtherTests.ItemsSource = unavailable;
-        Unavailable.Header = string.Format(Strings.Get("OtherResults"), unavailable.Length);
-        Unavailable.IsExpanded = measured.Length == 0;
-        Unavailable.Visibility = unavailable.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            return new BenchmarkDeviceTable(device.Name,
+                string.Format(Strings.Get("MeasurementCount"), device.Tests.Count(test => test.Available), device.Tests.Count),
+                backends, rows);
+        }).ToArray();
     }
 }

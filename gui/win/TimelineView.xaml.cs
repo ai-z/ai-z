@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.UI;
@@ -19,6 +20,7 @@ public sealed partial class TimelineView : UserControl
         internal TimelineSeries Usage { get; }
         internal TimelineSeries Sm { get; }
         internal TimelineSeries Pcie { get; }
+        internal Dictionary<(char Group, string Unit, string Name), TimelineSeries> Metrics { get; } = [];
     }
 
     private sealed class CardBinding
@@ -35,19 +37,29 @@ public sealed partial class TimelineView : UserControl
     private readonly List<CardBinding> bindings = [];
     private readonly TimelineSeries cpu = new(Strings.Get("CpuUsage"), Color.FromArgb(255, 100, 210, 255));
     private readonly TimelineSeries hottest = new(Strings.Get("HottestCore"), Color.FromArgb(255, 255, 100, 130));
+    private readonly TimelineSeries ram = new("RAM", Color.FromArgb(255, 157, 234, 118));
+    private readonly Dictionary<(uint Group, uint Index), TimelineSeries> coreSeries = [];
     private readonly TimelineSeries diskRead = new(Strings.Get("DiskRead"), Color.FromArgb(255, 157, 234, 118));
     private readonly TimelineSeries diskWrite = new(Strings.Get("DiskWrite"), Color.FromArgb(255, 255, 190, 100));
     private readonly TimelineSeries netRx = new(Strings.Get("NetRx"), Color.FromArgb(255, 100, 210, 255));
     private readonly TimelineSeries netTx = new(Strings.Get("NetTx"), Color.FromArgb(255, 197, 138, 249));
     private Snapshot? latest;
     private string[] deviceIds = [];
-    private bool changingDevices;
+    private readonly HashSet<char> selectedGroups = [];
+    private bool changingDevices, changingGroups, showCores;
     private bool paused;
 
-    public TimelineView() => InitializeComponent();
+    public TimelineView()
+    {
+        InitializeComponent();
+        UpdateGroupLabel();
+    }
 
     internal bool Paused => paused;
     internal int ChartCount => bindings.Count;
+    internal int SelectedGroupCount => selectedGroups.Count;
+    internal int SensorHistoryCount => devices.Values.Sum(device => device.Metrics.Count);
+    internal bool HasRamHistory => ram.Points.Any(point => point.Value.HasValue);
     internal void ShowPage() { if (!paused) Render(); }
 
     internal void AddSample(Snapshot sample)
@@ -57,6 +69,16 @@ public sealed partial class TimelineView : UserControl
         var coreValues = sample.Cores.Select(core => core.Busy).Where(value => value.HasValue)
             .Select(value => value!.Value).ToArray();
         AddPoint(hottest, sample.TimeMs, coreValues.Length == 0 ? null : coreValues.Max());
+        AddPoint(ram, sample.TimeMs, sample.UsedGiB.HasValue && sample.TotalGiB > 0
+            ? sample.UsedGiB / sample.TotalGiB * 100 : null);
+        foreach (var core in sample.Cores)
+        {
+            var id = (core.Group, core.Index);
+            if (!coreSeries.TryGetValue(id, out var series))
+                coreSeries[id] = series = new TimelineSeries($"Core {core.Group}:{core.Index}",
+                    SeriesColor((int)(core.Group * 31 + core.Index)));
+            AddPoint(series, sample.TimeMs, core.Busy);
+        }
         AddPoint(diskRead, sample.TimeMs, sample.DiskRead);
         AddPoint(diskWrite, sample.TimeMs, sample.DiskWrite);
         AddPoint(netRx, sample.TimeMs, sample.NetRx);
@@ -68,11 +90,25 @@ public sealed partial class TimelineView : UserControl
             AddPoint(history.Usage, sample.TimeMs, gpu.Util);
             AddPoint(history.Sm, sample.TimeMs, gpu.SmActive);
             AddPoint(history.Pcie, sample.TimeMs, gpu.PcieLoad);
+            foreach (var metric in gpu.Metrics)
+            {
+                if (!metric.Available || metric.Unit == "-" || !NumericValue(metric, out double value)) continue;
+                if (metric.Group.Length != 1) continue;
+                (char Group, string Unit, string Name) key = (metric.Group[0], metric.Unit, metric.Name);
+                if (!history.Metrics.TryGetValue(key, out var series))
+                    history.Metrics[key] = series = new TimelineSeries(metric.Name, SeriesColor(history.Metrics.Count * 5 + key.Group));
+                AddPoint(series, sample.TimeMs, value);
+            }
         }
 
         foreach (var removed in deviceIds.Except(sample.Devices.Select(gpu => gpu.Id))) devices.Remove(removed);
-        Trim(cpu, hottest, diskRead, diskWrite, netRx, netTx);
-        foreach (var history in devices.Values) Trim(history.Usage, history.Sm, history.Pcie);
+        Trim(cpu, hottest, ram, diskRead, diskWrite, netRx, netTx);
+        Trim(coreSeries.Values.ToArray());
+        foreach (var history in devices.Values)
+        {
+            Trim(history.Usage, history.Sm, history.Pcie);
+            Trim(history.Metrics.Values.ToArray());
+        }
 
         var ids = sample.Devices.Select(gpu => gpu.Id).ToArray();
         if (!ids.SequenceEqual(deviceIds) || bindings.Count == 0)
@@ -96,6 +132,17 @@ public sealed partial class TimelineView : UserControl
         foreach (var item in series) item.Points.RemoveAll(point => point.TimeMs < cutoff);
     }
 
+    private static bool NumericValue(DmonMetric metric, out double value) =>
+        double.TryParse(metric.Value.TrimStart('~'), NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+        double.IsFinite(value);
+
+    private static Color SeriesColor(int seed)
+    {
+        int index = Math.Abs(seed) % 6;
+        byte[][] colors = [[100, 210, 255], [197, 138, 249], [255, 190, 100], [157, 234, 118], [255, 100, 130], [100, 230, 200]];
+        return Color.FromArgb(255, colors[index][0], colors[index][1], colors[index][2]);
+    }
+
     private void UpdateDeviceItems()
     {
         changingDevices = true;
@@ -114,6 +161,41 @@ public sealed partial class TimelineView : UserControl
         BuildCards();
         Render();
     }
+
+    private void ToggleGroup(object sender, RoutedEventArgs args)
+    {
+        if (changingGroups || sender is not ToggleMenuFlyoutItem item || item.Tag is not string group || group.Length != 1) return;
+        if (item.IsChecked) selectedGroups.Add(group[0]);
+        else selectedGroups.Remove(group[0]);
+        UpdateGroupLabel();
+        BuildCards();
+        Render();
+    }
+
+    private void SelectAllGroups(object sender, RoutedEventArgs args)
+    {
+        changingGroups = true;
+        selectedGroups.UnionWith("pucmtevfbrlahxiq");
+        foreach (var item in GroupMenu.Items.OfType<ToggleMenuFlyoutItem>().Where(item => item.Tag is string)) item.IsChecked = true;
+        changingGroups = false;
+        UpdateGroupLabel();
+        BuildCards();
+        Render();
+    }
+
+    private void ToggleCores(object sender, RoutedEventArgs args)
+    {
+        showCores = !showCores;
+        BuildCards();
+        Render();
+    }
+
+    private void UpdateGroupLabel() => MetricsButton.Content = selectedGroups.Count switch
+    {
+        0 => "Activity · Add sensors",
+        16 => "All sensors",
+        _ => $"Add sensors ({string.Join("", "pucmtevfbrlahxiq".Where(selectedGroups.Contains))})"
+    };
 
     private void ChangeWindow(object sender, SelectionChangedEventArgs args)
     {
@@ -156,16 +238,29 @@ public sealed partial class TimelineView : UserControl
             string id = deviceIds[i];
             AddCard($"GPU {i} · {devices[id].Name}", () => GpuSummary(id),
                 () => new[] { devices[id].Usage, devices[id].Pcie }, () => new[] { devices[id].Sm });
+            var groups = devices[id].Metrics.Keys
+                .Where(key => selectedGroups.Contains(key.Group) && !PrimaryMetric(key))
+                .Select(key => (key.Group, key.Unit)).Distinct()
+                .OrderBy(key => "pucmtevfbrlahxiq".IndexOf(key.Group)).ThenBy(key => key.Unit);
+            foreach (var group in groups)
+            {
+                AddCard($"GPU {i} · {GroupName(group.Group)} · {group.Unit}",
+                    () => MetricSummary(id, group.Group, group.Unit),
+                    () => devices[id].Metrics.Where(item => item.Key.Group == group.Group && item.Key.Unit == group.Unit)
+                        .Select(item => item.Value), null, group.Unit);
+            }
         }
-        AddCard(Strings.Get("CPU"), CpuSummary, () => new[] { cpu, hottest });
+        AddCard(Strings.Get("CPU"), CpuSummary,
+            () => showCores ? [cpu, hottest, ..coreSeries.Values] : [cpu, hottest], () => [ram]);
         AddCard(Strings.Get("DiskNetwork"), IoSummary, () => new[] { diskRead, diskWrite },
-            () => new[] { netRx, netTx }, true);
+            () => new[] { netRx, netTx }, "MiB/s");
         AxisStart.Text = string.Format(Strings.Get("SecondsAgo"), WindowSeconds);
     }
 
     private void AddCard(string title, Func<string> summary, Func<IEnumerable<TimelineSeries>> series,
-        Func<IEnumerable<TimelineSeries>>? secondarySeries = null, bool rates = false)
+        Func<IEnumerable<TimelineSeries>>? secondarySeries = null, string unit = "%")
     {
+        bool percent = unit == "%";
         var row = new Grid { ColumnSpacing = 18 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
         row.ColumnDefinitions.Add(new ColumnDefinition());
@@ -184,14 +279,14 @@ public sealed partial class TimelineView : UserControl
         row.Children.Add(metrics);
 
         var charts = new StackPanel { Spacing = 8 };
-        var chart = new TimelineChart { WindowSeconds = WindowSeconds, Unit = rates ? "MiB/s" : "%",
-            PercentScale = !rates, Compact = true };
+        var chart = new TimelineChart { WindowSeconds = WindowSeconds, Unit = unit,
+            PercentScale = percent, Compact = true };
         charts.Children.Add(chart);
         TimelineChart? secondaryChart = null;
         if (secondarySeries is not null)
         {
-            secondaryChart = new TimelineChart { WindowSeconds = WindowSeconds, Unit = rates ? "MiB/s" : "%",
-                PercentScale = !rates, Compact = true };
+            secondaryChart = new TimelineChart { WindowSeconds = WindowSeconds, Unit = unit,
+                PercentScale = percent, Compact = true };
             charts.Children.Add(secondaryChart);
         }
         Grid.SetColumn(charts, 1);
@@ -230,6 +325,27 @@ public sealed partial class TimelineView : UserControl
         }
         UpdateStatus();
     }
+
+    private static bool PrimaryMetric((char Group, string Unit, string Name) key) =>
+        key.Group == 'u' && key.Name is "util" or "sm" || key.Group == 'x' && key.Name == "link";
+
+    private static string GroupName(char group) => group switch
+    {
+        'p' => "Power and temperatures", 'm' => "GPU memory", 'c' => "Clocks", 'u' => "Utilization",
+        't' => "PCIe traffic", 'f' => "Fan", 'e' => "ECC errors", 'v' => "Throttling", 'b' => "Power policy",
+        'r' => "Throttle durations", 'l' => "PCIe link", 'a' => "Media", 'h' => "AMD firmware",
+        'i' => "Intel metrics", 'q' => "Intel RAS", _ => "Board extras"
+    };
+
+    private string MetricSummary(string id, char group, string unit)
+    {
+        if (!devices.TryGetValue(id, out var history)) return "—";
+        return string.Join("\n", history.Metrics.Where(item => item.Key.Group == group && item.Key.Unit == unit)
+            .Select(item => $"{item.Key.Name}   {Format(LastValue(item.Value), unit)}"));
+    }
+
+    private static double? LastValue(TimelineSeries series) =>
+        series.Points.LastOrDefault(point => point.Value.HasValue)?.Value;
 
     private string GpuSummary(string id)
     {

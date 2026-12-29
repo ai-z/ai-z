@@ -35,9 +35,46 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <StackPanel x:Name="Headers" Orientation="Horizontal" Margin="12,0"/>
         <ListView x:Name="List" Grid.Row="1" SelectionChanged="SelectRow" AutomationProperties.Name="Processes">
+          <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
           <ListView.ItemContainerStyle><Style TargetType="ListViewItem">
             <Setter Property="Padding" Value="12,0"/><Setter Property="MinHeight" Value="34"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListViewItem">
+              <Border x:Name="Root" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                  MinHeight="{TemplateBinding MinHeight}" BorderThickness="0">
+                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                <VisualStateManager.VisualStateGroups>
+                  <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal"/>
+                    <VisualState x:Name="PointerOver"><VisualState.Setters>
+                      <Setter Target="Root.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
+                    </VisualState.Setters></VisualState>
+                    <VisualState x:Name="Pressed"><VisualState.Setters>
+                      <Setter Target="Root.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}"/>
+                    </VisualState.Setters></VisualState>
+                    <VisualState x:Name="Disabled"/>
+                  </VisualStateGroup>
+                  <VisualStateGroup x:Name="SelectionStates">
+                    <VisualState x:Name="Unselected"/>
+                    <VisualState x:Name="Selected"><VisualState.Setters>
+                      <Setter Target="Root.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
+                    </VisualState.Setters></VisualState>
+                    <VisualState x:Name="SelectedUnfocused"><VisualState.Setters>
+                      <Setter Target="Root.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
+                    </VisualState.Setters></VisualState>
+                  </VisualStateGroup>
+                  <VisualStateGroup x:Name="FocusStates">
+                    <VisualState x:Name="Unfocused"/>
+                    <VisualState x:Name="Focused"><VisualState.Setters>
+                      <Setter Target="Root.BorderBrush" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                      <Setter Target="Root.BorderThickness" Value="1"/>
+                    </VisualState.Setters></VisualState>
+                    <VisualState x:Name="PointerFocused"/>
+                  </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+              </Border>
+            </ControlTemplate></Setter.Value></Setter>
           </Style></ListView.ItemContainerStyle>
           <ListView.ItemTemplate><DataTemplate x:DataType="local:ProcessRow">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Path, Mode=OneWay}">

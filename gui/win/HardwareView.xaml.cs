@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -6,33 +5,10 @@ namespace Aiz.Gui;
 
 public sealed partial class HardwareView : UserControl
 {
-    private sealed record Field(string Label, string Value);
-
-    private sealed class Device
-    {
-        internal Device(string label, string name) { Label = label; Name = name; }
-        internal string Label { get; }
-        internal string Name { get; }
-        internal List<Field> Fields { get; } = [];
-    }
-
-    private sealed class Inventory
-    {
-        internal string CpuName { get; set; } = "—";
-        internal string OsName { get; set; } = "—";
-        internal string Memory { get; set; } = "";
-        internal List<Field> CpuFields { get; } = [];
-        internal List<Field> SystemFields { get; } = [];
-        internal List<Field> ApiFields { get; } = [];
-        internal List<Device> Graphics { get; } = [];
-        internal List<Device> Npus { get; } = [];
-        internal List<Device> Networks { get; } = [];
-        internal List<Device> Disks { get; } = [];
-    }
-
     internal bool HasHardware { get; private set; }
     internal bool HasContent => ContentPanel.Children.Count != 0;
     internal int CardCount { get; private set; }
+    internal int FieldCount { get; private set; }
 
     public HardwareView() => InitializeComponent();
 
@@ -52,134 +28,51 @@ public sealed partial class HardwareView : UserControl
         ContentPanel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
     }
 
-    internal void Show(string[] lines)
+    internal void Show(HardwareInventory inventory)
     {
         Reset();
-        var inventory = Parse(lines);
         HasHardware = true;
+        FieldCount = inventory.Cpu.Fields.Length + inventory.System.Fields.Length + inventory.Drivers.Length +
+            inventory.Gpus.Sum(device => device.Fields.Length) + inventory.Npus.Sum(device => device.Fields.Length) +
+            inventory.Networks.Sum(device => device.Fields.Length) + inventory.Disks.Sum(device => device.Fields.Length);
 
-        foreach (var gpu in inventory.Graphics)
-            AddCard(DeviceCard(FriendlyName(gpu.Label), Symbol.Video, gpu.Name, gpu.Fields, 3));
-        foreach (var npu in inventory.Npus)
-            AddCard(DeviceCard(FriendlyName(npu.Label), Symbol.OtherUser, npu.Name, npu.Fields, 3));
-
-        var systemFields = inventory.SystemFields.ToList();
-        if (inventory.Memory.Length != 0) systemFields.Add(new(Strings.Get("Memory"), inventory.Memory));
-        var summary = CardGrid(
-            DeviceCard(Strings.Get("Processor"), Symbol.Setting, inventory.CpuName, inventory.CpuFields),
-            DeviceCard(Strings.Get("System"), Symbol.Home, inventory.OsName, systemFields));
-        ContentPanel.Children.Add(summary);
-
-        if (inventory.Networks.Count != 0 || inventory.Disks.Count != 0)
+        for (int i = 0; i < inventory.Gpus.Length; ++i)
         {
-            FrameworkElement network = inventory.Networks.Count == 0
+            var gpu = inventory.Gpus[i];
+            AddCard(DeviceCard($"GPU {i}", Symbol.Video, gpu.Name, gpu.Fields, 3));
+        }
+        for (int i = 0; i < inventory.Npus.Length; ++i)
+        {
+            var npu = inventory.Npus[i];
+            AddCard(DeviceCard($"NPU {i}", Symbol.OtherUser, npu.Name, npu.Fields, 3));
+        }
+
+        ContentPanel.Children.Add(CardGrid(
+            DeviceCard(Strings.Get("Processor"), Symbol.Setting, inventory.Cpu.Name, inventory.Cpu.Fields),
+            DeviceCard(Strings.Get("System"), Symbol.Home, inventory.System.Name, inventory.System.Fields)));
+
+        if (inventory.Networks.Length != 0 || inventory.Disks.Length != 0)
+        {
+            FrameworkElement network = inventory.Networks.Length == 0
                 ? EmptyCard(Strings.Get("Network"), Symbol.Globe)
                 : CollectionCard(Strings.Get("Network"), Symbol.Globe, inventory.Networks);
-            FrameworkElement storage = inventory.Disks.Count == 0
+            FrameworkElement storage = inventory.Disks.Length == 0
                 ? EmptyCard(Strings.Get("Storage"), Symbol.Save)
                 : CollectionCard(Strings.Get("Storage"), Symbol.Save, inventory.Disks);
             ContentPanel.Children.Add(CardGrid(network, storage));
         }
 
-        if (inventory.ApiFields.Count != 0)
-        {
-            var details = DetailGrid(inventory.ApiFields, 3);
-            AddCard(Card(Strings.Get("DriversApis"), Symbol.View, details));
-        }
+        if (inventory.Drivers.Length != 0)
+            AddCard(Card(Strings.Get("DriversApis"), Symbol.View, DetailGrid(inventory.Drivers, 3)));
     }
 
     private void Reset()
     {
         HasHardware = false;
         CardCount = 0;
+        FieldCount = 0;
         ContentPanel.Children.Clear();
     }
-
-    private static Inventory Parse(string[] lines)
-    {
-        var result = new Inventory();
-        var processor = false;
-        Device? current = null;
-        foreach (string line in lines)
-        {
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                processor = true;
-                current = null;
-                continue;
-            }
-            var field = Split(line);
-            if (field.Label == "CPU")
-            {
-                result.CpuName = field.Value;
-                processor = true;
-                current = null;
-            }
-            else if (field.Label == "RAM" && processor)
-            {
-                result.Memory = field.Value;
-            }
-            else if (IsDevice(field.Label, "GPU"))
-            {
-                current = new Device(field.Label, field.Value);
-                result.Graphics.Add(current);
-                processor = false;
-            }
-            else if (IsDevice(field.Label, "NPU"))
-            {
-                current = new Device(field.Label, field.Value);
-                result.Npus.Add(current);
-                processor = false;
-            }
-            else if (IsDevice(field.Label, "NIC"))
-            {
-                current = new Device(field.Label, field.Value);
-                result.Networks.Add(current);
-                processor = false;
-            }
-            else if (IsDevice(field.Label, "Disk"))
-            {
-                current = new Device(field.Label, field.Value);
-                result.Disks.Add(current);
-                processor = false;
-            }
-            else if (processor && current is null)
-            {
-                result.CpuFields.Add(field);
-            }
-            else if (current is not null)
-            {
-                current.Fields.Add(field);
-            }
-            else if (field.Label == "OS")
-            {
-                result.OsName = field.Value;
-            }
-            else if (field.Label is "Kernel" or "GPU Driver")
-            {
-                result.SystemFields.Add(field);
-            }
-            else
-            {
-                result.ApiFields.Add(field);
-            }
-        }
-        return result;
-    }
-
-    private static Field Split(string line)
-    {
-        int separator = line.IndexOf(':');
-        return separator < 0
-            ? new Field(Strings.Get("Details"), line.Trim())
-            : new Field(line[..separator].Trim(), line[(separator + 1)..].Trim());
-    }
-
-    private static bool IsDevice(string label, string kind) =>
-        label == kind || Regex.IsMatch(label, $"^{kind}\\d+$");
-
-    private static string FriendlyName(string label) =>
-        Regex.Replace(label, "^(GPU|NPU|NIC|Disk)(\\d+)$", "$1 $2");
 
     private static Grid CardGrid(FrameworkElement first, FrameworkElement second)
     {
@@ -192,7 +85,7 @@ public sealed partial class HardwareView : UserControl
         return grid;
     }
 
-    private Border DeviceCard(string title, Symbol symbol, string name, IEnumerable<Field> fields, int columns = 2)
+    private Border DeviceCard(string title, Symbol symbol, string name, IEnumerable<HardwareField> fields, int columns = 2)
     {
         var body = new StackPanel { Spacing = 16 };
         body.Children.Add(new TextBlock { Text = name, Style = (Style)Resources["HardwareHeadline"] });
@@ -201,7 +94,7 @@ public sealed partial class HardwareView : UserControl
         return Card(title, symbol, body);
     }
 
-    private Border CollectionCard(string title, Symbol symbol, IEnumerable<Device> devices)
+    private Border CollectionCard(string title, Symbol symbol, IEnumerable<HardwareComponent> devices)
     {
         var body = new StackPanel { Spacing = 14 };
         foreach (var device in devices)
@@ -213,7 +106,7 @@ public sealed partial class HardwareView : UserControl
                 Style = (Style)Resources["HardwareDetailValue"],
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
             });
-            if (device.Fields.Count != 0) item.Children.Add(DetailGrid(device.Fields, 1));
+            if (device.Fields.Length != 0) item.Children.Add(DetailGrid(device.Fields, 1));
             body.Children.Add(item);
         }
         return Card(title, symbol, body);
@@ -247,7 +140,7 @@ public sealed partial class HardwareView : UserControl
         ContentPanel.Children.Add(card);
     }
 
-    private Grid DetailGrid(IEnumerable<Field> fields, int columns)
+    private Grid DetailGrid(IEnumerable<HardwareField> fields, int columns)
     {
         var grid = new Grid { ColumnSpacing = 20, RowSpacing = 14 };
         for (int column = 0; column < columns; column++) grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -256,9 +149,13 @@ public sealed partial class HardwareView : UserControl
         {
             if (index % columns == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var item = new StackPanel { Spacing = 4 };
-            item.Children.Add(new TextBlock { Text = field.Label, Style = (Style)Resources["HardwareDetailLabel"] });
-            item.Children.Add(new TextBlock { Text = field.Value.Length == 0 ? "—" : field.Value,
-                Style = (Style)Resources["HardwareDetailValue"] });
+            item.Children.Add(new TextBlock { Text = field.Name, Style = (Style)Resources["HardwareDetailLabel"] });
+            item.Children.Add(new TextBlock
+            {
+                Text = field.Value.Length == 0 ? "—" : field.Value,
+                Style = (Style)Resources["HardwareDetailValue"],
+                TextWrapping = TextWrapping.Wrap
+            });
             Grid.SetRow(item, index / columns);
             Grid.SetColumn(item, index % columns);
             grid.Children.Add(item);

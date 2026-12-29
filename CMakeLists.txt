@@ -282,7 +282,7 @@ if (AI_Z_PLATFORM_LINUX)
     endif()
   endif()
 elseif (AI_Z_PLATFORM_WINDOWS)
-  target_link_libraries(aiz-core PUBLIC dxgi pdh setupapi iphlpapi psapi advapi32 shell32 ole32)
+  target_link_libraries(aiz-core PUBLIC dxgi pdh setupapi iphlpapi psapi advapi32 shell32 ole32 oleaut32 wbemuuid)
 endif()
 
 # Build the CLI executable (optional - requires FTXUI)
