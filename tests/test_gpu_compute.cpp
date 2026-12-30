@@ -458,6 +458,7 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
     REQUIRE(index != bench::noGpu);
   }
   unsigned matrices = 0;
+  bool nativeInt8 = false;
   for (const auto& test : makeGpuBenchmarks(index, inventory)) {
     const auto requested = std::string_view(backend) == "HIP" ? "ROCm" : backend;
     if (test.backend != requested) continue;
@@ -473,6 +474,7 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
     REQUIRE(result.ok);
     REQUIRE(result.rate.value() > 0);
     REQUIRE(std::isfinite(result.rate.value()));
+    if (test.metric == BenchMetric::Int8) nativeInt8 = !result.emulated;
     if (test.metric == BenchMetric::Pcie) {
       REQUIRE(result.txGBps.value() > 0);
       REQUIRE(std::isfinite(result.txGBps.value()));
@@ -486,6 +488,8 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
   REQUIRE(ran >= 7);
   if (const char* requireMatrix = std::getenv("AI_Z_TEST_GPU_MATRIX");
       requireMatrix && std::string_view(requireMatrix) == "1") REQUIRE(matrices == 3);
+  if (const char* requireDot = std::getenv("AI_Z_TEST_GPU_NATIVE_INT8");
+      requireDot && std::string_view(requireDot) == "1") REQUIRE(nativeInt8);
 }
 }  // namespace
 

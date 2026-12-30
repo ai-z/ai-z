@@ -23,7 +23,7 @@ constexpr uint32_t moduleVersion(std::span<const uint32_t> code) {
   const auto word = code[1];
   return (word & 0x00ff0000u) | ((word >> 8) & 0xffu);
 }
-static_assert(moduleVersion(spv::fp32) == 0x10004 && moduleVersion(spv::dot8) == 0x10006);
+static_assert(moduleVersion(spv::int8) == 0x10004 && moduleVersion(spv::dot8) == 0x10004);
 
 // The core driver API and Sysman have separate entry points and handles.
 struct Api {
@@ -230,6 +230,7 @@ struct Run {
   ze_event_pool_handle_t pool{};
   std::array<ze_event_handle_t, 2> events{};
   void *a{}, *b{}, *c{};
+  bool nativeDot{};
 
   ~Run() {
     if (batch) api.CommandListDestroy(batch);
@@ -241,6 +242,28 @@ struct Run {
     if (module) api.ModuleDestroy(module);
     for (auto ptr : {a, b, c}) if (ptr) api.MemFree(context, ptr);
     if (context) api.ContextDestroy(context);
+  }
+
+  bool loadModule(Code code, bool allowFallback = false) {
+    auto binary = zeInfo<ze_module_desc_t>(ZE_STRUCTURE_TYPE_MODULE_DESC);
+    binary.format = ZE_MODULE_FORMAT_IL_SPIRV;
+    binary.inputSize = code.size_bytes();
+    binary.pInputModule = reinterpret_cast<const uint8_t*>(code.data());
+    ze_module_build_log_handle_t log{};
+    const auto status = api.ModuleCreate(context, device.handle, &binary, &module, &log);
+    const bool retry = allowFallback &&
+        (status == ZE_RESULT_ERROR_MODULE_BUILD_FAILURE || status == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+    if (log) {
+      char message[4096]{};
+      size_t size = sizeof(message);
+      if (status && !retry) api.ModuleBuildLogGetString(log, &size, message);
+      api.ModuleBuildLogDestroy(log);
+      message[sizeof(message)-1] = 0;
+      if (status && message[0]) throw std::runtime_error(std::string("Level Zero module: ") + message);
+    }
+    if (retry) return false;
+    check(status, "module creation");
+    return true;
   }
 
   void init(BenchMetric metric) {
@@ -255,22 +278,11 @@ struct Run {
     commands.commandQueueGroupOrdinal = queue.ordinal;
     check(api.CommandListCreate(context, device.handle, &commands, &batch), "batch list");
     if (metric == BenchMetric::Pcie) return;
-    const auto code = moduleFor(device, metric);
-    auto binary = zeInfo<ze_module_desc_t>(ZE_STRUCTURE_TYPE_MODULE_DESC);
-    binary.format = ZE_MODULE_FORMAT_IL_SPIRV;
-    binary.inputSize = code.size_bytes();
-    binary.pInputModule = reinterpret_cast<const uint8_t*>(code.data());
-    ze_module_build_log_handle_t log{};
-    const auto status = api.ModuleCreate(context, device.handle, &binary, &module, &log);
-    if (log) {
-      char message[4096]{};
-      size_t size = sizeof(message);
-      if (status) api.ModuleBuildLogGetString(log, &size, message);
-      api.ModuleBuildLogDestroy(log);
-      message[sizeof(message)-1] = 0;
-      if (status && message[0]) throw std::runtime_error(std::string("Level Zero module: ") + message);
+    nativeDot = metric == BenchMetric::Int8 && device.dot;
+    if (!loadModule(moduleFor(device, metric), nativeDot)) {
+      nativeDot = false;
+      loadModule(spv::int8);
     }
-    check(status, "module creation");
     auto entry = zeInfo<ze_kernel_desc_t>(ZE_STRUCTURE_TYPE_KERNEL_DESC);
     entry.pKernelName = matrix::isGemm(metric) ? "gemm" : vram::isMemory(metric) ? "bandwidth" : "compute";
     check(api.KernelCreate(module, &entry, &kernel), "kernel creation");
@@ -349,7 +361,7 @@ struct Run {
     for (unsigned i = 0; i < samples.size(); ++i)
       copy(&samples[i], static_cast<uint32_t*>(a) + bench::sampleId(i), sizeof(uint32_t));
     return bench::computeResult(metric, timing, samples,
-                                metric == BenchMetric::Int4 || (metric == BenchMetric::Int8 && !device.dot));
+                                metric == BenchMetric::Int4 || (metric == BenchMetric::Int8 && !nativeDot));
   }
 
   BenchResult memory(BenchMetric metric) {

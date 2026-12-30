@@ -30,7 +30,19 @@ def compile_module(path, name, source, options, target):
                     "-options", ("-cl-std=CL3.0 " + options).strip(),
                     "-output_no_suffix", "-q"], cwd=path, check=True)
     binary = path / "kernel.spv"
-    subprocess.run(["spirv-val", str(binary)], check=True)
+    validation = ["spirv-val"]
+    if name == "dot8":
+        # ocloc emits the core SPIR-V 1.6 instruction. Its KHR spelling uses
+        # the same opcode and works on DP4A drivers with a SPIR-V 1.4/1.5 ceiling.
+        extension = 'OpExtension "SPV_KHR_integer_dot_product"'
+        assembly = subprocess.check_output(["spirv-dis", "--raw-id", binary], text=True).splitlines()
+        if extension not in (line.strip() for line in assembly):
+            last_capability = max(i for i, line in enumerate(assembly) if line.lstrip().startswith("OpCapability "))
+            assembly.insert(last_capability + 1, extension)
+        subprocess.run(["spirv-as", "--target-env", "spv1.4", "--preserve-numeric-ids", "-o", binary, "-"],
+                       input="\n".join(assembly), text=True, check=True)
+        validation.extend(["--target-env", "spv1.4"])
+    subprocess.run([*validation, binary], check=True)
     data = binary.read_bytes()
     words = struct.unpack(f"<{len(data) // 4}I", data)
     yield f"inline constexpr std::uint32_t {name}[] = {{"

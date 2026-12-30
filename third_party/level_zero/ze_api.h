@@ -43,7 +43,9 @@ typedef struct _ze_device_luid_ext_properties_t
 typedef enum _ze_result_t
 {
     ZE_RESULT_SUCCESS = 0,
+    ZE_RESULT_ERROR_MODULE_BUILD_FAILURE = 0x70000004,
     ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS = 0x70010000,
+    ZE_RESULT_ERROR_UNSUPPORTED_FEATURE = 0x78000003,
     ZE_RESULT_FORCE_UINT32 = 0x7fffffff
 } ze_result_t;
 
