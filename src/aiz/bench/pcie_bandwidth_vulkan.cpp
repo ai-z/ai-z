@@ -143,7 +143,7 @@ class VulkanPcieBandwidth final : public IBenchmark {
 public:
   explicit VulkanPcieBandwidth(unsigned int gpuIndex) : gpuIndex_(gpuIndex) {}
 
-  std::string name() const override { return "Vulkan PCIe bandwidth"; }
+  std::string name() const override { return "Vulkan host transfer"; }
 
   bool isAvailable() const override {
     const auto& support = transferSupport();
@@ -237,27 +237,25 @@ public:
     }
     std::memset(mapped, 0, bytes);
 
+    constexpr int iters = 10;
     auto measureCopy = [&](bool h2d, double& gbpsOut) -> bool {
       constexpr int warmup = 2;
-      constexpr int iters = 10;
 
-      auto doCopyOnce = [&]() -> std::optional<double> {
+      auto copyBatch = [&](int count) -> std::optional<double> {
         auto bi = bench::vkInfo<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
         if (vk->vkResetCommandBuffer(cb, 0) != VK_SUCCESS) return std::nullopt;
         if (vk->vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return std::nullopt;
-
         VkBufferCopy region{};
         region.size = bytes;
-
-        if (h2d) {
-          vk->vkCmdCopyBuffer(cb, staging.buf, deviceBuf.buf, 1, &region);
-        } else {
-          auto barrier = bench::vkInfo<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
-          barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-          barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        auto barrier = bench::vkInfo<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+        for (int i = 0; i < count; ++i) {
           vk->vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                                    0, 1, &barrier, 0, nullptr, 0, nullptr);
-          vk->vkCmdCopyBuffer(cb, deviceBuf.buf, staging.buf, 1, &region);
+          vk->vkCmdCopyBuffer(cb, h2d ? staging.buf : deviceBuf.buf, h2d ? deviceBuf.buf : staging.buf, 1, &region);
+        }
+        if (!h2d) {
           barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
           vk->vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                                    0, 1, &barrier, 0, nullptr, 0, nullptr);
@@ -279,28 +277,19 @@ public:
         return sec;
       };
 
-      for (int i = 0; i < warmup; ++i) {
-        auto s = doCopyOnce();
-        if (!s) {
-          err = "Vulkan copy warmup failed.";
-          return false;
-        }
+      if (!copyBatch(warmup)) {
+        err = "Vulkan copy warmup failed.";
+        return false;
       }
-
       if (h2d) bench::prepareTransfer(mapped, bytes);
       else std::memset(mapped, 0, bytes);
 
-      double total = 0.0;
-      for (int i = 0; i < iters; ++i) {
-        auto s = doCopyOnce();
-        if (!s || *s <= 0.0) {
-          err = "Vulkan copy timing failed.";
-          return false;
-        }
-        total += *s;
+      const auto seconds = copyBatch(iters);
+      if (!seconds || !(*seconds > 0)) {
+        err = "Vulkan copy timing failed.";
+        return false;
       }
-      const double avg = total / static_cast<double>(iters);
-      gbpsOut = (static_cast<double>(bytes) / avg) / 1e9;
+      gbpsOut = static_cast<double>(bytes) * iters / *seconds / 1e9;
       return true;
     };
 
@@ -320,11 +309,12 @@ public:
     if (!okTx) return BenchResult{false, err.empty() ? std::string("copy failed") : err};
     if (!verified) return {false, "Vulkan transfer verification failed"};
 
+    const auto workload = bench::transferWorkload(bytes, iters, "host-visible coherent");
     std::ostringstream out;
     out.setf(std::ios::fixed);
     out.precision(2);
-    out << "RX: " << rx << " GB/s, TX: " << tx << " GB/s";
-    return BenchResult{true, out.str(), rx, tx};
+    out << "RX: " << rx << " GB/s, TX: " << tx << " GB/s (" << workload << ")";
+    return BenchResult{true, out.str(), rx, tx, false, workload};
   }
 
 private:

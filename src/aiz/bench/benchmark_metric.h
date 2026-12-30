@@ -21,7 +21,7 @@ struct Metric {
 
 constexpr Metric describe(BenchMetric metric) {
   switch (metric) {
-    case BenchMetric::Pcie: return {"PCIe bandwidth", Rate::Bytes, Transfer::Bidirectional};
+    case BenchMetric::Pcie: return {"Host transfer", Rate::Bytes, Transfer::Bidirectional};
     case BenchMetric::Memory: return {"Memory copy", Rate::Bytes, Transfer::Copy};
     case BenchMetric::MatMul: return {"FP32 MatMul", Rate::FloatingPoint};
     case BenchMetric::VramRead: return {"VRAM Read", Rate::Bytes, Transfer::Read};

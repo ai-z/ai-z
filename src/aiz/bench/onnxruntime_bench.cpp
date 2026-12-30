@@ -1,5 +1,6 @@
 #include <aiz/bench/bench.h>
 #include <aiz/dyn/onnxruntime.h>
+#include "gpu_matrix.h"
 
 #include <chrono>
 #include <cstdint>
@@ -31,7 +32,7 @@ void ORT_API_CALL quietLogger(void*, OrtLoggingLevel, const char*, const char*, 
 
 BenchResult matMul(const OrtApi& ort) {
   constexpr std::int64_t size = 512;
-  constexpr int iterations = 20;
+  constexpr int callsPerBatch = 4;
   const auto check = [&](OrtStatus* status, const char* operation) {
     if (!status) return;
     auto error = own(status, ort.ReleaseStatus);
@@ -64,7 +65,13 @@ BenchResult matMul(const OrtApi& ort) {
                                              ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &value), "CreateTensor");
     return own(value, ort.ReleaseValue);
   };
-  std::vector<float> a(size * size, 1.0f), b(size * size, 1.0f);
+  std::vector<float> a(size * size), b(size * size);
+  for (unsigned row = 0; row < size; ++row) {
+    for (unsigned col = 0; col < size; ++col) {
+      a[row * size + col] = static_cast<float>(bench::matrix::element(row, col));
+      b[row * size + col] = static_cast<float>(bench::matrix::element(row + 7, col + 13));
+    }
+  }
   auto left = tensor(a);
   auto right = tensor(b);
   const char* inputs[] = {"A", "B"};
@@ -79,23 +86,50 @@ BenchResult matMul(const OrtApi& ort) {
     return output;
   };
 
-  // For all-ones inputs each output element must equal the inner dimension.
-  {
-    auto warmup = run();
+  run();  // Warmup. Change a checked input before the first measured call.
+  a[0] += 8;
+  const auto verified = [&](OrtValue* output) {
+    OrtTensorTypeAndShapeInfo* rawShape = nullptr;
+    check(ort.GetTensorTypeAndShape(output, &rawShape), "GetTensorTypeAndShape");
+    auto info = own(rawShape, ort.ReleaseTensorTypeAndShapeInfo);
+    ONNXTensorElementDataType type{};
+    std::size_t rank{};
+    check(ort.GetTensorElementType(info.get(), &type), "GetTensorElementType");
+    check(ort.GetDimensionsCount(info.get(), &rank), "GetDimensionsCount");
+    if (type != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT || rank != 2) return false;
+    std::int64_t dims[2]{};
+    check(ort.GetDimensions(info.get(), dims, 2), "GetDimensions");
+    if (dims[0] != size || dims[1] != size) return false;
     void* data = nullptr;
-    check(ort.GetTensorMutableData(warmup.get(), &data), "GetTensorMutableData");
-    if (!data || *static_cast<const float*>(data) != size)
-      return {false, "ORT matrix product verification failed"};
-  }
+    check(ort.GetTensorMutableData(output, &data), "GetTensorMutableData");
+    if (!data) return false;
+    constexpr int indices[]{0, 1, 31, 256, 511};
+    for (int row : indices) {
+      for (int col : indices) {
+        float expected = 0;
+        for (int k = 0; k < size; ++k) expected += a[row * size + k] * b[k * size + col];
+        if (static_cast<const float*>(data)[row * size + col] != expected) return false;
+      }
+    }
+    return true;
+  };
 
-  const auto start = std::chrono::steady_clock::now();
-  for (int i = 0; i < iterations; ++i) run();
-  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-  if (seconds <= 0) return {false, "Invalid matrix multiplication timing"};
-  const double gflops = 2.0 * size * size * size * iterations / seconds / 1e9;
+  std::array<double, bench::batchCount> samples{};
+  for (auto& seconds : samples) {
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 1; i < callsPerBatch; ++i) run();
+    auto last = run();
+    seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    if (!(seconds > 0)) return {false, "Invalid matrix multiplication timing"};
+    if (!verified(last.get())) return {false, "ORT matrix product verification failed"};
+  }
+  const auto timing = bench::summarizeBatches(samples, callsPerBatch);
+  const double gflops = 2.0 * size * size * size * callsPerBatch / timing.seconds / 1e9;
+  const std::string workload = "512 x 512 x 512, FP32, ORT default threads";
   std::ostringstream summary;
-  summary << std::fixed << std::setprecision(2) << gflops << " GFLOPS";
-  return {true, summary.str(), gflops};
+  summary << std::fixed << std::setprecision(2) << gflops << " GFLOPS (" << workload << ")";
+  timing.describe(summary);
+  return {true, summary.str(), gflops, std::nullopt, false, workload};
 }
 #endif
 

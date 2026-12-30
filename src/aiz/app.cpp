@@ -219,8 +219,7 @@ int App::run(int argc, char** argv) {
   if (hasFlag(argc, argv, "--benchmark")) {
     std::setlocale(LC_CTYPE, "");
     initUiLanguage(argc, argv, Config::load());
-    std::cout << ncurses::runBenchmarkTable();
-    return std::cout.flush() ? 0 : 1;
+    return ncurses::printBenchmarkTable();
   }
 
   const auto view = flagValue(argc, argv, "--view");

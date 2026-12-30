@@ -234,7 +234,8 @@ struct Run {
   }
 
   VkDescriptorSet createOutput(const vram::Plan* memory) {
-    constexpr auto usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    constexpr auto usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                           VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     const uint32_t count = memory ? 2 : 1;
     allocate(output, memory ? memory->bytes() : bench::workItems * sizeof(uint32_t),
              usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -305,7 +306,8 @@ struct Run {
   T readback(VkQueue queue, VkBuffer buffer, const vram::Plan* memory) {
     // Only the final dispatch needs verification. Leave all copies outside timing.
     const auto cb = beginCommands();
-    barrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+    barrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
     std::array<VkBufferCopy, T{}.size()> regions{};
     constexpr auto bytes = sizeof(typename T::value_type);
@@ -362,26 +364,32 @@ struct Run {
         return {false, "Vulkan FP16 rounding verification failed"};
     }
 
-    const auto cb = beginCommands();
-    vk.vkCmdResetQueryPool(cb, queries, 0, 2);
     const Params params{bench::iterations, bench::multiplier(metric)};
-    vk.vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, queries, 0);
-    dispatch(cb, set, memory ? static_cast<const void*>(&plan) : &params);
-    vk.vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries, 1);
-    check(vk.vkEndCommandBuffer(cb), "vkEndCommandBuffer");
+    const auto destination = memory && plan.mode != vram::write ? scratch.handle : output.handle;
     const auto mask = std::numeric_limits<uint64_t>::max() >> (64 - gpu.timestampBits);
     const auto timing = bench::measureKernels([&](int dispatches) {
-      double seconds = 0;
+      const auto cb = beginCommands();
+      vk.vkCmdResetQueryPool(cb, queries, 0, 2);
+      vk.vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, queries, 0);
       for (int i = 0; i < dispatches; ++i) {
-        submit(queue, cb);
-        uint64_t ts[2]{};
-        check(vk.vkGetQueryPoolResults(device, queries, 0, 2, sizeof(ts), ts, sizeof(uint64_t),
-                                       VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT), "vkGetQueryPoolResults");
-        const auto ticks = (ts[1] - ts[0]) & mask;
-        if (!ticks) throw std::runtime_error("Invalid Vulkan timestamp delta");
-        seconds += double(ticks) * gpu.timestampPeriod * 1e-9;
+        if (i) barrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+        dispatch(cb, set, memory ? static_cast<const void*>(&plan) : &params);
       }
-      return seconds;
+      vk.vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries, 1);
+      check(vk.vkEndCommandBuffer(cb), "vkEndCommandBuffer");
+      submit(queue, cb);
+      uint64_t ts[2]{};
+      check(vk.vkGetQueryPoolResults(device, queries, 0, 2, sizeof(ts), ts, sizeof(uint64_t),
+                                     VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT), "vkGetQueryPoolResults");
+      return double((ts[1] - ts[0]) & mask) * gpu.timestampPeriod * 1e-9;
+    }, [&] {
+      const auto cb = beginCommands();
+      vk.vkCmdFillBuffer(cb, destination, 0, sizeof(bench::unwritten), bench::unwritten);
+      barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+      check(vk.vkEndCommandBuffer(cb), "vkEndCommandBuffer");
+      submit(queue, cb);
     });
 
     if (memory) {

@@ -297,11 +297,26 @@ internal static class BenchmarkSessionSmoke
 
             string saved = Directory.CreateDirectory(Path.Combine(directory, "saved")).FullName;
             string html = Path.Combine(saved, "ai-z-bench-test.html");
-            await File.WriteAllTextAsync(html,
-                """<table><tr class="section"><th>GPU0 - Test</th></tr><tr><td>PCIe</td><td>RX: 4.5 GB/s, TX: 3.5 GB/s</td></tr></table>""");
+            await File.WriteAllTextAsync(html, """
+                <table><tr class="section"><th>GPU0 - Test</th></tr>
+                <tr><td>PCIe</td><td>RX: 4.5 GB/s, TX: 3.5 GB/s</td></tr>
+                <tr><td>ROCm 6.4.1 HIP PCIe bandwidth</td><td>RX 12.34 GB/s  TX 10.00 GB/s</td></tr>
+                <tr><td>oneAPI 1.8 Level Zero INT8</td><td>24.00 GOPS</td></tr>
+                <tr><td>OpenCL 3.0 FP32</td><td>42.00 GFLOPS</td></tr>
+                <tr data-metric="Host transfer" data-backend="CUDA" data-version="" data-family="MemoryTransfers"
+                    data-unit="GB/s" data-status="measured" data-emulated="false" data-workload="256 MiB"
+                    data-rate="4.56789" data-tx="3.45678"><td>CUDA host transfer</td><td>rounded results</td></tr>
+                </table>
+                """);
             var legacy = await session.LoadLatestAsync();
             if (legacy?.Path != html || legacy.Report.Devices[0].Tests[0].Tx != 3.5)
                 throw new InvalidOperationException("Legacy report unavailable");
+            var rows = legacy.Report.Devices[0].Tests;
+            if (rows[1].Backend != "ROCm 6.4.1" || rows[1].Rate != 12.34 || rows[1].Tx != 10 ||
+                rows[2].Backend != "oneAPI 1.8" || rows[3].Backend != "OpenCL 3.0" || rows[3].Test != "FP32")
+                throw new InvalidOperationException("Legacy backend or transfer rate lost");
+            if (rows[4].Rate != 4.56789 || rows[4].Tx != 3.45678 || !rows[4].ComparisonKey.Contains("256 MiB"))
+                throw new InvalidOperationException("HTML measurement lost its exact rates or workload");
             string json = Path.ChangeExtension(html, ".json");
             await File.WriteAllTextAsync(json, """
                 {"schemaVersion":1,"generatedMs":1,"devices":[{"name":"GPU0 - Test","tests":[

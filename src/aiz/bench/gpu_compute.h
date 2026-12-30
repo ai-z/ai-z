@@ -20,6 +20,8 @@ inline constexpr std::uint32_t iterations = 256;
 inline constexpr int warmups = 2;
 inline constexpr int minDispatches = 10;
 inline constexpr int batchCount = 5;
+// Invalid as the first word of any checked arithmetic, GEMM or VRAM output.
+inline constexpr std::uint32_t unwritten = 0x7fc00000;
 using Sample = std::array<std::uint32_t, 4>;
 
 // Cover the first and last work groups and two groups in between. These
@@ -43,10 +45,16 @@ struct KernelTiming {
   }
 };
 
+inline KernelTiming summarizeBatches(std::array<double, batchCount> samples, int dispatches) {
+  std::sort(samples.begin(), samples.end());
+  const double median = samples[samples.size() / 2];
+  return {median, dispatches, 100.0 * (samples.back() - samples.front()) / median};
+}
+
 // Warm up for about 100 ms, bounded even on very fast devices. Estimate
 // batch size once so all five samples cover exactly the same amount of work.
-template <class Batch>
-KernelTiming measureKernels(Batch batch) {
+template <class Batch, class Invalidate>
+KernelTiming measureKernels(Batch batch, Invalidate invalidate) {
   double warm = 0;
   int dispatches = minDispatches;
   for (int count = warmups; count <= 1024 && warm < 0.100; count *= 2) {
@@ -57,13 +65,15 @@ KernelTiming measureKernels(Batch batch) {
     dispatches = static_cast<int>(std::clamp(std::ceil(0.005 * count / seconds), double(minDispatches), 256.0));
   }
   std::array<double, batchCount> samples{};
-  for (auto& seconds : samples) {
-    seconds = batch(dispatches);
+  for (std::size_t i = 0; i < samples.size(); ++i) {
+    // A dropped final batch must not inherit a verified value from warmup
+    // or an earlier sample. Keep the write and its completion outside timing.
+    if (i + 1 == samples.size()) invalidate();
+    const auto seconds = batch(dispatches);
     if (!(seconds > 0) || !std::isfinite(seconds)) return {};
+    samples[i] = seconds;
   }
-  std::sort(samples.begin(), samples.end());
-  const double median = samples[samples.size() / 2];
-  return {median, dispatches, 100.0 * (samples.back() - samples.front()) / median};
+  return summarizeBatches(samples, dispatches);
 }
 
 // Pass this at dispatch time. The FP16 recurrence stays in the range of
@@ -147,8 +157,9 @@ inline BenchResult computeResult(BenchMetric metric, KernelTiming timing, const 
   std::ostringstream out;
   out << std::fixed << std::setprecision(2) << rate << (integer(metric) ? " GOPS" : " GFLOPS");
   if (emulated) out << " (emulated)";
+  out << " (device-timed batch)";
   timing.describe(out);
-  return {true, out.str(), rate, std::nullopt, emulated};
+  return {true, out.str(), rate, std::nullopt, emulated, "device-timed batch"};
 }
 
 }  // namespace aiz::bench

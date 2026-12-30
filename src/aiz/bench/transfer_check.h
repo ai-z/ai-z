@@ -5,8 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 namespace aiz::bench {
+
+inline std::string transferWorkload(std::size_t bytes, int copies, const char* hostMemory) {
+  return std::to_string(bytes >> 20) + " MiB, " + std::to_string(copies) + " copies, " +
+         hostMemory + ", host elapsed";
+}
 
 // Each page has a distinct marker, including pages more than 1 MiB apart.
 // Change the source after upload warmup, and poison the destination after

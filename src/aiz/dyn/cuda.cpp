@@ -69,6 +69,7 @@ static void initOnce() {
       !loadRequired(*g_lib, "cuStreamSynchronize", api.cuStreamSynchronize, g_err) ||
       !loadRequired(*g_lib, "cuMemAlloc_v2", api.cuMemAlloc_v2, g_err) ||
       !loadRequired(*g_lib, "cuMemFree_v2", api.cuMemFree_v2, g_err) ||
+      !loadRequired(*g_lib, "cuMemsetD32Async", api.cuMemsetD32Async, g_err) ||
       !loadRequired(*g_lib, "cuMemHostAlloc", api.cuMemHostAlloc, g_err) ||
       !loadRequired(*g_lib, "cuMemFreeHost", api.cuMemFreeHost, g_err) ||
       !loadRequired(*g_lib, "cuMemcpyDtoH_v2", api.cuMemcpyDtoH_v2, g_err) ||
@@ -88,6 +89,9 @@ static void initOnce() {
   }
 
   loadOptional(*g_lib, "cuDeviceGetPCIBusId", api.cuDeviceGetPCIBusId);
+#if defined(AI_Z_PLATFORM_WINDOWS)
+  loadOptional(*g_lib, "cuDeviceGetLuid", api.cuDeviceGetLuid);
+#endif
   loadOptional(*g_lib, "cuDeviceGetAttribute", api.cuDeviceGetAttribute);
   loadOptional(*g_lib, "cuGetErrorString", g_cuGetErrorString);
 

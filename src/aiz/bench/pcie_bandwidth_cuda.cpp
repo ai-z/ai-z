@@ -19,14 +19,17 @@ static BenchResult failCuda(const std::string& where, ::aiz::dyn::cuda::CUresult
 
 class PcieBandwidthCuda final : public IBenchmark {
 public:
-  std::string name() const override { return "PCIe bandwidth test (CUDA)"; }
+  std::string name() const override { return "Host transfer (CUDA)"; }
 
   bool isAvailable() const override {
     std::string err;
     const auto* cu = ::aiz::dyn::cuda::api(&err);
     if (!cu) return false;
     int n = 0;
-    return (cu->cuDeviceGetCount(&n) == ::aiz::dyn::cuda::CUDA_SUCCESS) && (n > 0);
+    if (cu->cuDeviceGetCount(&n) != dyn::cuda::CUDA_SUCCESS) return false;
+    for (int i = 0; i < n; ++i)
+      if (makeGpuCudaPcieBandwidthBenchmark(i)->isAvailable()) return true;
+    return false;
   }
 
   BenchResult run() override {
@@ -41,6 +44,7 @@ public:
 
     std::ostringstream out;
     out << std::fixed << std::setprecision(2);
+    bool measured = false;
 
     for (int device = 0; device < deviceCount; ++device) {
       ::aiz::dyn::cuda::CUdevice dev = 0;
@@ -51,15 +55,18 @@ public:
 
       // Share the verified copy implementation. The CUDA context must
       // already exist before allocating pinned memory for each GPU.
-      const auto result = makeGpuCudaPcieBandwidthBenchmark(device)->run();
+      auto test = makeGpuCudaPcieBandwidthBenchmark(device);
+      if (!test->isAvailable()) continue;
+      const auto result = test->run();
       if (!result.ok || !result.rate || !result.txGBps)
         return {false, "GPU" + std::to_string(device) + ": " + result.summary};
-      if (device > 0) out << "\n";
+      if (measured) out << "\n";
+      measured = true;
       out << "GPU" << device << ": " << name << "\n"
           << "RX: " << *result.rate << " GB/s\n"
           << "TX: " << *result.txGBps << " GB/s";
     }
-    return BenchResult{true, out.str()};
+    return measured ? BenchResult{true, out.str()} : BenchResult{false, "No discrete CUDA device available"};
   }
 };
 

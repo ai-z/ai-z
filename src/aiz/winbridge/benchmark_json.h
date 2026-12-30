@@ -1,7 +1,6 @@
 #pragma once
 
-#include "../bench/benchmark_metric.h"
-#include <aiz/bench/report.h>
+#include "../bench/measurement_fields.h"
 #include <nlohmann/json.hpp>
 
 namespace aiz::winbridge {
@@ -14,14 +13,8 @@ inline nlohmann::json benchmarkJson(const BenchReport& report, std::int64_t gene
       devices.push_back({{"name", row.title}, {"tests", json::array()}});
       continue;
     }
-    const auto& m = row.measurement.value();
-    const auto metric = bench::describe(m.metric);
-    json test = {{"metric", metric.name}, {"backend", m.backend}, {"version", m.version},
-                 {"family", metric.memory() ? "MemoryTransfers" : "ComputeTests"}, {"unit", metric.unit()},
-                 {"status", !m.available ? "unavailable" : m.outcome.ok ? "measured" : "failed"},
-                 {"summary", row.result}, {"emulated", m.outcome.emulated}, {"workload", m.outcome.workload}};
-    if (m.outcome.rate) test["rate"] = *m.outcome.rate;
-    if (m.outcome.txGBps) test["tx"] = *m.outcome.txGBps;
+    json test = {{"summary", row.result}};
+    bench::measurementFields(row.measurement.value(), [&](const char* key, const auto& value) { test[key] = value; });
     devices.back()["tests"].push_back(std::move(test));
   }
   return {{"schemaVersion", 1}, {"generatedMs", generatedMs}, {"devices", std::move(devices)}};

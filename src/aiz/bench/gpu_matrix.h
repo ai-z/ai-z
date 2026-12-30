@@ -22,6 +22,7 @@ struct Plan {
   static constexpr unsigned items = n * n / (32 * 2);
   BenchMetric metric;
   unsigned subgroup = 0;  // Zero selects standard column-major BLAS layout.
+  bool transposeLeft = false;  // Store A transposed for a BLAS transA call.
   bool integer() const { return bench::integer(metric); }
   unsigned depth() const { return integer() ? 32 : 16; }
   unsigned steps() const { return n / depth(); }
@@ -30,7 +31,7 @@ struct Plan {
   // Layout matches tools/intel_matrix.cl. A distributes K across lanes
   // and B packs one column of a K step into eight consecutive words.
   unsigned left(unsigned row, unsigned k) const {
-    if (!subgroup) return k * n + row;
+    if (!subgroup) return transposeLeft ? row * n + k : k * n + row;
     const unsigned pack = depth() / subgroup;
     return ((row / 8 * (n / pack) + k / pack) * 8 + row % 8) * pack + k % pack;
   }
@@ -43,6 +44,15 @@ struct Plan {
     return (row / 8 * n + col) * 8 + row % 8;
   }
 
+  int operand(bool a, unsigned row, unsigned col) const {
+    // C[0,0] = 64*64 + 1*1. A binary16 accumulator cannot retain 4097.
+    if (!integer() && (a ? row : col) == 0) {
+      const auto k = a ? col : row;
+      return k == 0 ? 64 : k == 1 ? 1 : 0;
+    }
+    return a ? element(row, col) : element(row + 7, col + 13);
+  }
+
   std::vector<std::uint8_t> input(bool a) const {
     std::vector<std::uint8_t> data(n * n * bytes());
     constexpr std::uint16_t half[]{0xc000, 0xbc00, 0, 0x3c00};
@@ -50,10 +60,12 @@ struct Plan {
     for (unsigned i = 0; i < n; ++i) {
       for (unsigned j = 0; j < n; ++j) {
         const unsigned offset = (a ? left(i, j) : right(i, j)) * bytes();
-        const int value = a ? element(i, j) : element(i + 7, j + 13);
+        const int value = operand(a, i, j);
         if (integer()) data[offset] = static_cast<std::uint8_t>(value);
         else {
-          const auto bits = metric == BenchMetric::GemmFp16 ? half[value + 2] : bfloat[value + 2];
+          const bool fp16 = metric == BenchMetric::GemmFp16;
+          const std::uint16_t bits = value == 64 ? (fp16 ? 0x5400 : 0x4280)
+                                                 : (fp16 ? half : bfloat)[value + 2];
           std::memcpy(data.data() + offset, &bits, sizeof(bits));
         }
       }
@@ -61,9 +73,9 @@ struct Plan {
     return data;
   }
 
-  static int expected(unsigned row, unsigned col) {
+  int expected(unsigned row, unsigned col) const {
     int sum = 0;
-    for (unsigned k = 0; k < n; ++k) sum += element(row, k) * element(k + 7, col + 13);
+    for (unsigned k = 0; k < n; ++k) sum += operand(true, row, k) * operand(false, k, col);
     return sum;
   }
 
@@ -79,7 +91,7 @@ struct Plan {
   }
 
   template <class Read>
-  BenchResult result(KernelTiming timing, Read read) const {
+  BenchResult result(KernelTiming timing, Read read, const std::string& library = {}) const {
     if (!timing.valid()) return {false, "Invalid matrix timing"};
     // Exercise tile boundaries, all eight output lanes and distant groups.
     constexpr unsigned indices[]{0, 1, 7, 8, 15, 16, 31, 32, 341, 1026, 1772, 2047};
@@ -98,6 +110,9 @@ struct Plan {
     std::ostringstream conditions;
     conditions << n << " x " << n << " x " << n << ", " << (integer() ? "INT32" : "FP32") << " accumulation";
     if (subgroup) conditions << ", DPAS SIMD" << subgroup;
+    if (transposeLeft) conditions << ", TN layout";
+    if (!library.empty()) conditions << ", " << library;
+    conditions << ", device-timed batch";
     std::ostringstream out;
     out << std::fixed << std::setprecision(2) << rate << (integer() ? " GOPS" : " GFLOPS")
         << " (" << conditions.str() << ")";

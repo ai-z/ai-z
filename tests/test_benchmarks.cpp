@@ -162,7 +162,7 @@ TEST_CASE("Benchmark versions follow each GPU and stay readable at narrow widths
   add(ui.view.devices.back(), BenchMetric::Fp32, "Vulkan", true, "1.2.99");
   add(ui.view.devices.back(), BenchMetric::Fp32, "OpenCL");
   const auto screen = ui.screen();
-  const auto top = screen.substr(0, screen.find(L"PCIe RX"));
+  const auto top = screen.substr(0, screen.find(L"Host to GPU"));
   REQUIRE(top.find(L"ROCm 10.2.0") != std::wstring::npos);
   REQUIRE(top.find(L"Vulkan 1.4.354") != std::wstring::npos);
   REQUIRE(top.find(L"OpenCL 2.0") != std::wstring::npos);
@@ -173,7 +173,7 @@ TEST_CASE("Benchmark versions follow each GPU and stay readable at narrow widths
   const auto line = narrow.find(L"Vulkan");
   REQUIRE(line != std::wstring::npos);
   REQUIRE(narrow.find(L"1.4.354") > narrow.find(L'\n', line));
-  REQUIRE(narrow.find(L"1.4.354") < narrow.find(L"PCIe RX"));
+  REQUIRE(narrow.find(L"1.4.354") < narrow.find(L"Host to GPU"));
   ui.key(Command::Right);
   ui.key(Command::Down);
   REQUIRE(ui.view.selected.test == 4);
@@ -218,9 +218,9 @@ TEST_CASE("Benchmark cells compare API results, with a single PCIe run for both 
   REQUIRE(cuda.calls == 0);
   REQUIRE(ui.view.canExport());
   const auto text = ui.screen();
-  REQUIRE(text.find(L"PCIe RX") < text.find(L"13.25"));
-  REQUIRE(text.find(L"13.25") < text.find(L"PCIe TX"));
-  REQUIRE(text.find(L"PCIe TX") < text.find(L"9.75"));
+  REQUIRE(text.find(L"Host to GPU") < text.find(L"13.25"));
+  REQUIRE(text.find(L"13.25") < text.find(L"GPU to host"));
+  REQUIRE(text.find(L"GPU to host") < text.find(L"9.75"));
   REQUIRE(text.find(L"9.75") < text.find(L"FP32"));
   REQUIRE(text.find(L"Timelines") == std::wstring::npos);
   REQUIRE(text.find(L"Export HTML") != std::wstring::npos);
@@ -289,9 +289,9 @@ TEST_CASE("Command-line benchmarks print the full results table without interact
   }
   REQUIRE(transfer.calls == 1);
   REQUIRE(missing.calls == 0);
-  REQUIRE(text.find(L"PCIe RX") < text.find(L"13.25"));
-  REQUIRE(text.find(L"13.25") < text.find(L"PCIe TX"));
-  REQUIRE(text.find(L"PCIe TX") < text.find(L"9.75"));
+  REQUIRE(text.find(L"Host to GPU") < text.find(L"13.25"));
+  REQUIRE(text.find(L"13.25") < text.find(L"GPU to host"));
+  REQUIRE(text.find(L"GPU to host") < text.find(L"9.75"));
   REQUIRE(text.find(L"9.75") < text.find(L"FP16"));
   REQUIRE(text.find(L"Vulkan 1.4.329") != text.npos);
   REQUIRE(text.find(L"12.34") < text.find(L"14.90*"));
@@ -488,7 +488,7 @@ TEST_CASE("Windows measurement JSON preserves native units, both directions and 
   BenchReport report;
   report.rows.push_back({"GPU0 - Example", true, {}});
   for (const BenchMeasurement& measurement : {
-           BenchMeasurement{BenchMetric::Pcie, "CUDA", "12", true, {true, "both", 12, 15}},
+           BenchMeasurement{BenchMetric::Pcie, "CUDA", "12", true, {true, "both", 12, 15, false, "A & \"B\""}},
            BenchMeasurement{BenchMetric::GemmInt8, "CUDA", "", true, {true, "emulated", 3450, {}, true}},
            BenchMeasurement{BenchMetric::Fp32, "OpenCL", "", true, {false, "reset"}},
            BenchMeasurement{BenchMetric::Memory, "CPU", "", false, {false, "offline"}}}) {
@@ -511,4 +511,9 @@ TEST_CASE("Windows measurement JSON preserves native units, both directions and 
   REQUIRE(tests[2]["unit"] == "GFLOPS");
   REQUIRE(tests[3]["status"] == "unavailable");
   REQUIRE(!tests[3].contains("rate"));
+  const auto html = bench::renderReport(report.rows, {}, 1);
+  REQUIRE(html.find("data-tx=\"15\"") != std::string::npos);
+  REQUIRE(html.find("data-status=\"failed\"") != std::string::npos);
+  REQUIRE(html.find("data-family=\"MemoryTransfers\"") != std::string::npos);
+  REQUIRE(html.find("data-workload=\"A &amp; &quot;B&quot;\"") != std::string::npos);
 }

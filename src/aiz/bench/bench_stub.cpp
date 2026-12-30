@@ -75,24 +75,33 @@ public:
 #if !defined(__FLT16_MANT_DIG__)
     return BenchResult{false, "FP16 not supported by this compiler/target."};
 #else
-    // Best-effort scalar loop (not vectorized; primarily for relative sanity).
-    constexpr std::size_t iters = 200'000'000;
-    volatile _Float16 x = static_cast<_Float16>(1.0);
-    const _Float16 a = static_cast<_Float16>(1.0000001);
-    const _Float16 b = static_cast<_Float16>(0.0000001);
+    // The runtime multiplier keeps both operations in the timed loop.
+    // Starting at 1, x = -x + 3 alternates exactly between 2 and 1.
+    constexpr std::size_t iters = 200'000'001;
+    volatile _Float16 multiplier = -1;
+#if defined(__AVX512FP16__) || defined(__ARM_FEATURE_FP16_SCALAR_ARITHMETIC) || defined(__riscv_zfh)
+    const _Float16 a = multiplier, b = 3;
+    constexpr bool promoted = false;
+#else
+    const float a = multiplier, b = 3;
+    constexpr bool promoted = true;
+#endif
+    volatile _Float16 x = 1;
     const auto start = std::chrono::steady_clock::now();
     for (std::size_t i = 0; i < iters; ++i) {
       x = static_cast<_Float16>(x * a + b);
     }
     const auto end = std::chrono::steady_clock::now();
     const double sec = std::chrono::duration_cast<std::chrono::duration<double>>(end - start).count();
+    if (x != 2 || !(sec > 0)) return {false, "Scalar FP16 verification or timing failed"};
     const double ops = static_cast<double>(iters) * 2.0;
     const double gflops = (ops / sec) / 1e9;
     std::ostringstream oss;
     oss.setf(std::ios::fixed);
     oss.precision(2);
-    oss << gflops;
-    return BenchResult{true, oss.str() + " GFLOPS"};
+    const std::string workload = promoted ? "scalar FP16, FP32 arithmetic" : "scalar FP16 arithmetic";
+    oss << gflops << " GFLOPS (" << workload << ")";
+    return {true, oss.str(), gflops, std::nullopt, promoted, workload};
 #endif
   }
 };
@@ -118,7 +127,7 @@ std::unique_ptr<IBenchmark> makePcieBandwidthBenchmark() {
 #ifdef AI_Z_ENABLE_CUDA
   return makePcieBandwidthBenchmarkCuda();
 #else
-  return std::make_unique<UnavailableStub>("PCIe bandwidth test",
+  return std::make_unique<UnavailableStub>("Host transfer",
       "The legacy PCIe test requires CUDA. Use the per-device benchmarks for ROCm.");
 #endif
 }
@@ -148,7 +157,7 @@ std::unique_ptr<IBenchmark> makeGpuPcieRxBenchmark(unsigned int gpuIndex) {
   return makePcieBandwidthRxBenchmarkCuda(gpuIndex);
 #else
   (void)gpuIndex;
-  return std::make_unique<UnavailableStub>("PCIe RX", "Not built with a PCIe transfer backend. Reconfigure with -DAI_Z_ENABLE_CUDA=ON.");
+  return std::make_unique<UnavailableStub>("Host to GPU", "Not built with a PCIe transfer backend. Reconfigure with -DAI_Z_ENABLE_CUDA=ON.");
 #endif
 }
 
@@ -157,7 +166,7 @@ std::unique_ptr<IBenchmark> makeGpuPcieTxBenchmark(unsigned int gpuIndex) {
   return makePcieBandwidthTxBenchmarkCuda(gpuIndex);
 #else
   (void)gpuIndex;
-  return std::make_unique<UnavailableStub>("PCIe TX", "Not built with a PCIe transfer backend. Reconfigure with -DAI_Z_ENABLE_CUDA=ON.");
+  return std::make_unique<UnavailableStub>("GPU to host", "Not built with a PCIe transfer backend. Reconfigure with -DAI_Z_ENABLE_CUDA=ON.");
 #endif
 }
 
@@ -166,7 +175,7 @@ std::unique_ptr<IBenchmark> makeGpuCudaPcieBandwidthBenchmark(unsigned int gpuIn
   return makeGpuPcieBandwidthBenchmarkCuda(gpuIndex);
 #else
   (void)gpuIndex;
-  return std::make_unique<UnavailableStub>("CUDA PCIe bandwidth", "Not built with CUDA backend. Reconfigure with -DAI_Z_ENABLE_CUDA=ON.");
+  return std::make_unique<UnavailableStub>("CUDA host transfer", "Not built with CUDA backend. Reconfigure with -DAI_Z_ENABLE_CUDA=ON.");
 #endif
 }
 
@@ -176,7 +185,7 @@ std::unique_ptr<IBenchmark> makeGpuVulkanPcieBandwidthBenchmark(unsigned int gpu
 #else
   (void)gpuIndex;
   return std::make_unique<UnavailableStub>(
-      "Vulkan PCIe bandwidth",
+      "Vulkan host transfer",
       "Not built with Vulkan backend. Reconfigure with -DAI_Z_ENABLE_VULKAN=ON (and install Vulkan headers/loader dev packages, e.g. libvulkan-dev)." );
 #endif
 }
@@ -187,7 +196,7 @@ std::unique_ptr<IBenchmark> makeGpuOpenclPcieBandwidthBenchmark(unsigned int gpu
 #else
   (void)gpuIndex;
   return std::make_unique<UnavailableStub>(
-      "OpenCL PCIe bandwidth",
+      "OpenCL host transfer",
       "Not built with OpenCL backend. Reconfigure with -DAI_Z_ENABLE_OPENCL=ON (and install OpenCL headers/ICD loader dev packages, e.g. ocl-icd-opencl-dev)." );
 #endif
 }

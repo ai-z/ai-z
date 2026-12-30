@@ -3,6 +3,7 @@
 #include <aiz/bench/bench.h>
 #include "benchmark_metric.h"
 #include "benchmark_runner.h"
+#include "measurement_fields.h"
 #include "gpu_benchmarks.h"
 #include "../metrics/gpu_inventory.h"
 #include <aiz/hw/hardware_info.h>
@@ -13,11 +14,14 @@
 #include <cstdlib>
 #include <ctime>
 #include <iomanip>
+#include <limits>
+#include <locale>
 #include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace aiz {
@@ -76,6 +80,8 @@ std::string bench::renderReport(const std::vector<BenchReportRow>& rows,
   const std::string stampHuman = formatTimestamp(generated, "%Y-%m-%d %H:%M:%S");
 
   std::ostringstream out;
+  out.imbue(std::locale::classic());
+  out << std::boolalpha << std::setprecision(std::numeric_limits<double>::max_digits10);
   out << "<!doctype html>\n";
   out << "<html lang=\"en\">\n<head>\n";
   out << "<meta charset=\"utf-8\"/>\n";
@@ -106,7 +112,16 @@ std::string bench::renderReport(const std::vector<BenchReportRow>& rows,
       result = "--";
       if (row.measurement) result += std::string(" ") + bench::describe(row.measurement->metric).unit();
     }
-    out << "<tr><td>" << escapeHtml(row.title) << "</td><td class=\"result\">" << htmlFromResult(result)
+    out << "<tr";
+    if (row.measurement) {
+      bench::measurementFields(*row.measurement, [&](const char* key, const auto& value) {
+        out << " data-" << key << "=\"";
+        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>) out << value;
+        else out << escapeHtml(value);
+        out << '"';
+      });
+    }
+    out << "><td>" << escapeHtml(row.title) << "</td><td class=\"result\">" << htmlFromResult(result)
         << "</td></tr>\n";
   }
 
