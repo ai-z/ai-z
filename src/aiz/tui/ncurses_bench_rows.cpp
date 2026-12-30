@@ -33,17 +33,6 @@ void buildBenchRows(BenchmarkView& view, const GpuInventory& inventory, const st
     for (auto& spec : device.tests) row.tests.emplace_back(std::move(spec));
     view.devices.push_back(std::move(row));
   }
-  if (category != view.category) return;
-  for (int d = 0; d < static_cast<int>(view.devices.size()); ++d) {
-    if (view.devices[d].category != category) continue;
-    const auto& tests = view.devices[d].tests;
-    for (int i = 0; i < static_cast<int>(tests.size()); ++i) {
-      if (tests[i].available) {
-        view.selected = {d, i};
-        return;
-      }
-    }
-  }
 }
 
 int printBenchmarkTable(BenchCategory category) {

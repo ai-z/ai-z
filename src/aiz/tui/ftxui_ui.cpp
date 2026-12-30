@@ -526,8 +526,9 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       {
         std::lock_guard lock(stateMutex);
         view.devices = std::move(catalog.devices);
-        view.selected = catalog.selected;
+        view.selected = {};
         view.detecting = false;
+        handleBenchCommand(view, Command::None);
       }
       redraw();
     });
@@ -843,8 +844,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     }
     
     if (state.screen == Screen::Benchmarks) {
-      if (state.benchmarks.detecting) return true;
       if ((cmd == Command::Activate && !state.benchmarks.categoryFocus) || cmd == Command::BenchRunAll) {
+        if (state.benchmarks.detecting) return true;
         ncurses::benchRun(benchThread, state.benchmarks, cmd == Command::BenchRunAll, redraw);
       } else if (cmd == Command::BenchReport) {
         ncurses::benchGenerateHtmlReport(state);

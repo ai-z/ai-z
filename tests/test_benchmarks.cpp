@@ -116,6 +116,27 @@ TEST_CASE("Benchmark categories own their measurements and arrow keys follow pan
   REQUIRE(ui.view.selected.device == 1);
 }
 
+TEST_CASE("Finishing benchmark discovery selects a test in the current category") {
+  ScreenTest ui(true);
+  ui.view.devices.clear();
+  ui.view.selected = {};
+  ui.view.detecting = true;
+  ui.key(Command::Down);
+  ui.key(Command::Right);
+  REQUIRE(ui.view.category == BenchCategory::Inference);
+  REQUIRE(ui.screen().find(L"Detecting") != std::wstring::npos);
+  auto& basic = ui.view.devices.emplace_back(BenchDevice{"CPU", "Example", {}});
+  add(basic, BenchMetric::Memory, "CPU");
+  auto& inference = ui.view.devices.emplace_back(BenchDevice{"CPU", "Example", {}});
+  inference.category = BenchCategory::Inference;
+  add(inference, BenchMetric::DecodeProjection, "CPU");
+  ui.view.detecting = false;
+  ui.key(Command::None);
+  REQUIRE(ui.view.selected.device == 1);
+  REQUIRE(ui.view.selected.test == 0);
+  REQUIRE(ui.screen().find(L"> Decode (1 row)") != std::wstring::npos);
+}
+
 TEST_CASE("Reports distinguish unavailable tests and recover from allocation errors") {
   BenchSpec spec{BenchMetric::Pcie, "CUDA", std::make_unique<TestBench>()};
   auto& test = static_cast<TestBench&>(*spec.benchmark);

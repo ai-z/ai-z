@@ -108,7 +108,8 @@ BenchResult matMul(const OrtApi& ort, BenchMetric metric) {
     if (!(seconds > 0)) return {false, "Invalid matrix multiplication timing"};
     if (!verified(last.get())) return {false, "ORT matrix product verification failed"};
   }
-  return work.result(bench::summarizeBatches(samples, callsPerBatch), "ORT default threads");
+  return work.result(bench::summarizeBatches(samples, callsPerBatch), metric == BenchMetric::MatMul
+                     ? "ORT default threads" : "ORT default threads, host elapsed");
 }
 #endif
 

@@ -16,6 +16,8 @@ The page opens on **Basic tests**. Use **↑/↓** in the left pane to choose a 
 | Inference shapes | FP32 projections with 1 token row (decode) and 128 rows (prefill), both using a 1024 × 2048 weight matrix. Runs on OpenCL GPUs and on CPUs with ONNX Runtime. Results show GFLOPS and details include microseconds per projection. |
 | Memory scaling | OpenCL GPU uploads and downloads at 4 KiB, 1 MiB and 64 MiB. Single-threaded CPU copies at 32 KiB, 1 MiB and 32 MiB per buffer count bytes read and written. |
 
+Each projection reuses the weights across calls. GPU timing covers device execution with inputs already in GPU memory. CPU timing covers the ONNX Runtime calls. Time per projection measures this single matrix operation.
+
 ## Run a single test
 
 1. Choose **Basic tests**, press **Tab**, then pick a GPU and use **↑** or **↓** to select **VRAM Copy**. Use **←** or **→** to choose an available backend.
