@@ -25,6 +25,8 @@ using CUjit_option = int;
 
 // Common CUresult codes used for messaging.
 constexpr CUresult CUDA_SUCCESS = 0;
+constexpr CUresult CUDA_ERROR_OUT_OF_MEMORY = 2;
+constexpr int CU_DEVICE_ATTRIBUTE_INTEGRATED = 18;
 
 // Flags we need (values match CUDA driver API; kept local to avoid headers).
 constexpr unsigned int CU_EVENT_DEFAULT = 0x0;
@@ -88,6 +90,9 @@ struct Api {
       CUstream hStream,
       void** kernelParams,
       void** extra) = nullptr;
+
+  CUresult (*cuDeviceGetLuid)(char*, unsigned*, CUdevice) = nullptr;
+  CUresult (*cuMemsetD32Async)(CUdeviceptr, unsigned, std::size_t, CUstream) = nullptr;
 };
 
 // Returns nullptr if the CUDA driver runtime (libcuda) is not present or missing symbols.

@@ -217,6 +217,11 @@ if (AI_Z_PLATFORM_LINUX AND AI_Z_ONNXRUNTIME_INCLUDE_DIR)
     set_tests_properties(ai-z-ort-${library} PROPERTIES ENVIRONMENT
       "AI_Z_TEST_ORT=$<TARGET_FILE:ort-fixture>;AI_Z_ONNXRUNTIME_PATH=$<TARGET_FILE:${library}>")
   endforeach()
+  if (TARGET ai-z)
+    add_test(NAME ai-z-benchmark-cli-status COMMAND "${CMAKE_COMMAND}"
+      "-DCLI=$<TARGET_FILE:ai-z>" "-DORT=$<TARGET_FILE:ort-fixture>" "-DNO_ORT=$<TARGET_FILE:rocm-fixture>"
+      -P "${CMAKE_CURRENT_LIST_DIR}/benchmark_status.cmake")
+  endif()
 endif()
 
 if (TARGET aiz-sdk)

@@ -110,8 +110,8 @@ std::optional<std::string> benchGenerateHtmlReport(TuiState& state) {
           rows.push_back({device.label + " - " + device.name, true, {}});
           header = true;
         }
-        const auto& r = *test.result;
-        rows.push_back({test.title, false, r.ok ? r.summary : "FAIL: " + r.summary});
+        BenchMeasurement m{test.spec.metric, test.spec.backend, test.spec.version, test.available, *test.result};
+        rows.push_back({test.title, false, m.displayText(), std::move(m)});
       }
     }
   }

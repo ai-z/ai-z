@@ -91,7 +91,7 @@ struct Measurement {
 Measurement measurement(BenchMetric metric, bool tx, bool narrow) {
   const auto descriptor = bench::describe(metric);
   auto name = wideText(descriptor.name);
-  if (descriptor.bidirectional()) name = tx ? L"PCIe TX" : L"PCIe RX";
+  if (descriptor.bidirectional()) name = tx ? L"GPU to host" : L"Host to GPU";
   else if (metric == BenchMetric::Memory) name = narrow ? L"Memory" : label(MsgId::BenchMemory);
   else if (metric == BenchMetric::MatMul) name = narrow ? L"MatMul" : label(MsgId::BenchMatMul);
   else if (narrow && name.starts_with(L"VRAM ")) name.resize(6);

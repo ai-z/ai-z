@@ -268,23 +268,25 @@ public:
     }
     if (e != CL_SUCCESS) return {false, "clSetKernelArg: " + bench::clErrToString(e)};
 
+    const auto destination = memory && plan.mode != vram::write ? res.scratch : res.buffer;
     const auto timing = bench::measureKernels([&](int dispatches) {
-      double total = 0;
+      if (!err.empty()) return 0.0;
+      cl_event first{}, last{};
       for (int i = 0; i < dispatches; ++i) {
-        cl_event event{};
-        e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, nullptr, 0, nullptr, &event);
-        if (e != CL_SUCCESS || !event) {
-          err = "clEnqueueNDRangeKernel: " + bench::clErrToString(e);
-          return 0.0;
-        }
-        e = cl.clWaitForEvents(1, &event);
-        auto seconds = e == CL_SUCCESS ? bench::eventSeconds(cl, event, err) : std::nullopt;
-        cl.clReleaseEvent(event);
-        if (e != CL_SUCCESS) err = "clWaitForEvents: " + bench::clErrToString(e);
-        if (!seconds) return 0.0;
-        total += *seconds;
+        auto* event = i == 0 ? &first : i == dispatches - 1 ? &last : nullptr;
+        e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, nullptr, 0, nullptr, event);
+        if (e != CL_SUCCESS) break;
       }
-      return total;
+      if (e == CL_SUCCESS) e = cl.clWaitForEvents(1, &last);
+      if (e != CL_SUCCESS) err = "OpenCL kernel batch: " + bench::clErrToString(e);
+      const auto seconds = e == CL_SUCCESS ? bench::eventSeconds(cl, first, last, err) : std::nullopt;
+      if (first) cl.clReleaseEvent(first);
+      if (last) cl.clReleaseEvent(last);
+      return seconds.value_or(0);
+    }, [&] {
+      e = cl.clEnqueueWriteBuffer(res.queue, destination, CL_TRUE, 0, sizeof(bench::unwritten),
+                                  &bench::unwritten, 0, nullptr, nullptr);
+      if (e != CL_SUCCESS) err = "OpenCL output reset: " + bench::clErrToString(e);
     });
     if (!err.empty()) return {false, err};
     if (memory) {

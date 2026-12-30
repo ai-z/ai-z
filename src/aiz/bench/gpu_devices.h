@@ -2,6 +2,7 @@
 
 #include "gpu_identity.h"
 
+#include <aiz/dyn/cuda.h>
 #include <aiz/dyn/opencl.h>
 #include <aiz/dyn/vulkan.h>
 
@@ -24,6 +25,7 @@ inline std::string openClApiVersion(std::string_view value) {
 // Resolve inventory identities against the same handles used for probing,
 // arithmetic, memory and PCIe. Each runtime owns its own device order.
 #ifdef AI_Z_ENABLE_CUDA
+std::vector<GpuIdentity> enumerateCudaDevices(const dyn::cuda::Api& api);
 const std::vector<GpuIdentity>& cudaDevices();
 #endif
 

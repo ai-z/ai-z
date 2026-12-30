@@ -1,4 +1,5 @@
 #include "test_framework.h"
+#include "fixtures/ort_product.h"
 
 #include <aiz/bench/factory.h>
 #include <aiz/dyn/onnxruntime.h>
@@ -74,4 +75,14 @@ TEST_CASE("Concurrent ORT initialization publishes one result and leaves stderr 
   bool (*check)() = nullptr;
   REQUIRE(fixture->loadSymbol("aizOrtCheck", check));
   REQUIRE(check());
+  void (*product)(FixtureProduct) = nullptr;
+  REQUIRE(fixture->loadSymbol("aizOrtProduct", product));
+  for (auto mode : {FixtureProduct::Correct, FixtureProduct::Stale, FixtureProduct::WrongShape, FixtureProduct::WrongCorner}) {
+    product(mode);
+    const auto measured = test->run();
+    REQUIRE(measured.ok == (mode == FixtureProduct::Correct));
+    REQUIRE(measured.rate.has_value() == measured.ok);
+    if (!measured.ok) REQUIRE(measured.summary.find("verification failed") != std::string::npos);
+    REQUIRE(check());
+  }
 }

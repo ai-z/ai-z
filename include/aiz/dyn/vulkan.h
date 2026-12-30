@@ -81,6 +81,7 @@ struct Api {
   PFN_vkWaitForFences vkWaitForFences = nullptr;
 
   PFN_vkGetQueryPoolResults vkGetQueryPoolResults = nullptr;
+  PFN_vkCmdFillBuffer vkCmdFillBuffer = nullptr;
 };
 
 const Api* api(std::string* errOut = nullptr);

@@ -93,6 +93,24 @@ TEST_CASE("Partial NVML visibility preserves distinct OS adapters in their origi
   REQUIRE(windows.device(1)->luid == 23);
 }
 
+#ifdef AI_Z_ENABLE_CUDA
+TEST_CASE("WDDM CUDA ordinals match DXGI adapters by LUID without NVML or PCI addresses") {
+  dyn::cuda::Api api;
+  api.cuDeviceGetCount = [](int* count) { *count = 2; return 0; };
+  api.cuDeviceGet = [](int* device, int index) { *device = 1 - index; return 0; };
+  api.cuDeviceGetLuid = [](char* data, unsigned* nodes, int device) {
+    const std::uint64_t luid = 0x123400000000ULL + device;
+    std::memcpy(data, &luid, sizeof(luid));
+    *nodes = 1;
+    return 0;
+  };
+  const bench::GpuIdentity dxgi{GpuVendor::Nvidia, {}, true, 0x123400000000ULL};
+  REQUIRE(bench::matchGpu(dxgi, bench::enumerateCudaDevices(api), false) == 1);
+  api.cuDeviceGetLuid = nullptr;
+  REQUIRE(bench::matchGpu(dxgi, bench::enumerateCudaDevices(api), false) == bench::noGpu);
+}
+#endif
+
 TEST_CASE("AMD OpenCL topology must be unique across PCI domains and visible devices") {
   using namespace bench;
   const LinuxGpuDevice first{.pciSlotName = "0001:89:00.0", .vendor = GpuVendor::Amd};
@@ -211,6 +229,25 @@ TEST_CASE("GEMM packing, output and rates cover BLAS and both Intel subgroup wid
       REQUIRE(std::abs(result.rate.value() - 17179.869184) < 1e-6);
       REQUIRE(!plan.result({0.01}, [&](unsigned i) { return read(i) ^ 1u; }).ok);
       REQUIRE(!plan.result({0}, read).ok);
+      if (!plan.integer()) {
+        REQUIRE(plan.expected(0, 0) == 4097);
+        REQUIRE(!plan.result({0.01}, [&](unsigned i) { return i ? read(i) : 0x45800000u; }).ok); // 4096.0f
+      }
+    }
+  }
+}
+
+TEST_CASE("cuBLAS TN packs the transpose of logical A and preserves logical B") {
+  using namespace bench::matrix;
+  const Plan tn{BenchMetric::GemmInt8, 0, true};
+  const auto a = tn.input(true);
+  const auto b = tn.input(false);
+  for (auto row : {0u, 341u, 2047u}) {
+    for (auto col : {1u, 32u, 1772u}) {
+      int sum = 0;
+      for (unsigned k = 0; k < tn.n; ++k)
+        sum += static_cast<std::int8_t>(a[row * tn.n + k]) * static_cast<std::int8_t>(b[col * tn.n + k]);
+      REQUIRE(sum == tn.expected(row, col));
     }
   }
 }
@@ -218,25 +255,46 @@ TEST_CASE("GEMM packing, output and rates cover BLAS and both Intel subgroup wid
 TEST_CASE("Kernel timing excludes warmup, rejects bad samples and uses the median batch") {
   std::vector<int> calls;
   const std::array<double, 7> samples{0.040, 0.080, 0.006, 0.008, 0.005, 0.100, 0.007};
+  const auto ignoreReset = [] {};
+  std::size_t resetAfter = 0;
   const auto timing = bench::measureKernels([&](int count) {
     calls.push_back(count);
     return samples.at(calls.size() - 1);
-  });
+  }, [&] { resetAfter = calls.size(); });
+  REQUIRE(resetAfter == samples.size() - 1);
   REQUIRE((calls == std::vector<int>{2, 4, 10, 10, 10, 10, 10}));
   REQUIRE(timing.seconds == 0.007);
   REQUIRE(timing.dispatches == 10);
   REQUIRE(std::abs(timing.spreadPct - 100 * 0.095 / 0.007) < 1e-8);
-  REQUIRE(!bench::measureKernels([](int) { return 0.0; }).valid());
+  REQUIRE(!bench::measureKernels([](int) { return 0.0; }, ignoreReset).valid());
   REQUIRE(!bench::measureKernels([](int count) {
     return count == bench::minDispatches ? std::numeric_limits<double>::quiet_NaN() : 0.1;
-  }).valid());
+  }, ignoreReset).valid());
   int total = 0;
   const auto fast = bench::measureKernels([&](int count) {
     total += count;
     return 1e-8;
-  });
+  }, ignoreReset);
   REQUIRE(fast.dispatches == 256);
   REQUIRE(total == 2046 + 5 * 256);
+}
+
+TEST_CASE("A dropped final dispatch cannot reuse verified warmup output") {
+  bench::Sample output{};
+  bool finalBatch = false;
+  const auto timing = bench::measureKernels([&](int) {
+    if (!finalBatch) {
+      for (unsigned i = 0; i < output.size(); ++i)
+        output[i] = static_cast<uint32_t>(bench::expectedDot(bench::sampleId(i), 8));
+    }
+    return 0.1;
+  }, [&] {
+    REQUIRE(bench::verified(BenchMetric::Int8, output));
+    output.front() = bench::unwritten;
+    finalBatch = true;
+  });
+  REQUIRE(timing.valid());
+  REQUIRE(!bench::computeResult(BenchMetric::Int8, timing, output, false).ok);
 }
 
 TEST_CASE("Each GPU compute backend has one entry per measurement, including disabled builds") {
@@ -341,6 +399,22 @@ TEST_CASE("VRAM plans respect allocation limits and reject undersized buffers") 
   REQUIRE(!vram::result(tooSmall, {0.01}, {}).ok);
 }
 
+TEST_CASE("VRAM copy releases a partial allocation before retrying the smaller pair") {
+  namespace vram = bench::vram;
+  std::size_t used = 0, data = 0, scratch = 0;
+  const auto plan = vram::allocateBuffers(BenchMetric::VramCopy, data, scratch,
+      [&](std::size_t& handle, std::size_t bytes) {
+        if (used + bytes > vram::targetBytes) return false;
+        used += bytes;
+        handle = bytes;
+        return true;
+      }, [&](std::size_t handle) { used -= handle; });
+  REQUIRE(plan.bytes() == vram::minimumBytes);
+  REQUIRE(data == plan.bytes());
+  REQUIRE(scratch == plan.bytes());
+  REQUIRE(used == data + scratch);
+}
+
 TEST_CASE("PCIe checks detect missing pages and incomplete transfers") {
   std::array<unsigned char, 8192> data{};
   REQUIRE(!bench::verifyTransfer(data.data(), data.size()));
@@ -384,6 +458,7 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
     REQUIRE(index != bench::noGpu);
   }
   unsigned matrices = 0;
+  bool nativeInt8 = false;
   for (const auto& test : makeGpuBenchmarks(index, inventory)) {
     const auto requested = std::string_view(backend) == "HIP" ? "ROCm" : backend;
     if (test.backend != requested) continue;
@@ -399,6 +474,7 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
     REQUIRE(result.ok);
     REQUIRE(result.rate.value() > 0);
     REQUIRE(std::isfinite(result.rate.value()));
+    if (test.metric == BenchMetric::Int8) nativeInt8 = !result.emulated;
     if (test.metric == BenchMetric::Pcie) {
       REQUIRE(result.txGBps.value() > 0);
       REQUIRE(std::isfinite(result.txGBps.value()));
@@ -412,6 +488,8 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
   REQUIRE(ran >= 7);
   if (const char* requireMatrix = std::getenv("AI_Z_TEST_GPU_MATRIX");
       requireMatrix && std::string_view(requireMatrix) == "1") REQUIRE(matrices == 3);
+  if (const char* requireDot = std::getenv("AI_Z_TEST_GPU_NATIVE_INT8");
+      requireDot && std::string_view(requireDot) == "1") REQUIRE(nativeInt8);
 }
 }  // namespace
 
@@ -439,8 +517,10 @@ TEST_CASE("The benchmark catalog uses typed adapter identities and a single CPU 
 
 namespace {
 cl_ulong eventStart = 0, eventEnd = 0;
-cl_int CL_API_CALL profilingStub(cl_event, cl_profiling_info key, size_t, void* output, size_t*) {
-  if (eventStart == 0) return CL_PROFILING_INFO_NOT_AVAILABLE;
+cl_event firstEvent = reinterpret_cast<cl_event>(&eventStart), lastEvent = reinterpret_cast<cl_event>(&eventEnd);
+cl_int CL_API_CALL profilingStub(cl_event event, cl_profiling_info key, size_t, void* output, size_t*) {
+  if (!eventStart || event != (key == CL_PROFILING_COMMAND_START ? firstEvent : lastEvent))
+    return CL_PROFILING_INFO_NOT_AVAILABLE;
   *static_cast<cl_ulong*>(output) = key == CL_PROFILING_COMMAND_START ? eventStart : eventEnd;
   return CL_SUCCESS;
 }
@@ -451,15 +531,15 @@ TEST_CASE("OpenCL timing rejects unreadable, reversed and empty event intervals"
   cl.clGetEventProfilingInfo = profilingStub;
   std::string error;
   eventStart = 0;
-  REQUIRE(!aiz::bench::eventSeconds(cl, nullptr, error));
+  REQUIRE(!aiz::bench::eventSeconds(cl, firstEvent, lastEvent, error));
   REQUIRE(error.find("CL_PROFILING_INFO_NOT_AVAILABLE") != std::string::npos);
   eventStart = 2000;
   eventEnd = 1999;
-  REQUIRE(!aiz::bench::eventSeconds(cl, nullptr, error));
+  REQUIRE(!aiz::bench::eventSeconds(cl, firstEvent, lastEvent, error));
   eventEnd = 2000;
-  REQUIRE(!aiz::bench::eventSeconds(cl, nullptr, error));
+  REQUIRE(!aiz::bench::eventSeconds(cl, firstEvent, lastEvent, error));
   eventEnd += 1000000000;
-  REQUIRE(aiz::bench::eventSeconds(cl, nullptr, error) == 1.0);
+  REQUIRE(aiz::bench::eventSeconds(cl, firstEvent, lastEvent, error) == 1.0);
 }
 #endif
 

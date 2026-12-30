@@ -14,6 +14,7 @@ typedef enum _ze_structure_type_t
     ZE_STRUCTURE_TYPE_COMMAND_QUEUE_GROUP_PROPERTIES = 0x6,
     ZE_STRUCTURE_TYPE_CONTEXT_DESC = 0xd,
     ZE_STRUCTURE_TYPE_COMMAND_QUEUE_DESC = 0xe,
+    ZE_STRUCTURE_TYPE_COMMAND_LIST_DESC = 0xf,
     ZE_STRUCTURE_TYPE_EVENT_POOL_DESC = 0x10,
     ZE_STRUCTURE_TYPE_EVENT_DESC = 0x11,
     ZE_STRUCTURE_TYPE_DEVICE_MEM_ALLOC_DESC = 0x15,
@@ -42,7 +43,9 @@ typedef struct _ze_device_luid_ext_properties_t
 typedef enum _ze_result_t
 {
     ZE_RESULT_SUCCESS = 0,
+    ZE_RESULT_ERROR_MODULE_BUILD_FAILURE = 0x70000004,
     ZE_RESULT_ERROR_INSUFFICIENT_PERMISSIONS = 0x70010000,
+    ZE_RESULT_ERROR_UNSUPPORTED_FEATURE = 0x78000003,
     ZE_RESULT_FORCE_UINT32 = 0x7fffffff
 } ze_result_t;
 
@@ -220,6 +223,15 @@ typedef struct _ze_command_queue_desc_t
 } ze_command_queue_desc_t;
 
 typedef struct _ze_command_list_handle_t *ze_command_list_handle_t;
+typedef struct _ze_command_queue_handle_t *ze_command_queue_handle_t;
+typedef struct _ze_fence_handle_t *ze_fence_handle_t;
+typedef struct _ze_command_list_desc_t
+{
+    ze_structure_type_t stype;
+    const void* pNext;
+    uint32_t commandQueueGroupOrdinal;
+    uint32_t flags;
+} ze_command_list_desc_t;
 
 typedef struct _ze_event_handle_t *ze_event_handle_t;
 
@@ -391,6 +403,13 @@ ze_result_t zeContextCreate(ze_driver_handle_t hDriver, const ze_context_desc_t*
 ze_result_t zeContextDestroy(ze_context_handle_t hContext);
 ze_result_t zeCommandListCreateImmediate(ze_context_handle_t hContext, ze_device_handle_t hDevice, const ze_command_queue_desc_t* altdesc, ze_command_list_handle_t* phCommandList);
 ze_result_t zeCommandListDestroy(ze_command_list_handle_t hCommandList);
+ze_result_t zeCommandQueueCreate(ze_context_handle_t hContext, ze_device_handle_t hDevice, const ze_command_queue_desc_t* desc, ze_command_queue_handle_t* phCommandQueue);
+ze_result_t zeCommandQueueDestroy(ze_command_queue_handle_t hCommandQueue);
+ze_result_t zeCommandQueueExecuteCommandLists(ze_command_queue_handle_t hCommandQueue, uint32_t numCommandLists, ze_command_list_handle_t* phCommandLists, ze_fence_handle_t hFence);
+ze_result_t zeCommandListCreate(ze_context_handle_t hContext, ze_device_handle_t hDevice, const ze_command_list_desc_t* desc, ze_command_list_handle_t* phCommandList);
+ze_result_t zeCommandListReset(ze_command_list_handle_t hCommandList);
+ze_result_t zeCommandListClose(ze_command_list_handle_t hCommandList);
+ze_result_t zeCommandListAppendBarrier(ze_command_list_handle_t hCommandList, ze_event_handle_t hSignalEvent, uint32_t numWaitEvents, ze_event_handle_t* phWaitEvents);
 ze_result_t zeCommandListAppendMemoryCopy(ze_command_list_handle_t hCommandList, void* dstptr, const void* srcptr, size_t size, ze_event_handle_t hSignalEvent, uint32_t numWaitEvents, ze_event_handle_t* phWaitEvents);
 ze_result_t zeCommandListAppendLaunchKernel(ze_command_list_handle_t hCommandList, ze_kernel_handle_t hKernel, const ze_group_count_t* pLaunchFuncArgs, ze_event_handle_t hSignalEvent, uint32_t numWaitEvents, ze_event_handle_t* phWaitEvents);
 ze_result_t zeMemAllocHost(ze_context_handle_t hContext, const ze_host_mem_alloc_desc_t* host_desc, size_t size, size_t alignment, void** pptr);

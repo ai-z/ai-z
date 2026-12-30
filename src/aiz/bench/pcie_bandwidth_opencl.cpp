@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <chrono>
 #include <iomanip>
 #include <memory>
 #include <optional>
@@ -26,7 +27,7 @@ class OpenClPcieBandwidth final : public IBenchmark {
 public:
   explicit OpenClPcieBandwidth(unsigned int gpuIndex) : gpuIndex_(gpuIndex) {}
 
-  std::string name() const override { return "OpenCL PCIe bandwidth"; }
+  std::string name() const override { return "OpenCL host transfer"; }
 
   bool isAvailable() const override { return unavailableReason().empty(); }
 
@@ -96,38 +97,24 @@ public:
       if (h2d) bench::prepareTransfer(host.data(), bytes);
       else std::memset(host.data(), 0, bytes);
 
-      // Timed: average over iters.
-      double totalSec = 0.0;
+      const auto start = std::chrono::steady_clock::now();
       for (int i = 0; i < iters; ++i) {
-        cl_event ev{};
-        if (h2d) {
-          e = cl->clEnqueueWriteBuffer(q, buf, CL_FALSE, 0, bytes, host.data(), 0, nullptr, &ev);
-        } else {
-          e = cl->clEnqueueReadBuffer(q, buf, CL_FALSE, 0, bytes, host.data(), 0, nullptr, &ev);
-        }
-        if (e != CL_SUCCESS || !ev) {
-          err = std::string("enqueue timed failed: ") + bench::clErrToString(e);
-          return false;
-        }
-        e = cl->clWaitForEvents(1, &ev);
-        if (e != CL_SUCCESS) {
-          cl->clReleaseEvent(ev);
-          err = std::string("clWaitForEvents failed: ") + bench::clErrToString(e);
-          return false;
-        }
-        auto sec = bench::eventSeconds(*cl, ev, err);
-        cl->clReleaseEvent(ev);
-        if (!sec) return false;
-        totalSec += *sec;
+        e = h2d ? cl->clEnqueueWriteBuffer(q, buf, CL_FALSE, 0, bytes, host.data(), 0, nullptr, nullptr)
+                : cl->clEnqueueReadBuffer(q, buf, CL_FALSE, 0, bytes, host.data(), 0, nullptr, nullptr);
+        if (e != CL_SUCCESS) break;
       }
-
-      const double avgSec = totalSec / static_cast<double>(iters);
-      if (avgSec <= 0.0) {
-        err = "timing failed";
+      // Drain prior copies even after an enqueue failure: they borrow host.data().
+      const auto completed = cl->clFinish(q);
+      const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+      if (e != CL_SUCCESS || completed != CL_SUCCESS) {
+        err = "OpenCL transfer: " + bench::clErrToString(e != CL_SUCCESS ? e : completed);
         return false;
       }
-      const double gbps = (static_cast<double>(bytes) / avgSec) / 1e9;
-      gbpsOut = gbps;
+      if (!(seconds > 0)) {
+        err = "Invalid transfer timing";
+        return false;
+      }
+      gbpsOut = static_cast<double>(bytes) * iters / seconds / 1e9;
       return true;
     };
 
@@ -143,11 +130,12 @@ public:
     if (!okRx || !okTx) return BenchResult{false, err.empty() ? std::string("transfer failed") : err};
 
     if (!bench::verifyTransfer(host.data(), bytes)) return {false, "OpenCL transfer verification failed"};
+    const auto workload = bench::transferWorkload(bytes, iters, "pageable");
     std::ostringstream out;
     out.setf(std::ios::fixed);
     out.precision(2);
-    out << "RX: " << rx << " GB/s, TX: " << tx << " GB/s";
-    return BenchResult{true, out.str(), rx, tx};
+    out << "RX: " << rx << " GB/s, TX: " << tx << " GB/s (" << workload << ")";
+    return BenchResult{true, out.str(), rx, tx, false, workload};
   }
 
 private:

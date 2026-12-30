@@ -24,7 +24,7 @@ GPU 算术、矩阵和显存测试中，**D** 还显示批大小和耗时离散�
 
 | 问题 | 测试 | 单位 |
 | --- | --- | --- |
-| 主机与 GPU 之间读写数据有多快？ | PCIe RX 和 TX | 每个方向 GB/s |
+| 主机与 GPU 之间读写数据有多快？ | Host to GPU 和 GPU to host | 每个方向 GB/s |
 | 内核搬移设备内存数据有多快？ | VRAM Read、Write 和 Copy | GB/s |
 | 不同精度的浮点运算有多快？ | FP16、FP32 和 FP64 | FP16、FP32 用 TFLOPS，FP64 用 GFLOPS |
 | 打包整数点积有多快？ | INT4 和 INT8 | TOPS |
@@ -36,13 +36,13 @@ GPU 算术、矩阵和显存测试中，**D** 还显示批大小和耗时离散�
 
 ## Intel GPU 和矩阵测试 {#intel-gpus-and-matrix-tests}
 
-在支持的 Intel GPU 上，**oneAPI** 通过 Level Zero 驱动运行。OpenCL 和 Vulkan 仍可单独选择。按 **D** 查看单元格不可用的原因。例如，共享主机内存的 GPU 会跳过 PCIe 测试。
+在支持的 Intel GPU 上，**oneAPI** 通过 Level Zero 驱动运行。OpenCL 和 Vulkan 仍可单独选择。按 **D** 查看单元格不可用的原因。例如，共享主机内存的 GPU 会跳过主机传输测试。
 
 选择 **GEMM** 行测量稠密矩阵乘法。驱动声明支持时，Intel 使用子组矩阵指令（DPAS）。NVIDIA 使用 cuBLAS，Linux 上的 AMD 使用 rocBLAS。只有对应的矩阵测试需要这些可选 BLAS 库。其他 FP16 和 INT8 行测量向量算术和打包点积，比较设备时请分开看。
 
 ## 运行整套测试 {#run-the-suite}
 
-`ai-z benchmark` 在检测硬件和逐项运行所有可用测试时显示进度。完成后打印与基准测试页相同的结果表，然后返回命令行。用 `ai-z benchmark > results.txt` 可只保存结果表，进度仍通过标准错误输出显示在终端中。
+`ai-z benchmark` 在检测硬件和逐项运行所有可用测试时显示进度。完成后打印与基准测试页相同的结果表，然后返回命令行。用 `ai-z benchmark > results.txt` 可只保存结果表，进度仍写入标准错误。如果某项测量失败，命令会在标准错误中列出设备、测试和原因，并以状态码 1 退出。不可用的测试会被跳过。
 
 在基准测试页按 **1** 运行所有可用测试，包括已折叠的设备。按 **Esc** 在当前测试完成后停止队列。测试会与训练或推理争用资源，测基线时请暂停其他任务。
 

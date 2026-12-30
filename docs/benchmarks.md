@@ -24,7 +24,7 @@ Press **Space** to expand or collapse a device. **D** reveals unavailable tests.
 
 | Question | Test | Unit |
 | --- | --- | --- |
-| How fast can the host feed the GPU and read data back? | PCIe RX and TX | GB/s per direction |
+| How fast can the host feed the GPU and read data back? | Host to GPU and GPU to host | GB/s per direction |
 | How quickly can a kernel move device memory? | VRAM Read, Write and Copy | GB/s |
 | How fast is floating-point arithmetic at each precision? | FP16, FP32 and FP64 | TFLOPS for FP16 and FP32, GFLOPS for FP64 |
 | How fast are packed integer dot products? | INT4 and INT8 | TOPS |
@@ -36,13 +36,13 @@ Press **Space** to expand or collapse a device. **D** reveals unavailable tests.
 
 ## Intel GPUs and matrix tests
 
-On a supported Intel GPU, **oneAPI** runs through the Level Zero driver. OpenCL and Vulkan remain independently selectable. Press **D** to see why a cell is unavailable. For example, a GPU sharing host memory skips the PCIe test.
+On a supported Intel GPU, **oneAPI** runs through the Level Zero driver. OpenCL and Vulkan remain independently selectable. Press **D** to see why a cell is unavailable. For example, a GPU sharing host memory skips the host-transfer test.
 
 Choose a **GEMM** row to measure dense matrix multiplication. Intel uses subgroup matrix instructions (DPAS) when the driver advertises support. NVIDIA uses cuBLAS and AMD uses rocBLAS on Linux. Only the corresponding matrix rows need these optional BLAS libraries. The other FP16 and INT8 rows measure vector arithmetic and packed dots. Keep those results separate when comparing devices.
 
 ## Run the suite
 
-`ai-z benchmark` shows progress as it detects hardware and runs each available test. It prints the same results table as the Benchmarks page and returns to the shell. Use `ai-z benchmark > results.txt` to save just the table. Progress stays visible on standard error.
+`ai-z benchmark` shows progress as it detects hardware and runs each available test. It prints the same results table as the Benchmarks page and returns to the shell. Use `ai-z benchmark > results.txt` to save just the table. If a measurement fails, the command prints its device, test and reason to stderr and exits with status 1. Unavailable tests are skipped.
 
 On the Benchmarks page, press **1** to run all available tests, including those under collapsed devices. **Esc** stops the queue after the current test finishes. Benchmarks place load on the machine and can compete with training or inference. Pause other workloads when measuring a baseline.
 

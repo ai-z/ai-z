@@ -22,7 +22,7 @@ cmake --build build --parallel 4 --config Release
 ```
 
 - `AI_Z_ENABLE_AMD_SMI` checks for a compatible `amd_smi/amdsmi.h`. At runtime, AI-Z loads the matching major version of `libamd_smi.so`.
-- `AI_Z_ENABLE_HIP` includes the **ROCm** benchmark column even when the build machine has no ROCm development headers. PCIe uses `libamdhip64.so`. Arithmetic and VRAM also need the matching `libhiprtc.so` at runtime. The GEMM rows use `librocblas.so` from the HIP runtime directory and work without HIPRTC.
+- `AI_Z_ENABLE_HIP` includes the **ROCm** benchmark column even when the build machine has no ROCm development headers. Host transfers use `libamdhip64.so`. Arithmetic and VRAM also need the matching `libhiprtc.so` at runtime. The GEMM rows use `librocblas.so` from the HIP runtime directory and work without HIPRTC.
 
 The binaries start without ROCm. The HIP loader checks an absolute `ROCM_PATH` prefix, the system library search path and `/opt/rocm/lib`. AMD SMI headers are optional for benchmarks, Linux monitoring and process accounting.
 
@@ -96,9 +96,9 @@ If only Vulkan appears, press **D** and select an unavailable cell to see the re
 
 OpenCL is a separate column. Linux builds can use OpenCL headers from ROCm. If the system OpenCL loader finds no platforms, AI-Z also checks for AMD’s standalone `libamdocl64.so` under the ROCm library directory, including its `opencl` subdirectory. Explicit ICD selections take precedence.
 
-The PCIe test actively copies pinned memory in each direction and verifies the returned bytes. RX is host to GPU and TX is GPU to host. This works even on a Radeon AI PRO R9700 that exposes no live PCIe traffic counters. Running it creates traffic and can compete with other workloads.
+The host-transfer test copies pinned memory in each direction and verifies the returned bytes. RX is host to GPU and TX is GPU to host. This works even on a Radeon AI PRO R9700 that exposes no live PCIe traffic counters. Running it creates traffic and can compete with other workloads.
 
-VRAM Read, Write and Copy run on the GPU with 256 MiB buffers. Read and Write count one pass over the data. Copy counts the bytes read from one buffer and written to the other. AI-Z uses HIP events for timing and checks sample values after the runs.
+VRAM Read, Write and Copy target 256 MiB buffers on the GPU. If the full set of buffers cannot be allocated, HIP retries with 128 MiB. Read and Write count one pass over the data. Copy counts the bytes read from one buffer and written to the other. AI-Z uses HIP events for timing and checks sample values after the runs.
 
 The FP16, FP32 and FP64 tests measure fused multiply-add throughput. INT4 and INT8 use packed signed dot products. An asterisk marks the fallback that unpacks the lanes when the compiler cannot target a packed instruction. They count multiply and add separately. These microbenchmarks exclude compilation and warmup and check the computed results. They measure the generated kernels, so throughput can differ from peak matrix hardware ratings or model inference speeds.
 

@@ -43,7 +43,7 @@ void buildBenchRows(BenchmarkView& view, const GpuInventory& inventory, const st
   }
 }
 
-std::string runBenchmarkTable() {
+int printBenchmarkTable() {
 #if defined(AI_Z_PLATFORM_WINDOWS)
   const bool terminal = _isatty(_fileno(stderr)) != 0;
 #else
@@ -73,7 +73,17 @@ std::string runBenchmarkTable() {
   benchRun(worker, view, true, [&] { showProgress(benchmarkProgressText(view)); });
   if (worker.joinable()) worker.join();
   if (terminal) std::cerr << '\r' << std::string(previousWidth, ' ') << '\r' << std::flush;
-  return ftxui::to_string(benchmarkResultsText(view, ftxui::Terminal::Size().dimx));
+  bool failed = false;
+  for (const auto& device : view.devices) {
+    for (const auto& test : device.tests) {
+      if (test.result && !test.result->ok) {
+        std::cerr << device.label << " " << test.title << ": " << test.result->summary << '\n';
+        failed = true;
+      }
+    }
+  }
+  std::cout << ftxui::to_string(benchmarkResultsText(view, ftxui::Terminal::Size().dimx));
+  return std::cout.flush() && !failed ? 0 : 1;
 }
 
 }  // namespace aiz::ncurses

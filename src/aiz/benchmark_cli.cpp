@@ -17,7 +17,8 @@ int runBenchmark(int argc, char** argv) {
   for (int i = 0; i < argc; ++i) {
     const std::string_view arg = argv[i];
     if (arg == "-h" || arg == "--help") {
-      std::cout << usage << "Run all available benchmarks. Progress goes to stderr and the results table to stdout.\n";
+      std::cout << usage << "Run all available benchmarks. Progress goes to stderr and the results table to stdout.\n"
+                           "Exit status is 1 if a benchmark fails. Unavailable tests are skipped.\n";
       return 0;
     }
     if (arg == "--lang" && i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("-")) {
@@ -40,8 +41,7 @@ int runBenchmark(int argc, char** argv) {
   std::setlocale(LC_CTYPE, "");
   i18n::setLanguageTag(language.empty() ? (config.language.empty() ? i18n::systemLanguageTag() : config.language)
                                         : std::string(language));
-  std::cout << ncurses::runBenchmarkTable();
-  return std::cout.flush() ? 0 : 1;
+  return ncurses::printBenchmarkTable();
 }
 
 }  // namespace aiz::cli
