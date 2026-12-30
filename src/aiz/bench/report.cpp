@@ -185,10 +185,10 @@ std::optional<std::string> bench::saveReport(const std::string& prefix, const st
   }
 }
 
-std::optional<BenchReport> bench::runReportIn(const std::string& directory, ProgressCallback progress) {
+std::optional<BenchReport> bench::runReportIn(const std::string& directory, ProgressCallback progress, BenchCategory category) {
   const HardwareInfo hw = HardwareInfo::probe();
   const auto inventory = detectBenchmarkGpus();
-  const auto devices = catalog(inventory, hw.cpuName);
+  const auto devices = catalog(inventory, hw.cpuName, category);
   std::size_t total = 0;
   for (const auto& device : devices) total += device.tests.size();
   std::size_t current = 0;

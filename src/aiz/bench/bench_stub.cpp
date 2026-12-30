@@ -19,7 +19,7 @@ std::unique_ptr<IBenchmark> makeGpuComputeCudaBackend(unsigned int gpuIndex, Ben
 #endif
 
 #ifdef AI_Z_ENABLE_OPENCL
-std::unique_ptr<IBenchmark> makeGpuPcieBandwidthBenchmarkOpenclBackend(unsigned int gpuIndex);
+std::unique_ptr<IBenchmark> makeGpuPcieBandwidthBenchmarkOpenclBackend(unsigned int gpuIndex, BenchMetric metric);
 std::unique_ptr<IBenchmark> makeGpuComputeOpenclBackend(unsigned int gpuIndex, BenchMetric metric);
 #endif
 
@@ -191,12 +191,16 @@ std::unique_ptr<IBenchmark> makeGpuVulkanPcieBandwidthBenchmark(unsigned int gpu
 }
 
 std::unique_ptr<IBenchmark> makeGpuOpenclPcieBandwidthBenchmark(unsigned int gpuIndex) {
+  return bench::openClTransfer(gpuIndex, BenchMetric::Pcie);
+}
+
+std::unique_ptr<IBenchmark> bench::openClTransfer(unsigned int gpuIndex, BenchMetric metric) {
 #ifdef AI_Z_ENABLE_OPENCL
-  return makeGpuPcieBandwidthBenchmarkOpenclBackend(gpuIndex);
+  return makeGpuPcieBandwidthBenchmarkOpenclBackend(gpuIndex, metric);
 #else
   (void)gpuIndex;
   return std::make_unique<UnavailableStub>(
-      "OpenCL host transfer",
+      metric == BenchMetric::Pcie ? "OpenCL host transfer" : std::string("OpenCL host transfer ") + metricName(metric),
       "Not built with OpenCL backend. Reconfigure with -DAI_Z_ENABLE_OPENCL=ON (and install OpenCL headers/ICD loader dev packages, e.g. ocl-icd-opencl-dev)." );
 #endif
 }

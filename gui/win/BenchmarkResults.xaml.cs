@@ -11,6 +11,14 @@ public sealed partial class BenchmarkResults : UserControl
     internal int DeviceCount => report?.Devices.Count ?? 0;
     public BenchmarkResults() => InitializeComponent();
 
+    internal void Clear()
+    {
+        report = null;
+        Empty.Visibility = Visibility.Visible;
+        ResultsCard.Visibility = CompareCard.Visibility = Visibility.Collapsed;
+        Device.ItemsSource = null;
+    }
+
     internal void Show(BenchmarkReport result)
     {
         report = result;

@@ -113,7 +113,8 @@ struct Column {
     heading(L"Tools");
     keys(16, {L"F2 Hardware", L"D Details/summary"});
     keys(16, {L"Space Fold", L"R Refresh"});
-    keys(16, {L"F3 Benchmarks", L"1 Run all", L"2 HTML"});
+    keys(16, {L"F3 Benchmarks", L"Tab Categories/tests"});
+    keys(16, {L"↑↓ Select", L"1 Run suite", L"2 HTML"});
     keys(16, {L"F4 Config", L"P Copy AI prompt"});
     heading(L"F5 / P  Processes");
     keys(16, {L"G GPU only", L"Tab Select GPU"});

@@ -17,7 +17,7 @@ Use the AI-Z executable supplied by the user, or `ai-z` on PATH. Run it on the m
 
 ## Run benchmarks
 
-For a benchmark request, run `ai-z --benchmark` to execute all available tests and exit. Keep stderr visible for progress and capture stdout for the results table. Use `ai-z --bench-report` when the user wants an HTML report. Both commands generate load that can interfere with an existing workload.
+Run `ai-z benchmark` for the basic suite. The Linux `ai-z --benchmark` shortcut also runs the basic suite. Use `ai-z benchmark --category inference` for FP32 decode and prefill projections, or `ai-z benchmark --category memory` for copy throughput by buffer size. Keep stderr visible for progress and capture stdout for the results table. Use `ai-z --bench-report` for a basic-suite HTML report. Benchmarks generate load that can interfere with an existing workload.
 
 ## Create or edit a dashboard
 

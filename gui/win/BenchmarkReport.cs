@@ -17,6 +17,7 @@ public sealed record BenchmarkMeasurement(string Test, string Backend, string Va
     public double? Tx { get; init; }
     public bool Emulated { get; init; }
     internal string? ReportFamily { get; init; }
+    internal string Category { get; init; } = "basic";
     public string DisplayValue => Rate is not double n ? Value : Tx is double tx
         ? $"RX {n:N2} / TX {tx:N2} {Unit}"
         : $"{n:N2} {Unit}{(Emulated ? " (" + Strings.Get("Emulated") + ")" : "")}";
@@ -48,6 +49,7 @@ public sealed record BenchmarkDevice(string Name, IReadOnlyList<BenchmarkMeasure
 
 internal sealed record BenchmarkReport(DateTime? Generated, IReadOnlyList<BenchmarkDevice> Devices)
 {
+    internal string Category => Devices.SelectMany(d => d.Tests).FirstOrDefault()?.Category ?? "basic";
     internal static BenchmarkReport Read(string path)
     {
         var text = File.ReadAllText(path);
@@ -56,7 +58,8 @@ internal sealed record BenchmarkReport(DateTime? Generated, IReadOnlyList<Benchm
     }
 
     private sealed record Measurement(string Metric, string Backend, string Version, string Family,
-        string Unit, string Status, string Summary, bool Emulated, string Workload, double? Rate, double? Tx);
+        string Unit, string Status, string Summary, bool Emulated, string Workload, double? Rate, double? Tx,
+        string? Category = null);
     private sealed record DeviceData(string Name, Measurement[] Tests);
     private sealed record ReportData(int SchemaVersion, long GeneratedMs, DeviceData[] Devices);
 
@@ -86,7 +89,8 @@ internal sealed record BenchmarkReport(DateTime? Generated, IReadOnlyList<Benchm
         int detailsAt = m.Summary.IndexOf(" (", StringComparison.Ordinal);
         string notes = m.Status == "measured" && detailsAt >= 0 ? m.Summary[(detailsAt + 1)..] : "";
         return new BenchmarkMeasurement(m.Metric, backend, m.Summary, notes, m.Status == "measured",
-            m.Rate, m.Unit, key) { Tx = m.Tx, Emulated = m.Emulated, ReportFamily = m.Family };
+            m.Rate, m.Unit, key) { Tx = m.Tx, Emulated = m.Emulated, ReportFamily = m.Family,
+                                   Category = m.Category is "inference" or "memory" ? m.Category : "basic" };
     }
 
     private static string DeviceLabel(string label) => Regex.Replace(label.Trim(), @"^(GPU|CPU|NPU)(\d+) - ", "$1 $2 · ");
@@ -124,7 +128,8 @@ internal sealed record BenchmarkReport(DateTime? Generated, IReadOnlyList<Benchm
                     ?? throw new InvalidDataException(Strings.Get("InvalidReport"));
                 tests.Add(ParseMeasurement(new Measurement(Field("metric"), Field("backend"), Field("version"),
                     Field("family"), Field("unit"), Field("status"), cells[1].Value, bool.Parse(Field("emulated")),
-                    Field("workload"), (double?)row.Attribute("data-rate"), (double?)row.Attribute("data-tx"))));
+                    Field("workload"), (double?)row.Attribute("data-rate"), (double?)row.Attribute("data-tx"),
+                    (string?)row.Attribute("data-category"))));
             }
             else tests.Add(Parse(cells[0].Value.Trim(), cells[1].Value.Trim()));
         }

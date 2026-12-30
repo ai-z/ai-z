@@ -316,6 +316,11 @@ enum class MsgId {
   HwEmulated,
 
   BenchRunAll,
+  BenchCategories,
+  BenchBasic,
+  BenchInference,
+  BenchMemoryScaling,
+  BenchTests,
   BenchExport,
   BenchDetails,
   BenchSummary,

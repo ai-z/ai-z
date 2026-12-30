@@ -1,5 +1,6 @@
 #include <aiz/bench/bench.h>
 #include "transfer_check.h"
+#include "benchmark_metric.h"
 
 #ifdef AI_Z_ENABLE_OPENCL
 
@@ -12,7 +13,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <chrono>
 #include <iomanip>
 #include <memory>
 #include <optional>
@@ -25,9 +25,11 @@ namespace {
 
 class OpenClPcieBandwidth final : public IBenchmark {
 public:
-  explicit OpenClPcieBandwidth(unsigned int gpuIndex) : gpuIndex_(gpuIndex) {}
+  OpenClPcieBandwidth(unsigned int gpuIndex, BenchMetric metric) : gpuIndex_(gpuIndex), metric_(metric) {}
 
-  std::string name() const override { return "OpenCL host transfer"; }
+  std::string name() const override {
+    return metric_ == BenchMetric::Pcie ? "OpenCL host transfer" : std::string("OpenCL host transfer ") + bench::metricName(metric_);
+  }
 
   bool isAvailable() const override { return unavailableReason().empty(); }
 
@@ -56,9 +58,9 @@ public:
 
     cl_device_id dev = devs[gpuIndex_];
 
-    constexpr std::size_t bytes = 256ull * 1024ull * 1024ull;
+    const std::size_t bytes = metric_ == BenchMetric::Pcie ? 256u << 20 : bench::describe(metric_).bytes;
     constexpr int warmup = 2;
-    constexpr int iters = 10;
+    const int iters = std::clamp(static_cast<int>((64u << 20) / bytes), 10, 256);
 
     // Host pinned memory isn't guaranteed in OpenCL across ICDs; use ordinary host memory.
     std::vector<std::uint8_t> host(bytes);
@@ -140,12 +142,13 @@ public:
 
 private:
   unsigned int gpuIndex_ = 0;
+  BenchMetric metric_;
 };
 
 }  // namespace
 
-std::unique_ptr<IBenchmark> makeGpuPcieBandwidthBenchmarkOpenclBackend(unsigned int gpuIndex) {
-  return std::make_unique<OpenClPcieBandwidth>(gpuIndex);
+std::unique_ptr<IBenchmark> makeGpuPcieBandwidthBenchmarkOpenclBackend(unsigned int gpuIndex, BenchMetric metric) {
+  return std::make_unique<OpenClPcieBandwidth>(gpuIndex, metric);
 }
 
 }  // namespace aiz

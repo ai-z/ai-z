@@ -6,9 +6,19 @@ Press **F3** or **B** on a dashboard to compare measurements by device and backe
 
 The column headings and HTML results show the Level Zero API version, the ROCm release that supplied HIP and the Vulkan and OpenCL API versions advertised by each GPU. The **Hardware** page lists the system Vulkan loader and OpenCL platform versions, which can differ from the GPU values. On narrow screens, select a test to see its version in the status line. If AI-Z cannot verify a version, it shows just the backend name.
 
+## Choose a category
+
+The page opens on **Basic tests**. Use **↑/↓** in the left pane to choose a category. In the terminal, **Tab** switches between the category list and its results. **→** or **Enter** also moves from the list into the table. Narrow terminals show one pane at a time. On Windows, choose a category and select **Run benchmarks**.
+
+| Category | Workloads |
+| --- | --- |
+| Basic tests | The original arithmetic, GEMM, VRAM, host-transfer and CPU tests. |
+| Inference shapes | FP32 projections with 1 token row (decode) and 128 rows (prefill), both using a 1024 × 2048 weight matrix. Runs on OpenCL GPUs and on CPUs with ONNX Runtime. Results show GFLOPS and details include microseconds per projection. |
+| Memory scaling | OpenCL GPU uploads and downloads at 4 KiB, 1 MiB and 64 MiB. Single-threaded CPU copies at 32 KiB, 1 MiB and 32 MiB per buffer count bytes read and written. |
+
 ## Run a single test
 
-1. Pick a GPU and use **↑** or **↓** to select **VRAM Copy**. Use **←** or **→** to choose an available backend.
+1. Choose **Basic tests**, press **Tab**, then pick a GPU and use **↑** or **↓** to select **VRAM Copy**. Use **←** or **→** to choose an available backend.
 2. Press **Enter** to run the selected cell. Read the result in GB/s. Press **D** and check the detail line for the buffer size.
 3. Move across the same row and run the next backend. Keep the device, workload and power settings the same for a useful comparison.
 
@@ -42,15 +52,15 @@ Choose a **GEMM** row to measure dense matrix multiplication. Intel uses subgrou
 
 ## Run the suite
 
-`ai-z benchmark` shows progress as it detects hardware and runs each available test. It prints the same results table as the Benchmarks page and returns to the shell. Use `ai-z benchmark > results.txt` to save just the table. If a measurement fails, the command prints its device, test and reason to stderr and exits with status 1. Unavailable tests are skipped.
+`ai-z benchmark` shows progress as it detects hardware and runs each available basic test. Use `ai-z benchmark --category inference` or `ai-z benchmark --category memory` for an advanced suite. It prints the same results table as the Benchmarks page and returns to the shell. Use `ai-z benchmark > results.txt` to save just the table. If a measurement fails, the command prints its device, test and reason to stderr and exits with status 1. Unavailable tests are skipped.
 
-On the Benchmarks page, press **1** to run all available tests, including those under collapsed devices. **Esc** stops the queue after the current test finishes. Benchmarks place load on the machine and can compete with training or inference. Pause other workloads when measuring a baseline.
+On the Benchmarks page, press **1** to run the selected category, including those under collapsed devices. **Esc** stops the queue after the current test finishes. Benchmarks place load on the machine and can compete with training or inference. Pause other workloads when measuring a baseline.
 
 Record the AI-Z build, driver, GPU, backend and power settings. Repeat the test after the device warms up. If results vary, check the temperature, clock and power readings in [Timelines](monitoring.md#compare-live-bars-and-timelines).
 
 ## Export an HTML report
 
-Press **2** to export the results already collected. This leaves unrun cells untouched. To run a fresh suite from a shell and write a report, use
+Press **2** to export the results already collected in the selected category. This leaves unrun cells untouched. To run the basic suite from a shell and write a report, use
 
 ```sh
 ai-z --bench-report

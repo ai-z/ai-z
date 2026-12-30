@@ -57,10 +57,11 @@ struct ScreenTest {
   BenchmarkView& view = state.benchmarks;
   std::jthread worker;
 
-  ScreenTest() {
+  explicit ScreenTest(bool startOnCategories = false) {
     applyCommand(state, config, Command::NavBenchmarks);
     view.devices.push_back({"GPU 0", "Example", {}});
     view.selected = {0, 0};
+    if (!startOnCategories) key(Command::NextSection);
   }
 
   void key(Command command) { applyCommand(state, config, command); }
@@ -76,6 +77,44 @@ struct ScreenTest {
     return text;
   }
 };
+
+TEST_CASE("Benchmark categories own their measurements and arrow keys follow pane focus") {
+  ScreenTest ui(true);
+  auto& basic = add(ui.view.devices.front(), BenchMetric::Fp32, "CUDA");
+  auto& inference = ui.view.devices.emplace_back(BenchDevice{"CPU", "Example CPU", {}});
+  inference.category = BenchCategory::Inference;
+  auto& decode = add(inference, BenchMetric::DecodeProjection, "CPU");
+  auto& memory = ui.view.devices.emplace_back(BenchDevice{"CPU", "Example CPU", {}});
+  memory.category = BenchCategory::Memory;
+  add(memory, BenchMetric::Copy1MiB, "CPU");
+  REQUIRE(ui.view.categoryFocus);
+  REQUIRE(ui.view.category == BenchCategory::Basic);
+  REQUIRE(ui.screen().find(L"› Basic tests") != std::wstring::npos);
+  ui.key(Command::Up);
+  REQUIRE(ui.view.category == BenchCategory::Basic);
+  ui.key(Command::Down);
+  REQUIRE(ui.view.category == BenchCategory::Inference);
+  REQUIRE(ui.screen().find(L"Decode (1 row)") != std::wstring::npos);
+  REQUIRE(ui.screen().find(L"Copy 1 MiB") == std::wstring::npos);
+  REQUIRE(ui.screen(40, 10).find(L"› Inference shapes") != std::wstring::npos);
+  ui.key(Command::Activate);
+  REQUIRE(!ui.view.categoryFocus);
+  REQUIRE(ui.screen(40, 10).find(L"Decode 1") != std::wstring::npos);
+  ncurses::benchRun(ui.worker, ui.view, true);
+  ui.worker.join();
+  REQUIRE(decode.calls == 1);
+  REQUIRE(basic.calls == 0);
+  REQUIRE(ui.view.total == 1);
+  REQUIRE(ui.view.canExport());
+  ui.key(Command::NextSection);
+  ui.key(Command::Down);
+  ui.key(Command::Down);
+  REQUIRE(ui.view.category == BenchCategory::Memory);
+  REQUIRE(!ui.view.canExport());
+  ui.key(Command::Up);
+  REQUIRE(ui.view.canExport());
+  REQUIRE(ui.view.selected.device == 1);
+}
 
 TEST_CASE("Reports distinguish unavailable tests and recover from allocation errors") {
   BenchSpec spec{BenchMetric::Pcie, "CUDA", std::make_unique<TestBench>()};
@@ -161,7 +200,7 @@ TEST_CASE("Benchmark versions follow each GPU and stay readable at narrow widths
   ui.view.devices.push_back({"GPU 1", "Second GPU", {}});
   add(ui.view.devices.back(), BenchMetric::Fp32, "Vulkan", true, "1.2.99");
   add(ui.view.devices.back(), BenchMetric::Fp32, "OpenCL");
-  const auto screen = ui.screen();
+  const auto screen = ui.screen(104);
   const auto top = screen.substr(0, screen.find(L"Host to GPU"));
   REQUIRE(top.find(L"ROCm 10.2.0") != std::wstring::npos);
   REQUIRE(top.find(L"Vulkan 1.4.354") != std::wstring::npos);

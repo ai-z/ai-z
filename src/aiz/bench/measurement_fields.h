@@ -9,6 +9,7 @@ template<class Field>
 void measurementFields(const BenchMeasurement& m, Field field) {
   const auto metric = describe(m.metric);
   field("metric", metric.name);
+  field("category", categoryKey(metric.category));
   field("backend", m.backend);
   field("version", m.version);
   field("family", metric.memory() ? "MemoryTransfers" : "ComputeTests");

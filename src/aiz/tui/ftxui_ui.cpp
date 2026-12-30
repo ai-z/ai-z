@@ -44,6 +44,7 @@
 #include "../metrics/gpu_inventory.h"
 #include "ncurses_bootprobe.h"
 #include "ncurses_bench_rows.h"
+#include "../bench/benchmark_metric.h"
 #include "tui_widgets.h"
 #include "../agent.h"
 #include "../platform/clipboard.h"
@@ -379,6 +380,7 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen, b
   
   // Screen-specific number keys
   if (currentScreen == Screen::Benchmarks) {
+    if (event == Event::Tab || event == Event::TabReverse) return Command::NextSection;
     if (event == Event::Character('d') || event == Event::Character('D')) return Command::BenchDetails;
     if (event == Event::Character('1')) {
       return Command::BenchRunAll;
@@ -513,8 +515,11 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       BenchmarkView catalog;
       try {
         // Demo telemetry must never route a real benchmark to a synthetic adapter.
-        if (debugMode) ncurses::buildBenchRows(catalog, detectBenchmarkGpus(), cpu);
-        else ncurses::buildBenchRows(catalog, inventory, cpu);
+        const auto populate = [&](const GpuInventory& devices) {
+          for (auto category : bench::categories) ncurses::buildBenchRows(catalog, devices, cpu, category);
+        };
+        if (debugMode) populate(detectBenchmarkGpus());
+        else populate(inventory);
       } catch (...) {
         catalog.devices.clear();
       }
@@ -839,7 +844,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     
     if (state.screen == Screen::Benchmarks) {
       if (state.benchmarks.detecting) return true;
-      if (cmd == Command::Activate || cmd == Command::BenchRunAll) {
+      if ((cmd == Command::Activate && !state.benchmarks.categoryFocus) || cmd == Command::BenchRunAll) {
         ncurses::benchRun(benchThread, state.benchmarks, cmd == Command::BenchRunAll, redraw);
       } else if (cmd == Command::BenchReport) {
         ncurses::benchGenerateHtmlReport(state);
