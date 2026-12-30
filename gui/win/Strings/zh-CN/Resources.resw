@@ -146,4 +146,11 @@
   <data name="Label300Seconds.Content" xml:space="preserve"><value>5 分钟</value></data>
   <data name="LabelPause.Content" xml:space="preserve"><value>暂停</value></data>
   <data name="LabelExportCsv.Content" xml:space="preserve"><value>导出 CSV</value></data>
+  <data name="BenchCategoryHeading.Text" xml:space="preserve"><value>测试类别</value></data>
+  <data name="BenchBasic.Content" xml:space="preserve"><value>基础测试</value></data>
+  <data name="BenchInference.Content" xml:space="preserve"><value>推理矩阵形状</value></data>
+  <data name="BenchMemoryScaling.Content" xml:space="preserve"><value>内存规模测试</value></data>
+  <data name="BasicWorkload" xml:space="preserve"><value>GPU 算术、矩阵乘法、内存带宽及主机传输。</value></data>
+  <data name="InferenceWorkload" xml:space="preserve"><value>使用 GPU 的 OpenCL 和 CPU 的 ONNX Runtime，对 1 行和 128 行词元分别测量 FP32 投影。</value></data>
+  <data name="MemoryWorkload" xml:space="preserve"><value>GPU 上传与下载测试使用 4 KiB、1 MiB 和 64 MiB 缓冲区。CPU 复制测试使用 32 KiB、1 MiB 和 32 MiB 缓冲区。</value></data>
 </root>

@@ -346,7 +346,12 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::HwNative: return L"Native tensor";
     case MsgId::HwEmulated: return L"Emulated tests";
 
-    case MsgId::BenchRunAll: return L"Run all";
+    case MsgId::BenchRunAll: return L"Run suite";
+    case MsgId::BenchCategories: return L"Categories";
+    case MsgId::BenchBasic: return L"Basic tests";
+    case MsgId::BenchInference: return L"Inference shapes";
+    case MsgId::BenchMemoryScaling: return L"Memory scaling";
+    case MsgId::BenchTests: return L"Tests";
     case MsgId::BenchExport: return L"Export HTML";
     case MsgId::BenchDetails: return L"Details";
     case MsgId::BenchSummary: return L"Summary";
@@ -693,7 +698,12 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::HwNative: return L"原生张量输入";
     case MsgId::HwEmulated: return L"模拟测试";
 
-    case MsgId::BenchRunAll: return L"运行全部";
+    case MsgId::BenchRunAll: return L"运行此类";
+    case MsgId::BenchCategories: return L"测试类别";
+    case MsgId::BenchBasic: return L"基础测试";
+    case MsgId::BenchInference: return L"推理矩阵形状";
+    case MsgId::BenchMemoryScaling: return L"内存规模测试";
+    case MsgId::BenchTests: return L"测试项目";
     case MsgId::BenchExport: return L"导出 HTML";
     case MsgId::BenchDetails: return L"详情";
     case MsgId::BenchSummary: return L"概览";

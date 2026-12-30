@@ -14,7 +14,8 @@ namespace aiz::bench {
 
 using ProgressCallback = void (*)(std::size_t current, std::size_t total,
                                   const std::string& device, const std::string& test);
-std::optional<BenchReport> runReportIn(const std::string& directory, ProgressCallback progress = nullptr);
+std::optional<BenchReport> runReportIn(const std::string& directory, ProgressCallback progress = nullptr,
+                                       BenchCategory category = BenchCategory::Basic);
 std::string renderReport(const std::vector<BenchReportRow>& rows,
                          const std::vector<std::string>& hwLines, std::time_t generated);
 

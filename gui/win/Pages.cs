@@ -29,7 +29,11 @@ public sealed partial class MainWindow
         if (page == "Timelines") TimelinesPage.ShowPage();
         if (page == "Dmon") DmonPage.ShowPage();
         if (page == "Hardware" && !HardwareView.HasContent) ReadHardware();
-        if (page == "Benchmarks" && !checkedReports) LoadLastReport();
+        if (page == "Benchmarks")
+        {
+            BenchCategories.Focus(FocusState.Keyboard);
+            if (!checkedReports) ShowBenchmarkCategory();
+        }
         if (page == "Performance") RefreshDetails();
         if (page == "Overview" && latest != null) UpdateOverview(latest);
         UpdateActivePage();
@@ -134,6 +138,24 @@ public sealed partial class MainWindow
         Environment.ProcessPath!);
     private bool checkedReports;
     private int reportVersion;
+    private string benchmarkCategory = "basic";
+    private readonly Dictionary<string, LoadedReport> categoryReports = new();
+
+    private void SetBenchmarkCategory(string category)
+    {
+        benchmarkCategory = category;
+        BenchCategories.SelectedItem = BenchCategories.Items.OfType<ListViewItem>().First(item => (string)item.Tag == category);
+        BenchmarkWorkload.Text = Strings.Get(category switch {
+            "inference" => "InferenceWorkload", "memory" => "MemoryWorkload", _ => "BasicWorkload" });
+    }
+
+    private void ChooseBenchmarkCategory(object sender, SelectionChangedEventArgs args)
+    {
+        if (Results == null || BenchCategories.SelectedItem is not ListViewItem { Tag: string category } ||
+            category == benchmarkCategory) return;
+        SetBenchmarkCategory(category);
+        ShowBenchmarkCategory();
+    }
 
     private void SetBenchmarkStatus(string message)
     {
@@ -144,19 +166,27 @@ public sealed partial class MainWindow
     private void DisplayReport(LoadedReport loaded, int version)
     {
         if (closed || version != reportVersion) return;
+        categoryReports[loaded.Report.Category] = loaded;
+        SetBenchmarkCategory(loaded.Report.Category);
         Results.Show(loaded.Report);
         SetBenchmarkStatus(loaded.Report.Generated is DateTime stamp
             ? string.Format(Strings.Get("ReportGenerated"), stamp) : Path.GetFileName(loaded.Path));
         ToolTipService.SetToolTip(BenchmarkStatus, loaded.Path);
     }
 
-    private async void LoadLastReport()
+    private async void ShowBenchmarkCategory()
     {
         checkedReports = true;
         int version = ++reportVersion;
+        string category = benchmarkCategory;
+        SetBenchmarkCategory(category);
+        Results.Clear();
+        BenchmarkStatus.Visibility = Visibility.Collapsed;
+        ToolTipService.SetToolTip(BenchmarkStatus, null);
         try
         {
-            if (await benchmarks.LoadLatestAsync() is { } loaded) DisplayReport(loaded, version);
+            if (categoryReports.TryGetValue(category, out var cached)) DisplayReport(cached, version);
+            else if (await benchmarks.LoadLatestAsync(category) is { } loaded) DisplayReport(loaded, version);
         }
         catch (Exception e) { if (!closed && version == reportVersion) SetBenchmarkStatus(e.Message); }
     }
@@ -178,8 +208,9 @@ public sealed partial class MainWindow
             SetBenchmarkStatus(Strings.Get("RunningSuite"));
             BenchmarkProgress.IsActive = true;
             OpenReport.IsEnabled = false;
+            BenchCategories.IsEnabled = false;
             RunBenchmark.Content = Strings.Get("Cancel");
-            DisplayReport(await benchmarks.RunAsync(progress), version);
+            DisplayReport(await benchmarks.RunAsync(progress, benchmarkCategory), version);
         }
         catch (OperationCanceledException) { if (!closed) SetBenchmarkStatus(Strings.Get("RunStopped")); }
         catch (Exception e) { if (!closed) SetBenchmarkStatus(e.Message); }
@@ -191,6 +222,7 @@ public sealed partial class MainWindow
                 BenchmarkProgress.IsActive = false;
                 SuiteProgress.Visibility = Visibility.Collapsed;
                 OpenReport.IsEnabled = true;
+                BenchCategories.IsEnabled = true;
             }
         }
     }

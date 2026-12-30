@@ -222,6 +222,7 @@ struct BenchDevice {
   std::vector<BenchEntry> tests;
   bool collapsed = false;
   std::string selectedBackend{};  // Retain the column when moving to a header or another device.
+  BenchCategory category = BenchCategory::Basic;
 };
 
 struct BenchCursor {
@@ -235,6 +236,9 @@ struct BenchmarkView {
   // results and progress under this lock, and runs the test outside it.
   mutable std::mutex mutex;
   std::vector<BenchDevice> devices;
+  BenchCategory category = BenchCategory::Basic;
+  bool categoryFocus = true;
+  std::map<BenchCategory, BenchCursor> categorySelections;
   bool detecting = false;
   BenchCursor selected;
   bool details = false;

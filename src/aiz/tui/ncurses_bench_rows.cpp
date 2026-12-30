@@ -21,10 +21,11 @@
 
 namespace aiz::ncurses {
 
-void buildBenchRows(BenchmarkView& view, const GpuInventory& inventory, const std::string& cpuName) {
-  for (auto& device : bench::catalog(inventory, cpuName)) {
+void buildBenchRows(BenchmarkView& view, const GpuInventory& inventory, const std::string& cpuName, BenchCategory category) {
+  for (auto& device : bench::catalog(inventory, cpuName, category)) {
     auto label = device.kind == bench::DevicePlan::Kind::Gpu ? "GPU " + std::to_string(device.index) : "CPU";
     BenchDevice row{std::move(label), std::move(device.name), {}};
+    row.category = category;
     // Preserve the factory's backend order within each measurement.
     std::stable_sort(device.tests.begin(), device.tests.end(), [](const auto& a, const auto& b) {
       return a.metric < b.metric;
@@ -32,18 +33,9 @@ void buildBenchRows(BenchmarkView& view, const GpuInventory& inventory, const st
     for (auto& spec : device.tests) row.tests.emplace_back(std::move(spec));
     view.devices.push_back(std::move(row));
   }
-  for (int d = 0; d < static_cast<int>(view.devices.size()); ++d) {
-    const auto& tests = view.devices[d].tests;
-    for (int i = 0; i < static_cast<int>(tests.size()); ++i) {
-      if (tests[i].available) {
-        view.selected = {d, i};
-        return;
-      }
-    }
-  }
 }
 
-int printBenchmarkTable() {
+int printBenchmarkTable(BenchCategory category) {
 #if defined(AI_Z_PLATFORM_WINDOWS)
   const bool terminal = _isatty(_fileno(stderr)) != 0;
 #else
@@ -68,7 +60,8 @@ int printBenchmarkTable() {
   showProgress(std::wstring(i18n::tr(i18n::MsgId::BenchDetecting)));
   const auto inventory = detectBenchmarkGpus();
   BenchmarkView view;
-  buildBenchRows(view, inventory, hw::cpuIdentity().name);
+  view.category = category;
+  buildBenchRows(view, inventory, hw::cpuIdentity().name, category);
   std::jthread worker;
   benchRun(worker, view, true, [&] { showProgress(benchmarkProgressText(view)); });
   if (worker.joinable()) worker.join();

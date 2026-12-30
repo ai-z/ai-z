@@ -146,4 +146,11 @@
   <data name="Label300Seconds.Content" xml:space="preserve"><value>5 minutes</value></data>
   <data name="LabelPause.Content" xml:space="preserve"><value>Pause</value></data>
   <data name="LabelExportCsv.Content" xml:space="preserve"><value>Export CSV</value></data>
+  <data name="BenchCategoryHeading.Text" xml:space="preserve"><value>Categories</value></data>
+  <data name="BenchBasic.Content" xml:space="preserve"><value>Basic tests</value></data>
+  <data name="BenchInference.Content" xml:space="preserve"><value>Inference shapes</value></data>
+  <data name="BenchMemoryScaling.Content" xml:space="preserve"><value>Memory scaling</value></data>
+  <data name="BasicWorkload" xml:space="preserve"><value>GPU arithmetic, matrix multiplication, memory bandwidth and host transfers.</value></data>
+  <data name="InferenceWorkload" xml:space="preserve"><value>FP32 projections for 1 and 128 token rows on OpenCL GPUs and ONNX Runtime CPUs.</value></data>
+  <data name="MemoryWorkload" xml:space="preserve"><value>GPU upload and download at 4 KiB, 1 MiB and 64 MiB. CPU copies at 32 KiB, 1 MiB and 32 MiB.</value></data>
 </root>

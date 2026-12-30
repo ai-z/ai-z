@@ -96,6 +96,13 @@ public sealed partial class MainWindow
             }
             string? report = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_REPORT");
             Nav.SelectedItem = NavBenchmarks;
+            BenchCategories.SelectedIndex = 1;
+            if (benchmarkCategory != "inference" || !BenchmarkWorkload.Text.Contains("OpenCL"))
+                throw new InvalidOperationException("Inference category did not select its workloads");
+            BenchCategories.SelectedIndex = 2;
+            if (benchmarkCategory != "memory" || !BenchmarkWorkload.Text.Contains("KiB"))
+                throw new InvalidOperationException("Memory category did not select its workloads");
+            BenchCategories.SelectedIndex = 0;
             if (!string.IsNullOrEmpty(report))
             {
                 int version = ++reportVersion;
@@ -328,6 +335,12 @@ internal static class BenchmarkSessionSmoke
             if (latest?.Path != json || rates is not { Length: 2 } || rates[0].Rate != 6 || rates[1].Rate != 5 ||
                 rates[0].Key == rates[1].Key || !rates[0].Key.Contains("128 MiB"))
                 throw new InvalidOperationException("Structured report lost comparison data");
+            var memory = await session.RunAsync(new Progress<BenchmarkProgress>(), "memory");
+            if (memory.Report.Category != "memory" ||
+                !memory.Report.Devices.SelectMany(d => d.Tests).Any(t => t.Test == "Copy 1 MiB" && t.Rate > 0) ||
+                (await session.LoadLatestAsync("memory"))?.Path != memory.Path ||
+                (await session.LoadLatestAsync())?.Path != json)
+                throw new InvalidOperationException("The memory suite or its category-specific report history failed");
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

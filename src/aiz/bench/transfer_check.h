@@ -10,7 +10,8 @@
 namespace aiz::bench {
 
 inline std::string transferWorkload(std::size_t bytes, int copies, const char* hostMemory) {
-  return std::to_string(bytes >> 20) + " MiB, " + std::to_string(copies) + " copies, " +
+  const auto size = bytes >= (1u << 20) ? std::to_string(bytes >> 20) + " MiB" : std::to_string(bytes >> 10) + " KiB";
+  return size + ", " + std::to_string(copies) + " copies, " +
          hostMemory + ", host elapsed";
 }
 

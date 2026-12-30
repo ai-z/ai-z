@@ -10,7 +10,7 @@ namespace aiz {
 // Shared catalog for the TUI and report. Runtime ordinals belong to
 // individual backends and may differ from the displayed GPU number.
 using GpuBenchmarks = std::vector<BenchSpec>;
-GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory);
+GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, BenchCategory category = BenchCategory::Basic);
 
 namespace bench {
 
@@ -21,7 +21,11 @@ struct DevicePlan {
   std::vector<BenchSpec> tests;
 };
 
-std::vector<DevicePlan> catalog(const GpuInventory& inventory, std::string cpuName);
+std::vector<DevicePlan> catalog(const GpuInventory& inventory, std::string cpuName, BenchCategory category = BenchCategory::Basic);
+
+std::unique_ptr<IBenchmark> cpuMatMul(BenchMetric metric);
+std::unique_ptr<IBenchmark> cpuMemoryCopy(BenchMetric metric);
+std::unique_ptr<IBenchmark> openClTransfer(unsigned index, BenchMetric metric);
 
 }  // namespace bench
 

@@ -24,6 +24,7 @@ __declspec(dllexport) uint32_t aiz_end_task(uint32_t pid, uint64_t creation);
 __declspec(dllexport) char* aiz_hardware(void);
 // Run in a dedicated worker process; writes an AI-Z HTML report.
 __declspec(dllexport) int aiz_run_benchmarks(void);
+__declspec(dllexport) int aiz_run_benchmark_category(const char* category);
 __declspec(dllexport) char* aiz_inference(AizEngine* engine, const char* endpoint);
 __declspec(dllexport) void aiz_free(char* text);
 #ifdef __cplusplus

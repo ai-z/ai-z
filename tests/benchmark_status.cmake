@@ -24,3 +24,10 @@ execute_process(COMMAND "${CLI}" benchmark RESULT_VARIABLE status
 if (NOT "${status}" STREQUAL "0" OR NOT table MATCHES "Memory")
   message(FATAL_ERROR "Skipped ORT returned ${status}\n${table}\n${progress}")
 endif()
+set(ENV{AI_Z_ONNXRUNTIME_PATH} "${ORT}")
+execute_process(COMMAND "${CLI}" benchmark --category=memory RESULT_VARIABLE status
+  OUTPUT_VARIABLE table ERROR_VARIABLE progress TIMEOUT 120)
+if (NOT "${status}" STREQUAL "0" OR NOT table MATCHES "Copy 32 KiB" OR NOT table MATCHES "Copy 32 MiB"
+    OR table MATCHES "FP16" OR progress MATCHES "ONNX")
+  message(FATAL_ERROR "Memory category ran the wrong workloads or failed\n${table}\n${progress}")
+endif()

@@ -1,6 +1,7 @@
 #include <aiz/bench/bench.h>
 #include <aiz/dyn/onnxruntime.h>
-#include "gpu_matrix.h"
+#include "gpu_benchmarks.h"
+#include "matmul_workload.h"
 
 #include <chrono>
 #include <cstdint>
@@ -30,8 +31,7 @@ auto own(T* ptr, Release release) {
 
 void ORT_API_CALL quietLogger(void*, OrtLoggingLevel, const char*, const char*, const char*, const char*) {}
 
-BenchResult matMul(const OrtApi& ort) {
-  constexpr std::int64_t size = 512;
+BenchResult matMul(const OrtApi& ort, BenchMetric metric) {
   constexpr int callsPerBatch = 4;
   const auto check = [&](OrtStatus* status, const char* operation) {
     if (!status) return;
@@ -58,22 +58,16 @@ BenchResult matMul(const OrtApi& ort) {
   check(ort.CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &rawMemory), "CreateCpuMemoryInfo");
   auto memory = own(rawMemory, ort.ReleaseMemoryInfo);
 
-  const std::int64_t shape[]{size, size};
-  const auto tensor = [&](std::vector<float>& data) {
+  bench::MatMulWorkload work(metric);
+  const auto tensor = [&](std::vector<float>& data, unsigned rows, unsigned cols) {
+    const std::int64_t shape[]{rows, cols};
     OrtValue* value = nullptr;
     check(ort.CreateTensorWithDataAsOrtValue(memory.get(), data.data(), data.size() * sizeof(float), shape, 2,
                                              ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &value), "CreateTensor");
     return own(value, ort.ReleaseValue);
   };
-  std::vector<float> a(size * size), b(size * size);
-  for (unsigned row = 0; row < size; ++row) {
-    for (unsigned col = 0; col < size; ++col) {
-      a[row * size + col] = static_cast<float>(bench::matrix::element(row, col));
-      b[row * size + col] = static_cast<float>(bench::matrix::element(row + 7, col + 13));
-    }
-  }
-  auto left = tensor(a);
-  auto right = tensor(b);
+  auto left = tensor(work.a, work.rows, work.depth);
+  auto right = tensor(work.b, work.depth, work.cols);
   const char* inputs[] = {"A", "B"};
   const OrtValue* values[] = {left.get(), right.get()};
   const char* outputs[] = {"Y"};
@@ -87,7 +81,7 @@ BenchResult matMul(const OrtApi& ort) {
   };
 
   run();  // Warmup. Change a checked input before the first measured call.
-  a[0] += 8;
+  work.a[0] += 8;
   const auto verified = [&](OrtValue* output) {
     OrtTensorTypeAndShapeInfo* rawShape = nullptr;
     check(ort.GetTensorTypeAndShape(output, &rawShape), "GetTensorTypeAndShape");
@@ -99,19 +93,10 @@ BenchResult matMul(const OrtApi& ort) {
     if (type != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT || rank != 2) return false;
     std::int64_t dims[2]{};
     check(ort.GetDimensions(info.get(), dims, 2), "GetDimensions");
-    if (dims[0] != size || dims[1] != size) return false;
+    if (dims[0] != work.rows || dims[1] != work.cols) return false;
     void* data = nullptr;
     check(ort.GetTensorMutableData(output, &data), "GetTensorMutableData");
-    if (!data) return false;
-    constexpr int indices[]{0, 1, 31, 256, 511};
-    for (int row : indices) {
-      for (int col : indices) {
-        float expected = 0;
-        for (int k = 0; k < size; ++k) expected += a[row * size + k] * b[k * size + col];
-        if (static_cast<const float*>(data)[row * size + col] != expected) return false;
-      }
-    }
-    return true;
+    return data && work.verified(static_cast<const float*>(data));
   };
 
   std::array<double, bench::batchCount> samples{};
@@ -123,19 +108,16 @@ BenchResult matMul(const OrtApi& ort) {
     if (!(seconds > 0)) return {false, "Invalid matrix multiplication timing"};
     if (!verified(last.get())) return {false, "ORT matrix product verification failed"};
   }
-  const auto timing = bench::summarizeBatches(samples, callsPerBatch);
-  const double gflops = 2.0 * size * size * size * callsPerBatch / timing.seconds / 1e9;
-  const std::string workload = "512 x 512 x 512, FP32, ORT default threads";
-  std::ostringstream summary;
-  summary << std::fixed << std::setprecision(2) << gflops << " GFLOPS (" << workload << ")";
-  timing.describe(summary);
-  return {true, summary.str(), gflops, std::nullopt, false, workload};
+  return work.result(bench::summarizeBatches(samples, callsPerBatch), metric == BenchMetric::MatMul
+                     ? "ORT default threads" : "ORT default threads, host elapsed");
 }
 #endif
 
 class OrtCpuMatMulBenchmark final : public IBenchmark {
+  BenchMetric metric;
 public:
-  std::string name() const override { return "ONNX FP32 MatMul"; }
+  explicit OrtCpuMatMulBenchmark(BenchMetric metric) : metric(metric) {}
+  std::string name() const override { return std::string("ONNX ") + bench::metricName(metric); }
   bool isAvailable() const override { return dyn::onnxruntime::api() != nullptr; }
   std::string unavailableReason() const override {
     std::string error;
@@ -147,7 +129,7 @@ public:
 #if defined(AI_Z_HAS_ONNXRUNTIME_C_API)
     if (const auto* ort = dyn::onnxruntime::api()) {
       try {
-        return matMul(*ort);
+        return matMul(*ort, metric);
       } catch (const std::runtime_error& error) {
         return {false, error.what()};
       }
@@ -159,33 +141,46 @@ public:
 
 // This measures single-threaded host memory traffic and requires no ONNX session.
 class CpuMemoryBandwidthBenchmark final : public IBenchmark {
+  BenchMetric metric;
 public:
-  std::string name() const override { return "CPU memory copy"; }
+  explicit CpuMemoryBandwidthBenchmark(BenchMetric metric) : metric(metric) {}
+  std::string name() const override {
+    return metric == BenchMetric::Memory ? "CPU memory copy" : std::string("CPU ") + bench::metricName(metric);
+  }
   bool isAvailable() const override { return true; }
 
   BenchResult run() override {
-    constexpr std::size_t bytes = 128u * 1024 * 1024;
-    constexpr unsigned repeats = 10;
+    const std::size_t bytes = metric == BenchMetric::Memory ? 128u << 20 : bench::describe(metric).bytes;
+    const int repeats = metric == BenchMetric::Memory ? 10 : static_cast<int>((256u << 20) / bytes);
     std::vector<std::uint8_t> src(bytes, 0x5a), dst(bytes, 0);
     for (std::size_t i = 0; i < bytes; i += 4096) src[i] = static_cast<std::uint8_t>(i / 4096);
 
     // Indirect calls keep the compiler from eliding repeated identical copies.
     auto* volatile copy = &std::memcpy;
     copy(dst.data(), src.data(), bytes);
-    const auto start = std::chrono::steady_clock::now();
-    for (unsigned i = 0; i < repeats; ++i) {
-      src.front() = static_cast<std::uint8_t>(i + 1);
-      copy(dst.data(), src.data(), bytes);
+    std::array<double, bench::batchCount> samples{};
+    const int batches = metric == BenchMetric::Memory ? 1 : bench::batchCount;
+    for (int batch = 0; batch < batches; ++batch) {
+      const auto start = std::chrono::steady_clock::now();
+      for (int i = 0; i < repeats; ++i) {
+        src.front() = static_cast<std::uint8_t>(1 + (i + batch) % 251);
+        copy(dst.data(), src.data(), bytes);
+      }
+      samples[batch] = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+      if (samples[batch] <= 0) return {false, "Invalid CPU copy timing"};
+      if (src != dst) return {false, "CPU memory copy verification failed"};
     }
-    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    if (seconds <= 0) return {false, "Invalid CPU copy timing"};
-    if (src != dst) return {false, "CPU memory copy verification failed"};
 
     // Count bytes read and written, excluding the warmup and verification.
-    const double rate = (2.0 * bytes * repeats) / seconds / 1e9;
+    const auto timing = batches == 1 ? bench::KernelTiming{samples.front(), repeats} : bench::summarizeBatches(samples, repeats);
+    const double rate = (2.0 * bytes * repeats) / timing.seconds / 1e9;
     std::ostringstream out;
-    out << std::fixed << std::setprecision(2) << rate << " GB/s (read + write)";
-    return {true, out.str(), rate};
+    std::string workload = "read + write";
+    if (metric != BenchMetric::Memory)
+      workload = std::to_string(bytes) + " bytes/buffer, " + std::to_string(repeats) + " copies, single thread, read + write";
+    out << std::fixed << std::setprecision(2) << rate << " GB/s (" << workload << ")";
+    if (batches > 1) timing.describe(out);
+    return {true, out.str(), rate, std::nullopt, false, metric == BenchMetric::Memory ? "" : workload};
   }
 };
 
@@ -193,11 +188,19 @@ public:
 
 // Factory functions
 std::unique_ptr<IBenchmark> makeOrtCpuMatMulBenchmark() {
-  return std::make_unique<OrtCpuMatMulBenchmark>();
+  return bench::cpuMatMul(BenchMetric::MatMul);
 }
 
 std::unique_ptr<IBenchmark> makeOrtCpuMemoryBandwidthBenchmark() {
-  return std::make_unique<CpuMemoryBandwidthBenchmark>();
+  return bench::cpuMemoryCopy(BenchMetric::Memory);
+}
+
+std::unique_ptr<IBenchmark> bench::cpuMatMul(BenchMetric metric) {
+  return std::make_unique<OrtCpuMatMulBenchmark>(metric);
+}
+
+std::unique_ptr<IBenchmark> bench::cpuMemoryCopy(BenchMetric metric) {
+  return std::make_unique<CpuMemoryBandwidthBenchmark>(metric);
 }
 
 }  // namespace aiz
