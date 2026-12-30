@@ -338,23 +338,28 @@ namespace {
 
 void actions(Frame& out, const BenchmarkView& view, const Table& table) {
   const bool small = out.width < 46;
-  const bool showTitle = out.width >= 66;
+  const auto run = label(small ? MsgId::BenchRun : MsgId::BenchRunAll);
+  const auto save = small ? L"HTML" : label(MsgId::BenchExport);
+  const auto details = label(view.details ? MsgId::BenchSummary : MsgId::BenchDetails);
+  const int gap = small ? 2 : 3;
+  const int controls = 3 * (small ? 2 : 4) + 2 * gap + static_cast<int>(textWidth(run) + textWidth(save) + textWidth(details));
+  const auto title = label(MsgId::ScreenBenchmarksTitle);
   int x = 1;
-  if (showTitle) {
+  if (out.width >= 66 && out.width >= controls + 10 + static_cast<int>(textWidth(title))) {
     drawText(out, x, 0, L"AI-Z", Style::Hot);
-    drawText(out, x + 6, 0, label(MsgId::ScreenBenchmarksTitle), Style::Section);
-    x = out.width - 44;
+    drawText(out, x + 6, 0, title, Style::Section);
+    x = out.width - controls - 1;
   }
   auto action = [&](wchar_t key, const std::wstring& name, bool enabled) {
     const auto keyText = small ? std::wstring(1, key) : L"[" + std::wstring(1, key) + L"]";
     drawText(out, x, 0, keyText, enabled ? Style::Hot : Style::Muted);
     x += static_cast<int>(keyText.size()) + 1;
     drawText(out, x, 0, name, enabled ? Style::Default : Style::Muted);
-    x += static_cast<int>(textWidth(name)) + (small ? 2 : 3);
+    x += static_cast<int>(textWidth(name)) + gap;
   };
-  action(L'1', label(MsgId::BenchRunAll), !view.active && table.available);
-  action(L'2', small ? L"HTML" : label(MsgId::BenchExport), view.canExport());
-  action(L'D', label(view.details ? MsgId::BenchSummary : MsgId::BenchDetails), !view.active);
+  action(L'1', run, !view.active && table.available);
+  action(L'2', save, view.canExport());
+  action(L'D', details, !view.active);
 }
 
 void footer(Frame& out, const BenchmarkView& view, const Table& table) {
@@ -595,7 +600,7 @@ void renderBenchmarks(Frame& out, const BenchmarkView& view) {
   if (out.height < 3) return;
   const bool split = out.width >= 68;
   const bool picker = !split && view.categoryFocus && !view.active;
-  const int pane = split ? 20 : picker ? out.width : 0;
+  const int pane = split ? (out.width >= 90 ? 22 : 20) : picker ? out.width : 0;
   const int bottom = out.height - (out.height >= 7 ? 3 : 1);
   if (pane) {
     int y = 1;
