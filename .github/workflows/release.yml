@@ -278,3 +278,15 @@ jobs:
     with:
       tag: ${{ needs.source.outputs.tag }}
       publish: true
+
+  winget:
+    needs: [source, publish]
+    if: >-
+      github.repository == 'ai-z/ai-z' && github.event_name != 'workflow_dispatch' &&
+      needs.publish.outputs.stable == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/winget.yml
+    with:
+      tag: ${{ needs.source.outputs.tag }}
+      publish: ${{ vars.WINGET_AUTO_SUBMIT == 'true' }}

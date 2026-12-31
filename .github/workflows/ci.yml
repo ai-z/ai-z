@@ -27,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -B packaging/test_release.py
+      - run: python3 -B packaging/test_winget.py
 
   build-linux:
     name: Linux (${{ matrix.preset }})
