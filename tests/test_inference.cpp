@@ -216,6 +216,11 @@ TEST_CASE("Inference identities omit private paths and reject invalid API replie
   REQUIRE(!limit);
   REQUIRE(modelName(std::string(2048, '['), false).empty());
   REQUIRE(validEndpoint("http://127.0.0.1:8080"));
+  REQUIRE(baseEndpoint("http://metrics/") == "http://metrics");
+  REQUIRE(baseEndpoint("https://example.org/inference/metrics/") == "https://example.org/inference");
+  InferenceConfig invalid;
+  invalid.endpoint = "http://user:pass@example.org";
+  REQUIRE(!testEndpoint(invalid).ok);
   REQUIRE(validEndpoint("https://example.org/inference"));
   REQUIRE(!validEndpoint("file:///tmp/demo"));
   REQUIRE(!validEndpoint("https://name:pass@example.org"));

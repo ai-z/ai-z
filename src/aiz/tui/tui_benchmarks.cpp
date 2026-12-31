@@ -1,3 +1,4 @@
+#include "benchmark_table.h"
 #include "tui_widgets.h"
 #include "../bench/benchmark_metric.h"
 
@@ -24,79 +25,45 @@ std::wstring categoryName(BenchCategory category) {
   return {};
 }
 
-// Navigation and rendering share the same visible rows. A PCIe row paints
-// two lines but has a single cursor and a single benchmark per backend.
-struct Row {
-  int device;
-  std::vector<int> cells;  // Test indices in column order. Empty for a device header.
+}  // namespace
 
-  bool contains(BenchCursor cursor) const {
-    if (device != cursor.device) return false;
-    if (cells.empty()) return cursor.test < 0;
-    return std::find(cells.begin(), cells.end(), cursor.test) != cells.end();
-  }
-};
-
-// Reference one visible test per backend so versions stay local to this GPU.
-using Columns = std::vector<const BenchSpec*>;
-
-struct Table {
-  std::vector<Row> rows;
-  std::vector<Columns> columns;
-  int available = 0;
-  int hidden = 0;
-  bool emulated = false;
-
-  explicit Table(const BenchmarkView& view) : columns(view.devices.size()) {
-    for (int d = 0; d < static_cast<int>(view.devices.size()); ++d) {
-      const auto& device = view.devices[d];
-      if (device.category != view.category) continue;
-      auto& apis = columns[d];
-      for (const auto& test : device.tests) {
-        if (test.result && test.result->emulated) emulated = true;
-        if (test.available) ++available;
-        else if (!view.details) {
-          ++hidden;
-          continue;
-        }
-        if (std::ranges::find(apis, test.spec.backend, &BenchSpec::backend) == apis.end())
-          apis.push_back(&test.spec);
+namespace benchgrid {
+Table::Table(const BenchmarkView& view) : columns(view.devices.size()) {
+  for (int d = 0; d < static_cast<int>(view.devices.size()); ++d) {
+    const auto& device = view.devices[d];
+    if (device.category != view.category) continue;
+    auto& apis = columns[d];
+    for (const auto& test : device.tests) {
+      if (test.result && test.result->emulated) emulated = true;
+      if (test.available) ++available;
+      else if (!view.details) {
+        ++hidden;
+        continue;
       }
-      if (apis.empty()) continue;
-      rows.push_back({d, {}});
-      if (device.collapsed) continue;
+      if (std::ranges::find(apis, test.spec.backend, &BenchSpec::backend) == apis.end())
+        apis.push_back(&test.spec);
+    }
+    if (apis.empty()) continue;
+    rows.push_back({d, {}});
+    if (device.collapsed) continue;
 
-      const auto& tests = device.tests;
-      const auto firstRow = rows.size();
-      for (int i = 0; i < static_cast<int>(tests.size()); ++i) {
-        const auto& test = tests[i];
-        if (!view.details && !test.available) continue;
-        if (rows.back().cells.empty() || tests[rows.back().cells.front()].spec.metric != test.spec.metric)
-          rows.push_back({d, {}});
-        rows.back().cells.push_back(i);
-      }
-      // A device's first available test can differ by API.
-      auto column = [&](int i) { return std::ranges::find(apis, tests[i].spec.backend, &BenchSpec::backend); };
-      for (auto i = firstRow; i < rows.size(); ++i) {
-        auto& cells = rows[i].cells;
-        std::sort(cells.begin(), cells.end(), [&](int a, int b) { return column(a) < column(b); });
-      }
+    const auto& tests = device.tests;
+    const auto firstRow = rows.size();
+    for (int i = 0; i < static_cast<int>(tests.size()); ++i) {
+      const auto& test = tests[i];
+      if (!view.details && !test.available) continue;
+      if (rows.back().cells.empty() || tests[rows.back().cells.front()].spec.metric != test.spec.metric)
+        rows.push_back({d, {}});
+      rows.back().cells.push_back(i);
+    }
+    // A device's first available test can differ by API.
+    auto column = [&](int i) { return std::ranges::find(apis, tests[i].spec.backend, &BenchSpec::backend); };
+    for (auto i = firstRow; i < rows.size(); ++i) {
+      auto& cells = rows[i].cells;
+      std::sort(cells.begin(), cells.end(), [&](int a, int b) { return column(a) < column(b); });
     }
   }
-
-  int find(BenchCursor cursor) const {
-    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-      if (rows[i].contains(cursor)) return i;
-    }
-    return -1;
-  }
-};
-
-struct Measurement {
-  std::wstring name;
-  std::wstring unit;
-  double divisor = 1;
-};
+}
 
 Measurement measurement(BenchMetric metric, bool tx, bool narrow) {
   const auto descriptor = bench::describe(metric);
@@ -134,6 +101,10 @@ std::wstring valueText(const BenchEntry& test, double divisor, bool tx) {
   return out.str();
 }
 
+}  // namespace benchgrid
+
+using namespace benchgrid;
+namespace {
 void right(Frame& out, int end, int y, int width, std::wstring_view text, Style style) {
   const auto clipped = clipToWidth(text, std::max(0, width));
   drawText(out, end - static_cast<int>(textWidth(clipped)), y, clipped, style);

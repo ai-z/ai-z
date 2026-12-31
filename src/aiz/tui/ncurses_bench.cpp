@@ -1,10 +1,13 @@
 #include "ncurses_bench.h"
+#include "ncurses_bench_rows.h"
 #include "tui_widgets.h"
 #include "../bench/benchmark_runner.h"
+#include "../bench/gpu_benchmarks.h"
 
 #include <aiz/bench/report.h>
 #include <aiz/i18n.h>
 
+#include <algorithm>
 #include <utility>
 
 namespace aiz {
@@ -28,6 +31,20 @@ bool BenchmarkView::canExport() const {
 
 namespace ncurses {
 using i18n::MsgId;
+
+void buildBenchRows(BenchmarkView& view, const GpuInventory& inventory, const std::string& cpuName, BenchCategory category) {
+  for (auto& device : bench::catalog(inventory, cpuName, category)) {
+    auto label = device.kind == bench::DevicePlan::Kind::Gpu ? "GPU " + std::to_string(device.index) : "CPU";
+    BenchDevice row{std::move(label), std::move(device.name), {}};
+    row.category = category;
+    // Preserve the factory's backend order within each measurement.
+    std::stable_sort(device.tests.begin(), device.tests.end(), [](const auto& a, const auto& b) {
+      return a.metric < b.metric;
+    });
+    for (auto& spec : device.tests) row.tests.emplace_back(std::move(spec));
+    view.devices.push_back(std::move(row));
+  }
+}
 
 void benchRun(std::jthread& worker, BenchmarkView& view, bool all, std::function<void()> refresh) {
   std::lock_guard lock(view.mutex);

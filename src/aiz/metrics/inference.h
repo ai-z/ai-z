@@ -61,6 +61,14 @@ bool readMetrics(std::string_view body, double now, Samples& previous, Inference
                  const InferenceConfig& cfg = {});
 std::string modelName(std::string_view body, bool ollama, std::optional<double>* limit = nullptr);
 bool validEndpoint(const std::string& url);
+std::string baseEndpoint(std::string url);
+
+struct EndpointTest {
+  bool ok;
+  std::string message;
+};
+// Only probe the HTTP endpoint. Local logs and discovery cannot satisfy a test.
+EndpointTest testEndpoint(InferenceConfig cfg, std::stop_token stop = {});
 
 class Journal {
 public:

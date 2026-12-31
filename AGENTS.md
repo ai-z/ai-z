@@ -25,6 +25,26 @@ Then run the build and test commands above. For OpenCL or Vulkan changes, enable
 - On Linux, keep `AI_Z_BUILD_CLI=ON` for CLI and dashboard tests. Validate a preset with `./build/ai-z --check-view examples/views/dmon.json` and preview it in a terminal with `--debug --view`. Use `./build/ai-z --snapshot` for the separate JSON export.
 - Check `./build/ai-z dmon --help` without a GPU. On a GPU host, `./build/ai-z dmon -c 2 -d 0.5 --csv` exercises two sampling rounds and exits. For benchmark changes, `./build/ai-z benchmark` runs the full suite with progress on stderr and the F3 results table on stdout.
 
+### Experimental Linux desktop app
+
+The optional Rust frontend in [gui/linux/](gui/linux/) uses GTK 4.14 and libadwaita 1.5 or newer. On Ubuntu 24.04, add `pkg-config`, `libgtk-4-dev`, `libadwaita-1-dev` and `libgtk-4-bin` to the Linux build dependencies above. Use a recent stable Rust toolchain with Cargo (tested with Rust 1.92). The first build downloads the crates pinned in `gui/linux/Cargo.lock`.
+
+```sh
+cmake -S . -B build -DAI_Z_BUILD_LINUX_GUI=ON -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_TESTING=ON -DAI_Z_TEST_BACKEND=minitest
+cmake --build build --parallel 4 --config Release
+ctest --test-dir build -C Release --output-on-failure
+./build/ai-z-gui
+```
+
+Use `./build/ai-z-gui --debug` for simulated dashboards. Running benchmarks still uses real hardware. The GUI shares settings, dashboard definitions and collectors with `ai-z`. Keep `ai-z-probe` beside the binary when staging it. For a GUI-only build, set `AI_Z_BUILD_CLI=OFF` and `AI_Z_BUILD_SDK=OFF`.
+
+The sidebar menu's **Appearance** section offers **System** (the default), **Light** and **Dark**. The GUI saves this preference in `gui-appearance` in the AI-Z config directory, independently of the terminal palette.
+
+In live mode, open **LLM** (6) or **Memory Map** (7) and choose **Connect to server**. Enter a trusted HTTP or HTTPS base URL without credentials, query or fragment. **Test** checks for supported telemetry without changing settings. **Save and Connect** checks the address, saves it in `gui-servers.json` and sets the single manual endpoint shared with the terminal in `config.ini`. Use the server menu to switch profiles, edit or forget an address, or disconnect. Local discovery and log monitoring remain available through **Configure** (V). The client reads telemetry only and sends no prompts.
+
+With `gtk4-broadwayd` installed, CTest registers `ai-z-linux-gui`. It runs `--ui-smoke` on a private display with temporary settings, exercises navigation and chart inspection, and leaves benchmarks idle. Set `AI_Z_GUI_CAPTURE_DIR` to an existing absolute directory for PNG captures. Check Rust changes with `cargo fmt --manifest-path gui/linux/Cargo.toml --check` and `cargo clippy --release --locked --manifest-path gui/linux/Cargo.toml --target-dir build/linux-cargo -- -D warnings`.
+
 ### Experimental Windows 11 desktop app
 
 Install the x64 .NET SDK pinned by `gui/win/global.json`. From a configured x64 Windows build with the vcpkg dependencies available, run:

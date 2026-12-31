@@ -1,3 +1,4 @@
+#include "dashboard_model.h"
 #include "tui_widgets.h"
 #include "../dmon_columns.h"
 
@@ -9,6 +10,7 @@
 #include <limits>
 
 namespace aiz {
+using namespace dashboard;
 namespace {
 
 namespace msg = i18n;
@@ -24,18 +26,9 @@ std::wstring numberText(double value, std::string_view unit = {}) {
   return wideText(std::string(number) + ((unit.empty() || unit == "%") ? "" : " ") + std::string(unit));
 }
 
-struct Binding {
-  std::size_t gpu = 0;
-  std::size_t core = 0;
-  std::size_t llm = 0;
-};
+}  // namespace
 
-struct Reading {
-  std::optional<double> number;
-  std::string_view unit;
-  std::string text;
-};
-
+namespace dashboard {
 Reading readMetric(const TuiState& state, ViewMetric metric, Binding binding) {
   const auto& latest = state.latest;
   const auto* gpu = binding.gpu < latest.gpus.size() && binding.gpu < state.customGpuCount
@@ -206,6 +199,9 @@ const DashboardSeries* timelineFor(const TuiState& state, ViewMetric metric, Bin
   }
 }
 
+}  // namespace dashboard
+
+namespace {
 struct CustomCanvas {
   Frame& frame;
   int first;

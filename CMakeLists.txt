@@ -88,6 +88,7 @@ endif()
 include(CMakeDependentOption)
 cmake_dependent_option(AI_Z_BUILD_WIN_GUI "Build the experimental Windows 11 x64 desktop app"
   "${AI_Z_BUILD_CLI}" "AI_Z_WINDOWS_X64" OFF)
+cmake_dependent_option(AI_Z_BUILD_LINUX_GUI "Build the experimental Linux GTK 4 desktop app" OFF "AI_Z_PLATFORM_LINUX" OFF)
 option(AI_Z_USE_BUNDLED_FTXUI "Use bundled FTXUI from third_party/ftxui when available" ON)
 
 # Optional: ONNX Runtime headers.
@@ -289,9 +290,8 @@ elseif (AI_Z_PLATFORM_WINDOWS)
   target_link_libraries(aiz-core PUBLIC dxgi pdh setupapi iphlpapi psapi advapi32 shell32 ole32 oleaut32 wbemuuid)
 endif()
 
-# Build the CLI executable (optional - requires FTXUI)
-if (AI_Z_BUILD_CLI)
-  # Shared by both CLI front ends and native tests. Keep the terminal
+if (AI_Z_BUILD_CLI OR AI_Z_BUILD_LINUX_GUI)
+  # Shared by the CLI, Linux desktop app and native tests. Keep the terminal
   # lifecycle and FTXUI out of this library.
   add_library(aiz-cli-common STATIC
     src/aiz/dmon.cpp
@@ -300,6 +300,9 @@ if (AI_Z_BUILD_CLI)
     src/aiz/tui/ncurses_bench.cpp
   )
   target_link_libraries(aiz-cli-common PUBLIC aiz-core)
+endif()
+
+if (AI_Z_BUILD_CLI)
   add_executable(ai-z
     src/main.cpp
     src/aiz/benchmark_cli.cpp
@@ -383,7 +386,7 @@ if (AI_Z_PLATFORM_WINDOWS)
 endif()
 
 # The response parser has no network dependency and is shared with the dashboard.
-if (AI_Z_BUILD_SDK OR AI_Z_BUILD_WIN_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
+if (AI_Z_BUILD_SDK OR AI_Z_BUILD_WIN_GUI OR AI_Z_BUILD_LINUX_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
   if (NOT TARGET nlohmann_json::nlohmann_json)
     find_package(nlohmann_json 3.10 CONFIG REQUIRED)
   endif()
@@ -405,7 +408,7 @@ if (AI_Z_BUILD_SDK)
   target_link_libraries(aiz-sdk PUBLIC aiz-core Threads::Threads PRIVATE "$<BUILD_INTERFACE:nlohmann_json::nlohmann_json>")
 endif()
 
-if (AI_Z_BUILD_WIN_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
+if (AI_Z_BUILD_WIN_GUI OR AI_Z_BUILD_LINUX_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
   find_package(nlohmann_json 3.10 CONFIG REQUIRED)
   find_package(CURL 7.61 REQUIRED)
   add_library(aiz-inference STATIC
@@ -418,7 +421,7 @@ if (AI_Z_BUILD_WIN_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TEST
 endif()
 
 # Dashboard resources are also exercised by the native tests.
-if (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING))
+if (AI_Z_BUILD_LINUX_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/aiz/tui/system-overview.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/examples/views/dmon.json")
@@ -455,12 +458,16 @@ if (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING))
                         PRIVATE nlohmann_json::nlohmann_json)
   if (AI_Z_PLATFORM_LINUX)
     target_sources(aiz-dashboard PRIVATE
+      src/aiz/tui/ncurses_bootprobe.cpp
       src/aiz/tui/ncurses_sampler.cpp
+      src/aiz/tui/dashboard_workers.cpp
       src/aiz/tui/dashboard_sampling.cpp
       src/aiz/tui/demo_sampler.cpp
     )
-    target_sources(ai-z PRIVATE src/aiz/tui/ftxui_ui.cpp src/aiz/tui/ncurses_bootprobe.cpp)
-    target_link_libraries(ai-z PRIVATE aiz-dashboard)
+    if (AI_Z_BUILD_CLI)
+      target_sources(ai-z PRIVATE src/aiz/tui/ftxui_ui.cpp)
+      target_link_libraries(ai-z PRIVATE aiz-dashboard)
+    endif()
   endif()
 endif()
 
@@ -683,6 +690,10 @@ if (BUILD_TESTING)
   add_subdirectory(tests)
 endif()
 
+if (AI_Z_BUILD_LINUX_GUI)
+  add_subdirectory(gui/linux)
+endif()
+
 if(AI_Z_BUILD_WIN_GUI)
   add_subdirectory(gui/win)
   if (TARGET ai-z)
@@ -700,7 +711,7 @@ if (AI_Z_BUILD_SDK)
   # CLI packages keep their established runtime-only layout. SDK consumers may
   # explicitly install the SDK component from any configuration.
   set(sdk_component COMPONENT SDK)
-  if (AI_Z_BUILD_CLI OR AI_Z_BUILD_WIN_GUI)
+  if (AI_Z_BUILD_CLI OR AI_Z_BUILD_WIN_GUI OR AI_Z_BUILD_LINUX_GUI)
     list(APPEND sdk_component EXCLUDE_FROM_ALL)
   endif()
   install(TARGETS aiz-core aiz-sdk EXPORT aizTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" ${sdk_component})
@@ -723,8 +734,8 @@ if (AI_Z_BUILD_SDK)
   endif()
 endif()
 
-# Install (CLI only)
-if (AI_Z_BUILD_CLI)
+# Runtime files shared by the Linux apps.
+if (AI_Z_BUILD_CLI OR AI_Z_BUILD_LINUX_GUI)
   set(AI_Z_INSTALL_BINDIR "${CMAKE_INSTALL_BINDIR}")
   if (AI_Z_INSTALL_BINDIR STREQUAL "")
     set(AI_Z_INSTALL_BINDIR "bin")
@@ -734,10 +745,6 @@ if (AI_Z_BUILD_CLI)
     install(TARGETS ai-z-probe RUNTIME DESTINATION "${AI_Z_INSTALL_BINDIR}")
     install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}")
   endif()
-  install(TARGETS ai-z
-    RUNTIME DESTINATION "${AI_Z_INSTALL_BINDIR}"
-  )
-
   if (AI_Z_ENABLE_LEVEL_ZERO AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(AI_Z_NOTICE_DIR "${CMAKE_INSTALL_DOCDIR}")
     if (AI_Z_PLATFORM_WINDOWS)
@@ -745,6 +752,10 @@ if (AI_Z_BUILD_CLI)
     endif()
     install(FILES third_party/level_zero/LICENSE DESTINATION "${AI_Z_NOTICE_DIR}" RENAME LICENSE-level-zero)
   endif()
+endif()
+
+if (AI_Z_BUILD_CLI)
+  install(TARGETS ai-z RUNTIME DESTINATION "${AI_Z_INSTALL_BINDIR}")
 
   # Windows: best-effort staging of Intel Level Zero loader next to ai-z.exe.
   # IGCL loads ze_loader.dll dynamically (not a link-time dependency), but having it
