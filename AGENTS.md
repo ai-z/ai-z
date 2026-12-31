@@ -56,6 +56,8 @@ ctest --test-dir build -C Release --output-on-failure
 .\build\Release\ai-z.exe
 ```
 
+Use the [Linux screenshot gallery](screenshots/linux-reference/README.md) for side-by-side review on Windows. The folder contains both themes for all eleven pages and PowerShell commands for local Windows captures. The desktop page models and server profile handling live in [gui/desktop/](gui/desktop/).
+
 For an interactive smoke test, launch `Aiz.Gui.exe --ui-smoke` from the publish folder and check its exit code. This exercises navigation, a 1,000-row process table, selection, scrolling and theme changes. The CTest GUI smoke test runs without a desktop session. On a Windows desktop, `./tools/test-windows-gui.ps1 -PublishDir build/Release/gui` measures startup, visible and minimized overhead, and a 30-minute soak.
 
 The desktop smoke test also checks column resizing, chart inspection and benchmark results. Set `AI_Z_GUI_TEST_REPORT` to a saved AI-Z HTML report to test that report. Set `AI_Z_GUI_TEST_SCREENSHOT` to a PNG path to capture its rendered results. For a live inference check, set `AI_Z_GUI_TEST_ENDPOINT` to a local llama.cpp server actively generating tokens. The soak script accepts `-RestoreCycles` and `-MinimizedSeconds` for lifecycle testing.
