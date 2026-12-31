@@ -39,6 +39,8 @@ ctest --test-dir build -C Release --output-on-failure
 
 Use `./build/ai-z-gui --debug` for simulated dashboards. Running benchmarks still uses real hardware. The GUI shares settings, dashboard definitions and collectors with `ai-z`. Keep `ai-z-probe` beside the binary when staging it. For a GUI-only build, set `AI_Z_BUILD_CLI=OFF` and `AI_Z_BUILD_SDK=OFF`.
 
+The sidebar menu's **Appearance** section offers **System** (the default), **Light** and **Dark**. The GUI saves this preference in `gui-appearance` in the AI-Z config directory, independently of the terminal palette.
+
 With `gtk4-broadwayd` installed, CTest registers `ai-z-linux-gui`. It runs `--ui-smoke` on a private display with temporary settings, exercises navigation and chart inspection, and leaves benchmarks idle. Set `AI_Z_GUI_CAPTURE_DIR` to an existing absolute directory for PNG captures. Check Rust changes with `cargo fmt --manifest-path gui/linux/Cargo.toml --check` and `cargo clippy --release --locked --manifest-path gui/linux/Cargo.toml --target-dir build/linux-cargo -- -D warnings`.
 
 ### Experimental Windows 11 desktop app

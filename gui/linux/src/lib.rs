@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+mod appearance;
 mod model;
 mod plot;
 mod smoke;
@@ -90,7 +91,11 @@ fn handle(widget: &Container) -> gtk::WindowHandle {
     w
 }
 
-fn sidebar(window: &adw::ApplicationWindow, tx: &Commands) -> (Container, Vec<Button>) {
+fn sidebar(
+    window: &adw::ApplicationWindow,
+    tx: &Commands,
+    smoke: bool,
+) -> (Container, Vec<Button>) {
     let side = Container::new(Vertical, 0);
     side.add_css_class("sidebar");
     side.set_width_request(226);
@@ -103,6 +108,8 @@ fn sidebar(window: &adw::ApplicationWindow, tx: &Commands) -> (Container, Vec<Bu
     spacer.set_hexpand(true);
     bar.append(&spacer);
     let menu = gio::Menu::new();
+    menu.append_section(Some("Appearance"), &appearance::install(window, smoke));
+    let actions = gio::Menu::new();
     for (action, name, key) in [
         ("config", "Config", "F4"),
         ("help", "Help", "F1"),
@@ -121,11 +128,13 @@ fn sidebar(window: &adw::ApplicationWindow, tx: &Commands) -> (Container, Vec<Bu
             }
         });
         window.add_action(&item);
-        menu.append(Some(name), Some(&format!("win.{action}")));
+        actions.append(Some(name), Some(&format!("win.{action}")));
     }
+    menu.append_section(None, &actions);
     bar.append(
         &gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
+            .tooltip_text("Main menu")
             .menu_model(&menu)
             .valign(Align::Center)
             .css_classes(["flat"])
@@ -347,24 +356,8 @@ fn build(
         .default_width(1440)
         .default_height(884)
         .build();
-    let style = adw::StyleManager::default();
-    let apply_theme = |s: &adw::StyleManager, w: &adw::ApplicationWindow| {
-        if s.is_dark() {
-            w.add_css_class("dark");
-        } else {
-            w.remove_css_class("dark");
-        }
-        w.queue_draw();
-    };
-    apply_theme(&style, &window);
-    let weak = window.downgrade();
-    style.connect_dark_notify(move |s| {
-        if let Some(w) = weak.upgrade() {
-            apply_theme(s, &w)
-        }
-    });
     let root = Container::new(Horizontal, 0);
-    let (side, nav) = sidebar(&window, &tx);
+    let (side, nav) = sidebar(&window, &tx, smoke);
     let separator = gtk::Separator::new(Vertical);
     root.append(&side);
     root.append(&separator);

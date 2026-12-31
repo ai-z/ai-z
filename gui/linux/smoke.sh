@@ -25,3 +25,4 @@ while [ ! -S "$work/broadway.sock" ]; do
   sleep 0.05
 done
 "$1" --ui-smoke
+test ! -e "$XDG_CONFIG_HOME/ai-z/gui-appearance"

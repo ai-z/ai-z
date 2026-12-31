@@ -41,6 +41,27 @@ fn contains(node: &Node, matches: fn(&Node) -> bool) -> bool {
     matches(node) || node.children.iter().any(|child| contains(child, matches))
 }
 
+fn check_appearance(window: &adw::ApplicationWindow) -> bool {
+    use adw::ColorScheme;
+    let style = adw::StyleManager::default();
+    for (key, scheme) in [
+        ("dark", ColorScheme::ForceDark),
+        ("light", ColorScheme::ForceLight),
+        ("system", ColorScheme::Default),
+    ] {
+        let target = key.to_variant();
+        if WidgetExt::activate_action(window, "win.appearance", Some(&target)).is_err()
+            || window.action_state("appearance").as_ref() != Some(&target)
+            || style.color_scheme() != scheme
+            || window.has_css_class("dark") != style.is_dark()
+        {
+            eprintln!("UI smoke failed to switch appearance to {key}");
+            return false;
+        }
+    }
+    true
+}
+
 pub struct Test {
     start: Instant,
     step: usize,
@@ -124,7 +145,7 @@ impl Test {
         }
         self.step += 1;
         if self.step == STEPS.len() {
-            return Some(true);
+            return Some(check_appearance(w));
         }
         self.observed = None;
         send(tx, STEPS[self.step].0);
