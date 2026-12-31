@@ -5,6 +5,7 @@
 #include "tui/benchmark_table.h"
 #include <aiz/version.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <codecvt>
@@ -24,7 +25,51 @@ std::string number(Value v, std::string_view unit, int precision) {
   return std::string(buf, end) + (unit.empty() || unit == "%" ? "" : " ") + std::string(unit);
 }
 
+// Keep each device together. Use its expanded height when balancing the
+// columns so folding a card doesn't move other devices across the page.
+std::vector<std::vector<int>> hardwareColumns(const HardwareView& view, int width) {
+  constexpr int minWidth = 320, gap = 14;
+  const int count = static_cast<int>(view.sections.size());
+  const int columns = std::min(count, std::max(1, (width + gap) / (minWidth + gap)));
+  std::vector<std::vector<int>> layout(columns);
+  std::vector<int> heights(columns);
+  for (int i = 0; i < count; ++i) {
+    auto shortest = std::min_element(heights.begin(), heights.end());
+    layout[shortest - heights.begin()].push_back(i);
+    *shortest += 3;  // Heading, padding and card spacing in field rows.
+    for (const auto& field : view.sections[i].fields) {
+      if (view.details || !field.detail) ++*shortest;
+    }
+  }
+  return layout;
+}
+
 namespace {
+Json hardware(Json& header, const HardwareView& view, int width) {
+  tool(header, view.details ? "Summary" : "Details", "details");
+  tool(header, "Refresh", "refresh");
+  if (view.refreshing) header["status"] = "Detecting hardware…";
+  auto out = group("row");
+  for (const auto& indices : hardwareColumns(view, width)) {
+    auto column = group();
+    for (int i : indices) {
+      const auto& h = view.sections[i];
+      auto item = group("hardware", utf8(h.label));
+      item["detail"] = utf8(h.name);
+      item["action"] = "section " + std::to_string(i);
+      item["selected"] = i == view.selected;
+      item["folded"] = h.collapsed;
+      if (!h.collapsed) {
+        for (const auto& f : h.fields)
+          if (!f.detail || view.details) field(item, utf8(f.label), utf8(f.value));
+      }
+      add(column, std::move(item));
+    }
+    add(out, std::move(column));
+  }
+  return out;
+}
+
 Json processes(Json& header, const ProcessView& p) {
   auto out = group();
   header["query"] = p.query;
@@ -236,23 +281,8 @@ Json page(const TuiState& s, const Config& cfg, int width) {
   else if (isInferenceDashboard(s.screen)) body = inferenceView(header, s, cfg, width);
   else if (s.screen == S::Processes) body = processes(header, s.processes);
   else if (s.screen == S::Benchmarks) body = benchmarks(header, s);
-  else if (s.screen == S::Hardware) {
-    body = group();
-    tool(header, s.hardware.details ? "Summary" : "Details", "details");
-    tool(header, "Refresh", "refresh");
-    if (s.hardware.refreshing) header["status"] = "Detecting hardware…";
-    for (int i = 0; i < static_cast<int>(s.hardware.sections.size()); ++i) {
-      auto& h = s.hardware.sections[i];
-      auto item = group("card", utf8(h.label));
-      item["detail"] = utf8(h.name);
-      item["action"] = "section " + std::to_string(i);
-      item["selected"] = i == s.hardware.selected;
-      item["folded"] = h.collapsed;
-      if (!h.collapsed) for (const auto& f : h.fields)
-        if (!f.detail || s.hardware.details) field(item, utf8(f.label), utf8(f.value));
-      add(body, std::move(item));
-    }
-  } else if (s.screen == S::CustomPicker) {
+  else if (s.screen == S::Hardware) body = hardware(header, s.hardware, width);
+  else if (s.screen == S::CustomPicker) {
     tool(header, "Refresh", "refresh");
     tool(header, "Copy AI prompt", "copy");
     body = group();

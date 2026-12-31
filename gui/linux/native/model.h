@@ -34,6 +34,7 @@ inline std::string processId(const ProcessEntry& row) {
 std::string utf8(std::wstring_view value);
 std::string number(Value value, std::string_view unit = {}, int precision = 1);
 Json page(const TuiState& state, const Config& cfg, int width);
+std::vector<std::vector<int>> hardwareColumns(const HardwareView& view, int width);
 Json monitoring(Json& header, const TuiState& state, const Config& cfg, int width);
 Json dashboardView(Json& header, const TuiState& state, const Config& cfg, int width);
 Json inferenceView(Json& header, const TuiState& state, const Config& cfg, int width);

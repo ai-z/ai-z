@@ -10,6 +10,7 @@
 #include "tui/ncurses_bootprobe.h"
 #include <aiz/platform/config_paths.h>
 
+#include <algorithm>
 #include <charconv>
 #include <future>
 #include <iostream>
@@ -41,6 +42,27 @@ int integer(std::string_view s) {
 std::pair<std::string_view, std::string_view> split(std::string_view s) {
   auto pos = s.find(' ');
   return {s.substr(0, pos), pos == s.npos ? std::string_view{} : s.substr(pos + 1)};
+}
+
+void moveHardwareSelection(HardwareView& view, int width, std::string_view key) {
+  const auto columns = hardwareColumns(view, width);
+  for (int col = 0; col < static_cast<int>(columns.size()); ++col) {
+    const auto& column = columns[col];
+    auto it = std::find(column.begin(), column.end(), view.selected);
+    if (it == column.end()) continue;
+    if (key == "up" || key == "down") {
+      const auto row = static_cast<int>(it - column.begin()) + (key == "up" ? -1 : 1);
+      if (row >= 0 && row < static_cast<int>(column.size())) view.selected = column[row];
+    } else if (columns.size() == 1) {
+      view.sections[view.selected].collapsed = key == "left";
+    } else {
+      const int next = col + (key == "left" ? -1 : 1);
+      if (next < 0 || next >= static_cast<int>(columns.size())) return;
+      const auto row = static_cast<std::size_t>(it - column.begin());
+      view.selected = columns[next][std::min(row, columns[next].size() - 1)];
+    }
+    return;
+  }
 }
 
 class Engine {
@@ -248,9 +270,8 @@ class Engine {
       s.hardware.selected = n;
       auto& section = s.hardware.sections[n];
       section.collapsed = !section.collapsed;
-    } else if (s.screen == Screen::Hardware && (key == "up" || key == "down")) {
-      const int last = static_cast<int>(s.hardware.sections.size()) - 1;
-      if (last >= 0) s.hardware.selected = std::clamp(s.hardware.selected + (key == "up" ? -1 : 1), 0, last);
+    } else if (s.screen == Screen::Hardware && (key == "up" || key == "down" || key == "left" || key == "right")) {
+      moveHardwareSelection(s.hardware, width, key);
     } else if (key == "faster" || key == "slower") {
       const auto step = std::max(10u, cfg.refreshMs / 10);
       cfg.refreshMs = std::clamp(key == "faster" ? cfg.refreshMs - step : cfg.refreshMs + step,
@@ -294,7 +315,8 @@ public:
       finishWork();
       if (!input.empty()) command(input);
       model = page(state, cfg, width);
-      if ((input == "up" || input == "down" || input == "next") && state.screen != Screen::Dmon)
+      if (((input == "up" || input == "down" || input == "next") && state.screen != Screen::Dmon) ||
+          (state.screen == Screen::Hardware && (input == "left" || input == "right")))
         model["reveal"] = true;
       state.inferenceEditing = false;
       if (!message.empty()) model["message"] = message;

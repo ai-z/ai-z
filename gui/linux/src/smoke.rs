@@ -26,6 +26,8 @@ const STEPS: &[(&str, &str)] = &[
     ("back", "1"),
     ("F1", "F1"),
     ("F2", "F2"),
+    ("right", "F2"),
+    ("left", "F2"),
     ("F3", "F3"),
     ("1", "1"),
     ("configure", "settings"),
@@ -110,6 +112,19 @@ impl Test {
                     && contains(&f.root, |n| n.plot.as_ref().is_some_and(|p| p.bar))
             }
             "F5" => contains(&f.root, |n| !n.links.is_empty()),
+            "F2" => {
+                // CPU and System are present even on a machine without a GPU.
+                f.root.kind == "row"
+                    && f.root.children.len() >= 2
+                    && contains(&f.root, |n| n.kind == "hardware" && !n.fields.is_empty())
+            }
+            "right" | "left" => {
+                let column = usize::from(STEPS[self.step].0 == "right");
+                f.root
+                    .children
+                    .get(column)
+                    .is_some_and(|c| c.children.first().is_some_and(|card| card.selected))
+            }
             "edit 3 invalid-endpoint" => !f.message.is_empty(),
             "edit 3 http://localhost:8080" => {
                 f.message.is_empty() && contains(&f.root, |n| n.value == "http://localhost:8080")

@@ -311,14 +311,22 @@ impl View {
             };
             controls.button(caption, "configure", "");
         }
-        let mut tools = Children::new(&self.toolbar, tx);
+        let mut toolbar = Children::new(&self.toolbar, tx);
+        let inline = page == "F2" && self.scroller.width() >= 520;
+        let tools = if inline { &mut controls } else { &mut toolbar };
+        if inline && !frame.status.is_empty() {
+            let spinner = tools.get("progress", || {
+                gtk::Spinner::builder().spinning(true).build()
+            });
+            spinner.set_tooltip_text(Some(&frame.status));
+        }
         tools.tools(&frame.tools);
-        if !frame.status.is_empty() {
+        if !inline && !frame.status.is_empty() {
             let l = tools.label(&frame.status, "dim", true);
             l.set_ellipsize(gtk::pango::EllipsizeMode::End);
         }
         self.toolbar_scroll
-            .set_visible(!frame.tools.is_empty() || !frame.status.is_empty());
+            .set_visible(!inline && (!frame.tools.is_empty() || !frame.status.is_empty()));
         let mut body = Children::new(&self.body, tx);
         body.node(&frame.root, self.scroller.width() < 690);
         if frame.reveal {

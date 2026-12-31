@@ -163,6 +163,39 @@ impl<'a> Children<'a> {
         }
     }
 
+    fn hardware_fields(&mut self, node: &Node) {
+        if node.fields.is_empty() {
+            return;
+        }
+
+        // Share the label width within each card. The value column takes
+        // the remaining space so long device properties can wrap in place.
+        let grid = self.get(&format!("properties-{}", node.fields.len()), || {
+            Grid::builder().column_spacing(14).row_spacing(2).build()
+        });
+        for (row, pair) in node.fields.iter().enumerate() {
+            for (col, value) in pair.iter().enumerate() {
+                let label = if let Some(cell) = grid.child_at(col as i32, row as i32) {
+                    cell.downcast::<Label>().unwrap()
+                } else {
+                    let label = text("", if col == 0 { "dim" } else { "minor" });
+                    label.set_valign(Align::Start);
+                    label.set_wrap(true);
+                    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+                    if col == 0 {
+                        label.set_max_width_chars(18);
+                    } else {
+                        label.set_hexpand(true);
+                        label.set_selectable(true);
+                    }
+                    grid.attach(&label, col as i32, row as i32, 1, 1);
+                    label
+                };
+                set_text(&label, value);
+            }
+        }
+    }
+
     fn headline(&mut self, n: &Node) {
         if n.title.is_empty()
             && n.detail.is_empty()
@@ -197,7 +230,12 @@ impl<'a> Children<'a> {
             title.set_width_chars(1);
         }
         let detail = line.label(&n.detail, "dim", true);
-        detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        if n.kind == "hardware" {
+            detail.set_wrap(true);
+            detail.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        } else {
+            detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        }
         detail.set_tooltip_text((!n.detail.is_empty()).then_some(&n.detail));
         if !n.extra.is_empty() {
             line.label(
@@ -434,7 +472,7 @@ impl<'a> Children<'a> {
         if n.kind == "setting" {
             return self.setting(n);
         }
-        let card = matches!(n.kind.as_str(), "card" | "table");
+        let card = matches!(n.kind.as_str(), "card" | "table" | "hardware");
         let row = n.kind == "row";
         let group = self.container(
             &n.kind,
@@ -461,6 +499,9 @@ impl<'a> Children<'a> {
         );
         let mut inner = Children::new(&group, self.tx);
         inner.headline(n);
+        if n.kind == "hardware" {
+            return inner.hardware_fields(n);
+        }
         if let Some(p) = &n.plot {
             let key = if p.inspect { "inspect" } else { "plot" };
             let area = inner.get(key, || plot::create(self.tx, p.inspect));
