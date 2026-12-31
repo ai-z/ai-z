@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=AI-Z
+Comment=Monitor accelerator workloads and benchmark AI hardware
+Exec=ai-z-gui
+Icon=org.ai_z.AIZ
+Terminal=false
+Type=Application
+Categories=System;Monitor;
+Keywords=GPU;AI;LLM;Benchmark;

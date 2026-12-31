@@ -1,3 +1,4 @@
+#include "dashboard_model.h"
 #include "tui_widgets.h"
 #include "tui_history.h"
 
@@ -7,6 +8,7 @@
 #include <limits>
 
 namespace aiz {
+using namespace dashboard;
 
 using history::Window;
 using history::windowSeconds;
@@ -211,37 +213,7 @@ std::wstring busiestCpu(const TelemetrySnapshot& latest) {
   return L"#" + wideText(cpuMeterLabel(*it, groups)) + L" " + wideText(reading(it->busyPct, "%"));
 }
 
-namespace {
-
-// A panel references a single device or server for both its live reading and
-// history. Only the explicitly named PCIe total spans multiple devices.
-struct DeviceLabel {
-  std::string id;
-  std::string title;
-  std::optional<std::size_t> gpu = std::nullopt;
-};
-
-constexpr char kIoDevice[] = "I/O";
-
-struct Panel {
-  ViewMetric metric;
-  std::string title;
-  std::optional<double> value;
-  std::string unit;
-  const DashboardSeries* series = nullptr;
-  std::string context;
-  std::string missing = "N/A";
-  double powerLimitWatts = 0;
-  double pairedPeak = 0;
-  DeviceLabel device{};
-  std::string note{};
-  const RamUsage* ram = nullptr;
-  const DashboardSeries* overlay = nullptr;
-  std::optional<double> overlayValue = std::nullopt;
-  const DashboardSeries* overlayEstimates = nullptr;
-  bool overlayEstimated = false;
-};
-
+namespace dashboard {
 std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
   const bool bars = isBarsView(state, cfg);
   const auto& sample = sampleFor(state);
@@ -496,6 +468,9 @@ std::vector<Panel> panelsFor(const TuiState& state, const Config& cfg) {
   return panels;
 }
 
+}  // namespace dashboard
+
+namespace {
 std::string secondsText(double seconds) {
   return (seconds == std::floor(seconds) ? fmt0(seconds) : fmt1(seconds)) + "s";
 }
@@ -790,10 +765,12 @@ std::string formatValue(const Panel& panel, double value) {
   return fmt1(value) + " " + panel.unit;
 }
 
+}  // namespace
+
 // Chart ranges are expressed in the source units (including Celsius). For
 // rates and readings above the reference, grow in steps and keep the range
 // when the peak scrolls off screen or the user zooms in.
-double chartMaximum(const Panel& panel) {
+double dashboard::chartMaximum(const Panel& panel) {
   if (panel.unit == "%") return 100;
   double reference = 0;
   switch (panel.metric) {
@@ -813,6 +790,7 @@ double chartMaximum(const Panel& panel) {
   return dashboardRateScale(peak);
 }
 
+namespace {
 struct ChartStats {
   double sum = 0;
   int count = 0;

@@ -21,20 +21,6 @@
 
 namespace aiz::ncurses {
 
-void buildBenchRows(BenchmarkView& view, const GpuInventory& inventory, const std::string& cpuName, BenchCategory category) {
-  for (auto& device : bench::catalog(inventory, cpuName, category)) {
-    auto label = device.kind == bench::DevicePlan::Kind::Gpu ? "GPU " + std::to_string(device.index) : "CPU";
-    BenchDevice row{std::move(label), std::move(device.name), {}};
-    row.category = category;
-    // Preserve the factory's backend order within each measurement.
-    std::stable_sort(device.tests.begin(), device.tests.end(), [](const auto& a, const auto& b) {
-      return a.metric < b.metric;
-    });
-    for (auto& spec : device.tests) row.tests.emplace_back(std::move(spec));
-    view.devices.push_back(std::move(row));
-  }
-}
-
 int printBenchmarkTable(BenchCategory category) {
 #if defined(AI_Z_PLATFORM_WINDOWS)
   const bool terminal = _isatty(_fileno(stderr)) != 0;

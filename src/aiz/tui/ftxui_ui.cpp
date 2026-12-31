@@ -22,7 +22,6 @@
 #include <chrono>
 #include <cmath>
 #include <clocale>
-#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <future>
@@ -36,11 +35,8 @@
 #include <vector>
 
 // Reuse the existing helpers from the ncurses implementation.
-#include "../hw/cpu_identity.h"
-#include "demo_sampler.h"
-#include "../metrics/polling.h"
+#include "dashboard_workers.h"
 #include "ncurses_bench.h"
-#include "ncurses_sampler.h"
 #include "../metrics/gpu_inventory.h"
 #include "ncurses_bootprobe.h"
 #include "ncurses_bench_rows.h"
@@ -475,29 +471,13 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     state.screen = Screen::Custom;
   }
 
-  const auto inventory = debugMode ? GpuInventory{0, {}} : detectGpus();
-  const unsigned gpuCount = debugMode ? DemoSampler::gpuCount : inventory.size();
-  state.cpuDevice = debugMode ? "Demo CPU" : hw::cpuIdentity().name;
-  state.customGpuCount = gpuCount;
-  for (unsigned i = 0; i < gpuCount; ++i) {
-    state.gpuDeviceNames.push_back(debugMode ? "Demo GPU " + std::to_string(i) : gpuMetadata(inventory, i).name);
-  }
-
   auto screen = ftxui::ScreenInteractive::Fullscreen();
-  std::atomic<bool> running{true};
-  std::mutex stateMutex;
-  std::condition_variable_any wake;
   // FTXUI replaces its task sender during startup, suspend and shutdown.
   // Workers only signal the UI thread, including before the loop is installed.
   std::atomic<bool> redrawPending{false};
   auto redraw = [&redrawPending] { redrawPending = true; };
-  ncurses::GpuTelemetrySampler gpuSampler(gpuCount, inventory);
-  if (gpuCount && !debugMode && !envFlagSet("AI_Z_DISABLE_GPU_SAMPLER")) {
-    gpuSampler.start([&](ncurses::GpuPoll poll) {
-      std::lock_guard lock(stateMutex);
-      publishGpu(state, cfg, std::move(poll));
-    });
-  }
+  DashboardWorkers workers(state, cfg, debugMode, redraw);
+  auto& stateMutex = workers.mutex;
 
   HardwareInfo hwCache;
   ncurses::BootHardwareProbe bootProbe;
@@ -519,7 +499,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
           for (auto category : bench::categories) ncurses::buildBenchRows(catalog, devices, cpu, category);
         };
         if (debugMode) populate(detectBenchmarkGpus());
-        else populate(inventory);
+        else populate(workers.inventory);
       } catch (...) {
         catalog.devices.clear();
       }
@@ -576,7 +556,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     }
     next = std::clamp<std::uint64_t>(next, Config::minRefreshMs, Config::maxRefreshMs);
     cfg.refreshMs = static_cast<std::uint32_t>(next);
-    wake.notify_all();
+    workers.refreshChanged();
   };
 
   std::atomic<bool> cancelImport{false};
@@ -807,7 +787,6 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     }
     
     if (cmd == Command::Quit) {
-      running = false;
       screen.Exit();
       return true;
     }
@@ -825,7 +804,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       const auto size = ftxui::Terminal::Size();
       const auto previousRefresh = cfg.refreshMs;
       applyCommand(state, cfg, cmd, {size.dimx, size.dimy});
-      if (previousRefresh != cfg.refreshMs) wake.notify_all();
+      if (previousRefresh != cfg.refreshMs) workers.refreshChanged();
       if (state.screen == Screen::Hardware || state.screen == Screen::Benchmarks) {
         if (state.hardwareLines.empty()) refreshHardware();
         startCatalog();
@@ -858,84 +837,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     return false;
   });
 
-  // HTTP and journal I/O must not delay the GPU sampler or hold the UI lock.
-  std::jthread inferenceWorker;
-  if (!debugMode) {
-    inferenceWorker = std::jthread([&](std::stop_token stop) {
-      std::optional<inference::Monitor> monitor;
-      while (!stop.stop_requested()) {
-        const auto next = SampleClock::now() + std::chrono::seconds(1);
-        try {
-          InferenceConfig settings;
-          {
-            std::lock_guard lock(stateMutex);
-            settings = cfg.inference;
-          }
-          if (!monitor) monitor.emplace();
-          auto rows = monitor->sample(settings, stop);
-          std::lock_guard lock(stateMutex);
-          if (settings == cfg.inference) state.latest.inference = std::move(rows);
-        } catch (...) {
-          monitor.reset();
-          std::lock_guard lock(stateMutex);
-          state.latest.inference.clear();
-        }
-        std::unique_lock lock(stateMutex);
-        wake.wait_until(lock, stop, next, [] { return false; });
-      }
-    });
-  }
-
-  std::optional<DemoSampler> demo;
-  if (debugMode) demo.emplace();
-  HostSampler host(inventory);
-  std::jthread updateThread([&](std::stop_token stop) {
-    while (!stop.stop_requested() && running) {
-      const auto start = SampleClock::now();
-      ProcessRequest request;
-      std::uint32_t refresh;
-      {
-        std::lock_guard lock(stateMutex);
-        refresh = cfg.refreshMs;
-        request.showProcesses = state.screen == Screen::Processes && !state.processes.paused;
-        if (state.screen == Screen::MemoryMap && !state.llmFrozen) {
-          for (const auto& server : state.latest.inference)
-            if (server.pid > 0) request.memoryServers.emplace(server.pid, server.startTicks);
-        }
-        if (isCustomDashboard(state.dashboard())) {
-          if (const auto view = activeCustomView(state, state.editingSettings() ? state.draft : cfg)) {
-            request.cpuRows = view->cpuProcessRows;
-            request.ramRows = view->ramProcessRows;
-            request.gpuTable = view->gpuProcesses && state.customGpuCount > 0;
-          }
-        }
-      }
-
-      const auto interval = std::chrono::milliseconds(refresh);
-      try {
-        if (demo) {
-          auto poll = demo->sample(request);
-          std::lock_guard lock(stateMutex);
-          publishGpu(state, cfg, std::move(poll.gpu), interval);
-          state.latest.inference = {std::move(poll.server)};
-          publishHost(state, cfg, request, std::move(poll.host));
-        } else {
-          auto poll = host.sample(request);
-          std::lock_guard lock(stateMutex);
-          publishHost(state, cfg, request, std::move(poll));
-        }
-      } catch (...) {
-        // A transient read failure produces a gap instead of a stale value.
-        std::lock_guard lock(stateMutex);
-        publishHost(state, cfg, request, {});
-      }
-
-      redraw();
-      const auto next = metrics::nextPoll(start, interval);
-      std::unique_lock lock(stateMutex);
-      wake.wait_until(lock, stop, next, [&] { return !running || cfg.refreshMs != refresh; });
-    }
-  });
+  workers.start(!envFlagSet("AI_Z_DISABLE_GPU_SAMPLER"));
 
   {
     ftxui::Loop loop(&screen, component);
@@ -951,12 +853,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     }
   }
 
-  running = false;
   benchThread.request_stop();
-  updateThread.request_stop();
-  inferenceWorker.request_stop();
   cancelImport.store(true);
-  gpuSampler.stop();
   if (viewImport.valid()) viewImport.wait();
   return 0;
 }

@@ -1,3 +1,4 @@
+#include "dashboard_model.h"
 #include "tui_widgets.h"
 #include "../dmon_columns.h"
 
@@ -9,23 +10,13 @@
 #include <utility>
 
 namespace aiz {
+using namespace dashboard;
 namespace {
 
 using i18n::MsgId;
 using i18n::tr;
 
 std::wstring label(MsgId id) { return std::wstring(tr(id)); }
-
-struct Setting {
-  std::wstring section;
-  std::wstring name;
-  std::wstring value;
-  std::function<void(Config&, int)> change;
-  int textField = -1;
-  bool available = true;
-};
-
-using Rows = std::vector<Setting>;
 
 std::wstring toggle(bool on) {
   return (on ? L"[x] " : L"[ ] ") + label(on ? MsgId::ConfigToggleOn : MsgId::ConfigToggleOff);
@@ -350,6 +341,9 @@ std::optional<ViewDefinition> configuredDashboard(const TuiState& state, const C
   return result;
 }
 
+}  // namespace
+
+namespace dashboard {
 Rows settingsRows(const TuiState& state) {
   Rows rows;
   if (state.screen == Screen::Config) appRows(rows, state.draft, state);
@@ -360,6 +354,9 @@ Rows settingsRows(const TuiState& state) {
   return rows;
 }
 
+}  // namespace dashboard
+
+namespace {
 void resetSettings(TuiState& state) {
   Config defaults;
   auto& draft = state.draft;

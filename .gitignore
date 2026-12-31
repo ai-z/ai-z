@@ -57,6 +57,9 @@ CTestTestfile.cmake
 /gui/**/bin/
 /gui/**/obj/
 
+# Cargo output for direct development builds
+/gui/linux/target/
+
 # IDEs/editors
 .vscode/
 .idea/
