@@ -59,7 +59,15 @@ fi
 
 AI-Z 需要 Windows 11 x64（内部版本 22000 或更高）。请选择[安装程序](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe)或[便携版 ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip)。便携版请先解压。
 
-在 Windows 11 x64 的预览版中，运行 `ai-z` 会打开**实验性桌面图形界面**。界面和功能仍在开发中，也可从「开始」菜单启动。两个终端命令分别是 `ai-z dmon` 和 `ai-z benchmark`，选项和输出与 Linux 相同。在 ZIP 解压目录中运行
+使用 WinGet 安装时，请运行以下命令。
+
+```powershell
+winget install --id AI-Z.AI-Z --exact --source winget
+```
+
+WinGet 上的更新需要审核。如需最新版本，请使用上方的 GitHub 下载链接。
+
+从 0.5.1 版开始，运行 `ai-z` 会打开**实验性桌面图形界面**。界面和功能仍在开发中，也可从「开始」菜单启动。两个终端命令分别是 `ai-z dmon` 和 `ai-z benchmark`，选项和输出与 Linux 相同。在 ZIP 解压目录中运行
 
 ```powershell
 .\ai-z.exe dmon -c 2 -d 0.5 --csv
