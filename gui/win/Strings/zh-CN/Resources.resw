@@ -25,33 +25,30 @@
   <data name="Details" xml:space="preserve"><value>详情</value></data>
   <data name="IOread" xml:space="preserve"><value>I/O 读取</value></data>
   <data name="IOwrite" xml:space="preserve"><value>I/O 写入</value></data>
-  <data name="Inference" xml:space="preserve"><value>推理</value></data>
+  <data name="Inference" xml:space="preserve"><value>大语言模型</value></data>
   <data name="InvalidReport" xml:space="preserve"><value>请选择 AI-Z HTML 基准测试报告。</value></data>
   <data name="Label60secondsago.Text" xml:space="preserve"><value>60 秒前</value></data>
   <data name="LabelAdapters.Header" xml:space="preserve"><value>图形适配器</value></data>
   <data name="LabelBoardpower.Text" xml:space="preserve"><value>板卡功耗</value></data>
   <data name="LabelCPU.Text" xml:space="preserve"><value>CPU</value></data>
   <data name="LabelComputecopy.Text" xml:space="preserve"><value>计算 / 复制</value></data>
-  <data name="LabelConnectButton.Content" xml:space="preserve"><value>连接</value></data>
   <data name="LabelCoreclock.Text" xml:space="preserve"><value>核心频率</value></data>
   <data name="LabelDedicatedGPUmemory.Text" xml:space="preserve"><value>专用 GPU 内存</value></data>
   <data name="LabelEndTask.Content" xml:space="preserve"><value>结束任务</value></data>
-  <data name="LabelEndpoint.Header" xml:space="preserve"><value>推理服务地址</value></data>
   <data name="LabelFast200ms.Content" xml:space="preserve"><value>快速 · 200 毫秒</value></data>
   <data name="LabelGPUmemory.Text" xml:space="preserve"><value>GPU 内存</value></data>
   <data name="LabelGPUutilization.Text" xml:space="preserve"><value>GPU 利用率</value></data>
   <data name="LabelMemory.Text" xml:space="preserve"><value>内存</value></data>
-  <data name="LabelNavBenchmarks.Content" xml:space="preserve"><value>基准测试</value></data>
-  <data name="LabelNavHardware.Content" xml:space="preserve"><value>硬件</value></data>
-  <data name="LabelNavInference.Content" xml:space="preserve"><value>推理</value></data>
-  <data name="LabelNavOverview.Content" xml:space="preserve"><value>概览</value></data>
-  <data name="LabelNavPerformance.Content" xml:space="preserve"><value>性能</value></data>
-  <data name="LabelNavProcesses.Content" xml:space="preserve"><value>进程</value></data>
+  <data name="LabelNavBenchmarks.Text" xml:space="preserve"><value>基准测试</value></data>
+  <data name="LabelNavHardware.Text" xml:space="preserve"><value>硬件</value></data>
+  <data name="LabelNavInference.Text" xml:space="preserve"><value>大语言模型</value></data>
+  <data name="LabelNavOverview.Text" xml:space="preserve"><value>系统概览</value></data>
+  <data name="LabelNavPerformance.Content" xml:space="preserve"><value>GPU 详情</value></data>
+  <data name="LabelNavProcesses.Text" xml:space="preserve"><value>进程</value></data>
   <data name="LabelNormal500ms.Content" xml:space="preserve"><value>正常 · 500 毫秒</value></data>
   <data name="LabelNow.Text" xml:space="preserve"><value>现在</value></data>
   <data name="LabelOpenReport.Content" xml:space="preserve"><value>打开基准测试报告…</value></data>
   <data name="LabelPCIereceivesend.Text" xml:space="preserve"><value>PCIe 接收 / 发送</value></data>
-  <data name="LabelPageTitle.Text" xml:space="preserve"><value>性能</value></data>
   <data name="LabelRefreshHardware.Text" xml:space="preserve"><value>刷新硬件信息</value></data>
   <data name="LabelHardwareSubtitle.Text" xml:space="preserve"><value>组件清单与驱动程序详情</value></data>
   <data name="LabelSearch.PlaceholderText" xml:space="preserve"><value>按名称或 PID 筛选</value></data>
@@ -65,9 +62,9 @@
   <data name="NoAdapters" xml:space="preserve"><value>未检测到图形适配器。</value></data>
   <data name="NoEndpoint" xml:space="preserve"><value>未收到推理服务的指标。请输入服务地址或在 AI-Z 设置中配置地址。</value></data>
   <data name="Now" xml:space="preserve"><value>现在</value></data>
-  <data name="Overview" xml:space="preserve"><value>概览</value></data>
+  <data name="Overview" xml:space="preserve"><value>系统概览</value></data>
   <data name="PID" xml:space="preserve"><value>PID</value></data>
-  <data name="Performance" xml:space="preserve"><value>性能</value></data>
+  <data name="Performance" xml:space="preserve"><value>GPU 详情</value></data>
   <data name="Processes" xml:space="preserve"><value>进程</value></data>
   <data name="ProcessesCount" xml:space="preserve"><value>显示 {0} 个进程，共 {1} 个</value></data>
   <data name="Prompt" xml:space="preserve"><value>提示词</value></data>
@@ -82,7 +79,7 @@
   <data name="RunBenchmarks" xml:space="preserve"><value>运行基准测试</value></data>
   <data name="RunStopped" xml:space="preserve"><value>基准测试已停止</value></data>
   <data name="SavedReport" xml:space="preserve"><value>报告已保存</value></data>
-  <data name="Settings" xml:space="preserve"><value>设置</value></data>
+  <data name="Settings" xml:space="preserve"><value>配置</value></data>
   <data name="LabelAppearance.Text" xml:space="preserve"><value>外观</value></data>
   <data name="LabelAppearanceHelp.Text" xml:space="preserve"><value>选择 AI-Z 在此设备上的显示外观。</value></data>
   <data name="LabelTheme.Header" xml:space="preserve"><value>主题</value></data>
@@ -119,8 +116,8 @@
   <data name="Emulated" xml:space="preserve"><value>模拟</value></data>
   <data name="Timelines" xml:space="preserve"><value>时间线</value></data>
   <data name="Dmon" xml:space="preserve"><value>DMON</value></data>
-  <data name="LabelNavTimelines.Content" xml:space="preserve"><value>时间线</value></data>
-  <data name="LabelNavDmon.Content" xml:space="preserve"><value>DMON</value></data>
+  <data name="LabelNavTimelines.Text" xml:space="preserve"><value>时间线</value></data>
+  <data name="LabelNavDmon.Text" xml:space="preserve"><value>DMON</value></data>
   <data name="AllGpus" xml:space="preserve"><value>全部 GPU</value></data>
   <data name="GpuUsage" xml:space="preserve"><value>利用率</value></data>
   <data name="SmActivity" xml:space="preserve"><value>SM</value></data>
@@ -153,4 +150,35 @@
   <data name="BasicWorkload" xml:space="preserve"><value>GPU 算术、矩阵乘法、内存带宽及主机传输。</value></data>
   <data name="InferenceWorkload" xml:space="preserve"><value>使用 GPU 的 OpenCL 和 CPU 的 ONNX Runtime，对 1 行和 128 行词元分别测量 FP32 投影。</value></data>
   <data name="MemoryWorkload" xml:space="preserve"><value>GPU 上传与下载测试使用 4 KiB、1 MiB 和 64 MiB 缓冲区。CPU 复制测试使用 32 KiB、1 MiB 和 32 MiB 缓冲区。</value></data>
+  <data name="Custom" xml:space="preserve"><value>自定义</value></data>
+  <data name="MemoryMap" xml:space="preserve"><value>内存映射</value></data>
+  <data name="Help" xml:space="preserve"><value>帮助</value></data>
+  <data name="Quit" xml:space="preserve"><value>退出</value></data>
+  <data name="ServerMenu" xml:space="preserve"><value>连接服务器</value></data>
+  <data name="Test" xml:space="preserve"><value>测试</value></data>
+  <data name="SaveConnect" xml:space="preserve"><value>保存并连接</value></data>
+  <data name="Disconnect" xml:space="preserve"><value>断开连接</value></data>
+  <data name="Edit" xml:space="preserve"><value>编辑</value></data>
+  <data name="Forget" xml:space="preserve"><value>忘记</value></data>
+  <data name="ServerName" xml:space="preserve"><value>名称（可选）</value></data>
+  <data name="Configure" xml:space="preserve"><value>配置</value></data>
+  <data name="Save" xml:space="preserve"><value>保存</value></data>
+  <data name="LogFile" xml:space="preserve"><value>本地服务器日志文件</value></data>
+  <data name="GenCounter" xml:space="preserve"><value>生成计数器</value></data>
+  <data name="PromptCounter" xml:space="preserve"><value>提示计数器</value></data>
+  <data name="ImportView" xml:space="preserve"><value>导入视图</value></data>
+  <data name="Location" xml:space="preserve"><value>本地 JSON 路径或 HTTPS 地址</value></data>
+  <data name="AddServer" xml:space="preserve"><value>添加服务器</value></data>
+  <data name="SourceMenu" xml:space="preserve"><value>遥测数据源</value></data>
+  <data name="DashboardHelp" xml:space="preserve"><value>使用侧边栏中显示的数字键和功能键。按 5 切换自定义视图。选择带箭头的卡片标题打开对应页面。</value></data>
+  <data name="ServerHelp" xml:space="preserve"><value>在大语言模型或内存映射中添加可信服务器。测试只检查遥测数据。保存并连接将记住地址。空格键暂停或恢复。点击配置可选择本地 llama.cpp 日志以查看模型和缓冲区大小。</value></data>
+  <data name="ViewHelp" xml:space="preserve"><value>打开内置视图，或从本地 JSON 文件或 HTTPS 地址导入仪表板。按 F4 选择系统、浅色或深色主题。</value></data>
+  <data name="LabelNavCustom.Text" xml:space="preserve"><value>自定义</value></data>
+  <data name="LabelNavMemoryMap.Text" xml:space="preserve"><value>内存映射</value></data>
+  <data name="LabelNavSettings.Text" xml:space="preserve"><value>配置</value></data>
+  <data name="LabelNavHelp.Text" xml:space="preserve"><value>帮助</value></data>
+  <data name="LabelNavQuit.Text" xml:space="preserve"><value>退出</value></data>
+  <data name="AppearanceLight.Text" xml:space="preserve"><value>浅色</value></data>
+  <data name="AppearanceDark.Text" xml:space="preserve"><value>深色</value></data>
+  <data name="AppearanceSystem.Text" xml:space="preserve"><value>使用系统设置</value></data>
 </root>

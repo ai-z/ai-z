@@ -27,7 +27,21 @@ public sealed partial class MainWindow
             while (readingProcesses) await Task.Delay(50);
             await ProcessesPage.ExerciseTable();
             Nav.SelectedItem = NavOverview;
-            if (overviewButtons.Count != latest.Devices.Length) throw new InvalidOperationException("Missing overview device");
+            await CheckDashboard("1", "OVERVIEW");
+            Nav.SelectedItem = NavCustom;
+            await CheckDashboard("4", "CUSTOM");
+            if (frame?.Picker != true) throw new InvalidOperationException("Custom picker missing");
+            Nav.SelectedItem = NavInference;
+            await CheckDashboard("6", "LLM");
+            if (frame?.Connection == null) throw new InvalidOperationException("Missing server menu");
+            Nav.SelectedItem = NavMemoryMap;
+            await CheckDashboard("7", "MEMORY_MAP");
+            if ((await ReadDashboard("space"))?.Tools[0][0] != "Resume")
+                throw new InvalidOperationException("Memory Map did not pause");
+            await ReadDashboard("space");
+            Nav.SelectedItem = NavHelp;
+            if (HelpContent.Children.Count == 0) throw new InvalidOperationException("Missing help");
+            Nav.SelectedItem = NavOverview;
             var actual = latest;
             var adapter = new Gpu("smoke-adapter", "Test adapter", 0, null, null, null, null,
                 null, null, null, null, null, null, null)
@@ -42,7 +56,7 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException("Timeline sensor histories were not collected");
             Adapters.SelectedIndex = deviceIds.Length - 1;
             ApplySnapshot(actual);
-            if (overviewButtons.ContainsKey(adapter.Id) || history.ContainsKey(adapter.Id) ||
+            if (history.ContainsKey(adapter.Id) ||
                 deviceIds.Contains(adapter.Id) || Adapters.SelectedIndex != (deviceIds.Length == 0 ? -1 : 0))
                 throw new InvalidOperationException("Removed adapter remained in the view");
             Nav.SelectedItem = NavTimelines;
@@ -76,7 +90,7 @@ public sealed partial class MainWindow
             string? hardwareScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_HARDWARE_SCREENSHOT");
             if (!string.IsNullOrWhiteSpace(hardwareScreenshot)) await CaptureWindow(hardwareScreenshot);
             int originalTheme = ThemeChoices.SelectedIndex;
-            Nav.SelectedItem = Nav.SettingsItem;
+            Nav.SelectedItem = NavSettings;
             if (activePage != "Settings") throw new InvalidOperationException("Settings navigation failed");
             ThemeChoices.SelectedIndex = 1;
             await Task.Delay(100);
@@ -89,7 +103,8 @@ public sealed partial class MainWindow
             string? settingsScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_SETTINGS_SCREENSHOT");
             if (!string.IsNullOrWhiteSpace(settingsScreenshot)) await CaptureWindow(settingsScreenshot);
             ThemeChoices.SelectedIndex = originalTheme;
-            Nav.SelectedItem = NavPerformance;
+            Nav.SelectedItem = NavOverview;
+            ShowPage("Performance");
             if (latest.Devices.Length != 0)
             {
                 var point = new PointSample(latest.TimeMs, 0, 2.5, null, 500);
@@ -147,21 +162,32 @@ public sealed partial class MainWindow
         }
         finally { Close(); }
     }
+    private async Task CheckDashboard(string page, string name)
+    {
+        var current = await ReadDashboard();
+        if (current?.Page != page || current.Root.Children.Length == 0 || DashboardBody.Children.Count == 0)
+            throw new InvalidOperationException($"Dashboard {name} unavailable: {DashboardNotice.Text}");
+        var path = Environment.GetEnvironmentVariable($"AI_Z_GUI_TEST_{name}_SCREENSHOT");
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            await Task.Delay(250);
+            await CaptureWindow(path);
+        }
+    }
+
     private async Task CheckLiveEndpoint()
     {
         string? address = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_ENDPOINT");
-        if (string.IsNullOrWhiteSpace(address)) return;
-        Nav.SelectedItem = NavInference;
-        Endpoint.Text = address;
-        Connect(this, new RoutedEventArgs());
+        if (string.IsNullOrWhiteSpace(address) || engine is not { } current) return;
+        // The smoke endpoint must never overwrite a user's saved connection.
         var since = Stopwatch.StartNew();
         while (since.Elapsed < TimeSpan.FromSeconds(30))
         {
-            if (Servers.Text.Contains("tok/s") && Servers.Text.Contains("llama.cpp") &&
-                System.Text.RegularExpressions.Regex.IsMatch(Servers.Text, @"[1-9][0-9.,]* tok/s")) return;
-            await Task.Delay(200);
+            var rows = await Task.Run(() => current.Inference(address));
+            if (rows.Any(s => s.Engine == "llama.cpp" && (s.Generation > 0 || s.Prompt > 0))) return;
+            await Task.Delay(1000);
         }
-        throw new InvalidOperationException($"No live model rate: {Servers.Text}");
+        throw new InvalidOperationException("No live model rate");
     }
 
     private async Task CaptureWindow(string path)

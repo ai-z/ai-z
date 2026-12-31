@@ -32,15 +32,15 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(Chrome);
-        if (Nav.SettingsItem is NavigationViewItem settingsItem) settingsItem.Content = Strings.Get("Settings");
         string savedTheme = GuiSettingsStore.LoadTheme();
         ThemeChoices.SelectedIndex = savedTheme switch { "Light" => 1, "Dark" => 2, _ => 0 };
         ApplyTheme(savedTheme);
         themeReady = true;
-        Nav.SelectedItem = NavPerformance;
+        Nav.SelectedItem = NavOverview;
         DmonPage.WindowId = AppWindow.Id;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "ai-z.ico"));
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1050, 770));
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(Math.Min(area.Width, 1440), Math.Min(area.Height, 884)));
         Layout.ActualThemeChanged += (_, _) => Chart.Invalidate();
         timer = DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(200);
@@ -55,6 +55,7 @@ public sealed partial class MainWindow : Window
         if (closed) return null;
         closed = true;
         timer.Stop();
+        dashboard?.Clear();
         AppWindow.Changed -= WindowChanged;
         benchmarks.Cancel();
         var current = engine;
@@ -89,6 +90,7 @@ public sealed partial class MainWindow : Window
             catch (Exception error)
             {
                 Status.Text = error.Message;
+                Notice(error.Message);
             }
         });
     }
@@ -102,6 +104,12 @@ public sealed partial class MainWindow : Window
     }
 
     private void ChangeSpeed(object sender, SelectionChangedEventArgs args) => ApplySpeed();
+
+    private void ChooseAppearance(object sender, RoutedEventArgs args)
+    {
+        if (sender is MenuFlyoutItem item && int.TryParse(item.Tag as string, out int index))
+            ThemeChoices.SelectedIndex = index;
+    }
 
     private void ChangeTheme(object sender, SelectionChangedEventArgs args)
     {
@@ -180,7 +188,6 @@ public sealed partial class MainWindow : Window
             foreach (var removed in deviceIds.Except(ids))
             {
                 history.Remove(removed);
-                if (overviewButtons.Remove(removed, out var card)) OverviewCards.Children.Remove(card);
             }
             deviceIds = ids;
             Adapters.ItemsSource = next.Devices.Select(gpu => gpu.Name).ToArray();
@@ -188,7 +195,6 @@ public sealed partial class MainWindow : Window
         }
         Status.Text = next.Error ?? (ids.Length == 0 ? Strings.Get("NoAdapters") :
             string.Format(Strings.Get("Updated"), DateTimeOffset.FromUnixTimeMilliseconds(next.TimeMs).ToLocalTime()));
-        if (activePage == "Overview") UpdateOverview(next);
         if (activePage == "Performance") RefreshDetails();
     }
 

@@ -5,45 +5,138 @@
     xmlns:local="using:Aiz.Gui"
     Title="AI-Z">
   <Window.SystemBackdrop><MicaBackdrop/></Window.SystemBackdrop>
-  <Grid>
+  <Grid KeyDown="PageShortcut">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-    <TitleBar x:Name="Chrome" Title="AI-Z"><TitleBar.IconSource><ImageIconSource ImageSource="ms-appx:///ai-z.png"/></TitleBar.IconSource></TitleBar>
+    <TitleBar x:Name="Chrome" Title="AI-Z  ·  Experimental">
+      <TitleBar.IconSource><ImageIconSource ImageSource="ms-appx:///ai-z.png"/></TitleBar.IconSource>
+      <TitleBar.RightHeader>
+        <Button Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Appearance" AutomationProperties.Name="Appearance">
+          <FontIcon Glyph="&#xE790;" FontSize="16"/>
+          <Button.Flyout>
+            <MenuFlyout>
+              <MenuFlyoutItem x:Uid="AppearanceSystem" Text="Use system setting" Tag="0" Click="ChooseAppearance"/>
+              <MenuFlyoutItem x:Uid="AppearanceLight" Text="Light" Tag="1" Click="ChooseAppearance"/>
+              <MenuFlyoutItem x:Uid="AppearanceDark" Text="Dark" Tag="2" Click="ChooseAppearance"/>
+            </MenuFlyout>
+          </Button.Flyout>
+        </Button>
+      </TitleBar.RightHeader>
+    </TitleBar>
   <NavigationView Grid.Row="1" x:Name="Nav" PaneDisplayMode="Auto" CompactModeThresholdWidth="660"
-      ExpandedModeThresholdWidth="1120" OpenPaneLength="200" IsSettingsVisible="True"
-      PaneTitle="AI-Z" IsBackButtonVisible="Collapsed" SelectionChanged="Navigate">
+      ExpandedModeThresholdWidth="920" OpenPaneLength="238" IsSettingsVisible="False"
+      PaneTitle="AI-Z" ItemInvoked="InvokePage" IsBackButtonVisible="Collapsed" SelectionChanged="Navigate">
+    <NavigationView.Resources>
+      <Style x:Key="Shortcut" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
+        <Setter Property="CornerRadius" Value="4"/>
+        <Setter Property="Padding" Value="6,1"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+      </Style>
+    </NavigationView.Resources>
     <NavigationView.MenuItems>
-      <NavigationViewItem x:Uid="LabelNavOverview" x:Name="NavOverview" Content="Overview" Tag="Overview" Icon="Home"/>
-      <NavigationViewItem x:Uid="LabelNavPerformance" x:Name="NavPerformance" Content="Performance" Tag="Performance" Icon="View"/>
-      <NavigationViewItem x:Uid="LabelNavTimelines" x:Name="NavTimelines" Content="Timelines" Tag="Timelines" Icon="Clock"/>
-      <NavigationViewItem x:Uid="LabelNavDmon" x:Name="NavDmon" Content="DMON" Tag="Dmon" Icon="List"/>
-      <NavigationViewItem x:Uid="LabelNavProcesses" x:Name="NavProcesses" Content="Processes" Tag="Processes" Icon="AllApps"/>
-      <NavigationViewItem x:Uid="LabelNavInference" x:Name="NavInference" Content="Inference" Tag="Inference" Icon="Switch"/>
-      <NavigationViewItem x:Uid="LabelNavHardware" x:Name="NavHardware" Content="Hardware" Tag="Hardware" Icon="Library"/>
-      <NavigationViewItem x:Uid="LabelNavBenchmarks" x:Name="NavBenchmarks" Content="Benchmarks" Tag="Benchmarks" Icon="Flag"/>
+      <NavigationViewItem x:Name="NavOverview" Tag="Overview" Icon="Home">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavOverview" Text="System Overview" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="1" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="NavTimelines" Tag="Timelines" Icon="Clock">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavTimelines" Text="Timelines" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="2" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="NavDmon" Tag="Dmon" Icon="List">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavDmon" Text="DMON" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="3" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="NavCustom" Tag="Custom" Icon="View">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavCustom" Text="Custom" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="4" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="NavInference" Tag="Inference" Icon="Switch">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavInference" Text="LLM" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="6" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="NavMemoryMap" Tag="MemoryMap" Icon="Copy">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavMemoryMap" Text="Memory Map" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="7" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+      <NavigationViewItemSeparator/>
+      <NavigationViewItem x:Name="NavProcesses" Tag="Processes" Icon="AllApps">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavProcesses" Text="Processes" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="F5" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="NavSettings" Tag="Settings" Icon="Setting">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavSettings" Text="Config" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="F4" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="NavHelp" Tag="Help" Icon="Help">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavHelp" Text="Help" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="F1" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="NavHardware" Tag="Hardware" Icon="Library">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavHardware" Text="Hardware" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="F2" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="NavBenchmarks" Tag="Benchmarks" Icon="Flag">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavBenchmarks" Text="Benchmarks" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="F3" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
     </NavigationView.MenuItems>
-  <Grid x:Name="Layout" Padding="28,20,28,24" RowSpacing="18" Loaded="Start">
+    <NavigationView.FooterMenuItems>
+      <NavigationViewItem x:Name="NavQuit" Tag="Quit" Icon="LeaveChat" SelectsOnInvoked="False">
+        <Grid Width="162">
+          <TextBlock x:Uid="LabelNavQuit" Text="Quit" FontWeight="SemiBold"/>
+          <Border Style="{StaticResource Shortcut}"><TextBlock Text="F10" FontSize="12"/></Border>
+        </Grid>
+      </NavigationViewItem>
+    </NavigationView.FooterMenuItems>
+  <Grid x:Name="Layout" Padding="14,6,14,14" RowSpacing="10" Loaded="Start">
     <Grid.Resources>
       <Style x:Key="Panel" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
         <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="8"/>
-        <Setter Property="Padding" Value="20,16"/>
+        <Setter Property="CornerRadius" Value="10"/>
+        <Setter Property="Padding" Value="14,10"/>
       </Style>
     </Grid.Resources>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <Border x:Name="ChartColor" Visibility="Collapsed" Background="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
     <Border x:Name="GridColor" Visibility="Collapsed" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
     <Grid ColumnSpacing="16">
-      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock x:Uid="LabelPageTitle" x:Name="PageTitle" Text="Performance" Style="{ThemeResource TitleTextBlockStyle}"/>
-      <ComboBox x:Name="Speed" Grid.Column="1" SelectedIndex="1" SelectionChanged="ChangeSpeed"
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="PageTitle" Text="System Overview" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <ComboBox x:Name="GpuFilter" MaxWidth="215" Visibility="Collapsed" AutomationProperties.Name="GPU filter" SelectionChanged="SelectGpu"/>
+        <Button x:Name="DetailsButton" x:Uid="LabelNavPerformance" Content="GPU details" Click="OpenPerformance"/>
+      </StackPanel>
+      <ComboBox x:Name="Speed" Grid.Column="2" SelectedIndex="1" SelectionChanged="ChangeSpeed"
                 AutomationProperties.Name="Update speed">
         <ComboBoxItem x:Uid="LabelFast200ms" Content="Fast · 200 ms"/><ComboBoxItem x:Uid="LabelNormal500ms" Content="Normal · 500 ms"/>
         <ComboBoxItem x:Uid="LabelSlow2s" Content="Slow · 2 s"/>
       </ComboBox>
     </Grid>
-    <ScrollViewer x:Name="PerformancePage" Grid.Row="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="PerformancePage" Grid.Row="1" Visibility="Collapsed" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="16" Padding="0,0,4,0">
         <Grid ColumnSpacing="12">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -115,20 +208,23 @@
     </ScrollViewer>
     <local:TimelineView x:Name="TimelinesPage" Grid.Row="1" Visibility="Collapsed"/>
     <local:DmonView x:Name="DmonPage" Grid.Row="1" Visibility="Collapsed"/>
-    <ScrollViewer x:Name="OverviewPage" Grid.Row="1" Visibility="Collapsed">
-      <StackPanel x:Name="OverviewCards" Spacing="10"/>
-    </ScrollViewer>
     <local:ProcessView x:Name="ProcessesPage" Grid.Row="1" Visibility="Collapsed"/>
-    <Grid x:Name="InferencePage" Grid.Row="1" RowSpacing="12" Visibility="Collapsed">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-      <Grid ColumnSpacing="8">
-        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBox x:Uid="LabelEndpoint" x:Name="Endpoint" Header="Inference endpoint" PlaceholderText="http://localhost:8080"/>
-        <Button x:Uid="LabelConnectButton" x:Name="ConnectButton" Grid.Column="1" VerticalAlignment="Bottom" Content="Connect" Click="Connect"/>
-      </Grid>
-      <ScrollViewer Grid.Row="1"><TextBlock x:Name="Servers" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></ScrollViewer>
+    <Grid x:Name="DashboardPage" Grid.Row="1">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <ScrollViewer x:Name="ToolbarScroll" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+          VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" Visibility="Collapsed" Margin="0,0,0,10">
+        <StackPanel x:Name="DashboardTools" Orientation="Horizontal" Spacing="8"/>
+      </ScrollViewer>
+      <TextBlock Grid.Row="1" x:Name="DashboardNotice" Visibility="Collapsed" TextWrapping="Wrap"
+          AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8"/>
+      <ScrollViewer Grid.Row="2" x:Name="DashboardScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <Grid x:Name="DashboardBody" Margin="0,0,5,6"/>
+      </ScrollViewer>
     </Grid>
-    <Grid x:Name="HardwarePage" Grid.Row="1" RowSpacing="16" Visibility="Collapsed">
+    <ScrollViewer x:Name="HelpPage" Grid.Row="1" Visibility="Collapsed">
+      <StackPanel x:Name="HelpContent" Spacing="10" MaxWidth="760" HorizontalAlignment="Left"/>
+    </ScrollViewer>
+    <Grid x:Name="HardwarePage" Grid.Row="1" RowSpacing="8" Visibility="Collapsed">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <Grid ColumnSpacing="16">
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -174,7 +270,7 @@
       </Grid>
     </Grid>
     <ScrollViewer x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed">
-      <StackPanel MaxWidth="720" HorizontalAlignment="Left" Width="720">
+      <StackPanel MaxWidth="720" HorizontalAlignment="Stretch" Spacing="10">
         <Border Style="{StaticResource Panel}">
           <StackPanel Spacing="20">
             <StackPanel Spacing="5">

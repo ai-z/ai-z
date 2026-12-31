@@ -590,7 +590,7 @@ Json inferenceView(Json& header, const TuiState& s, const Config& cfg, int width
     auto empty = group("properties", !cfg.inference.enabled ? "Inference monitoring is disabled" :
                        waiting ? "Connecting…" : "No inference server detected");
     if (waiting) field(empty, "Endpoint", cfg.inference.endpoint);
-    else field(empty, "Telemetry", "Connect to a server or use Configure to set up local discovery and logs.");
+    else field(empty, "Telemetry", "Connect to a server or use Configure to select a local log file.");
     add(out, std::move(empty));
   } else {
     const auto& server = *selected;

@@ -1,31 +1,58 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace Aiz.Gui;
 
 public sealed partial class MainWindow
 {
-    private string activePage = "Performance";
-    private string endpoint = "";
-    private bool readingProcesses, readingInference, readingHardware;
-    private long nextProcesses, nextInference;
-    private readonly Dictionary<string, Button> overviewButtons = new();
-    private TextBlock? systemSummary;
+    private string activePage = "Overview";
+    private bool readingProcesses, readingHardware;
+    private long nextProcesses, nextDashboard;
+    private bool OnDashboard => activePage is "Overview" or "Custom" or "Inference" or "MemoryMap";
 
     private void Navigate(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        var page = args.IsSettingsSelected ? "Settings" : args.SelectedItemContainer?.Tag as string;
-        if (page is null || PerformancePage is null) return;
+        if (args.SelectedItemContainer?.Tag is string page && PerformancePage != null && page != "Quit")
+            ShowPage(page);
+    }
+
+    private void InvokePage(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer == NavQuit) Close();
+        else if (args.InvokedItemContainer == NavOverview && activePage == "Performance") ShowPage("Overview");
+    }
+
+    private void OpenPerformance(object sender, RoutedEventArgs args)
+    {
+        if (activePage == "Performance") { ShowPage("Overview"); return; }
+        int device = GpuFilter.SelectedIndex - 1;
+        ShowPage("Performance");
+        if (device >= 0 && device < deviceIds.Length) Adapters.SelectedIndex = device;
+    }
+
+    private void ShowPage(string page)
+    {
+        ++pageGeneration;
         activePage = page;
         PageTitle.Text = Strings.Get(page);
         foreach (var (key, view) in new (string, FrameworkElement)[] {
-            ("Overview", OverviewPage), ("Performance", PerformancePage), ("Timelines", TimelinesPage),
-            ("Dmon", DmonPage), ("Processes", ProcessesPage), ("Inference", InferencePage),
-            ("Hardware", HardwarePage), ("Benchmarks", BenchmarksPage), ("Settings", SettingsPage) })
+            ("Performance", PerformancePage), ("Timelines", TimelinesPage), ("Dmon", DmonPage),
+            ("Processes", ProcessesPage), ("Help", HelpPage), ("Hardware", HardwarePage),
+            ("Benchmarks", BenchmarksPage), ("Settings", SettingsPage) })
             view.Visibility = page == key ? Visibility.Visible : Visibility.Collapsed;
+        DashboardPage.Visibility = OnDashboard ? Visibility.Visible : Visibility.Collapsed;
+        GpuFilter.Visibility = ToolbarScroll.Visibility = DashboardNotice.Visibility = Visibility.Collapsed;
+        DetailsButton.Visibility = page is "Overview" or "Performance" ? Visibility.Visible : Visibility.Collapsed;
+        DetailsButton.Content = Strings.Get(page == "Overview" ? "Performance" : "Overview");
         Speed.Visibility = page is "Overview" or "Performance" or "Timelines" or "Dmon" or "Processes"
             ? Visibility.Visible : Visibility.Collapsed;
+        dashboard?.Clear();
+        DashboardScroll.ChangeView(0, 0, null, true);
+        frame = null;
+        nextDashboard = nextProcesses = 0;
         if (page == "Timelines") TimelinesPage.ShowPage();
         if (page == "Dmon") DmonPage.ShowPage();
         if (page == "Hardware" && !HardwareView.HasContent) ReadHardware();
@@ -35,86 +62,69 @@ public sealed partial class MainWindow
             if (!checkedReports) ShowBenchmarkCategory();
         }
         if (page == "Performance") RefreshDetails();
-        if (page == "Overview" && latest != null) UpdateOverview(latest);
+        if (page == "Help" && HelpContent.Children.Count == 0)
+        {
+            foreach (var (title, body) in new[] { ("Overview", "DashboardHelp"), ("Inference", "ServerHelp"), ("Custom", "ViewHelp") })
+            {
+                var panel = new StackPanel { Spacing = 5 };
+                panel.Children.Add(new TextBlock { Text = Strings.Get(title), FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                panel.Children.Add(new TextBlock { Text = Strings.Get(body), TextWrapping = TextWrapping.Wrap });
+                HelpContent.Children.Add(new Border { Style = (Style)Layout.Resources["Panel"], Child = panel });
+            }
+        }
         UpdateActivePage();
     }
 
-    private void UpdateOverview(Snapshot sample)
+    private void PageShortcut(object sender, KeyRoutedEventArgs args)
     {
-        if (systemSummary == null)
+        if (args.Handled || args.OriginalSource is TextBox or PasswordBox or ComboBox or AutoSuggestBox ||
+            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down) ||
+            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
+                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+        var target = args.Key switch
         {
-            systemSummary = new TextBlock { Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,10) };
-            OverviewCards.Children.Add(systemSummary);
-        }
-        systemSummary.Text = $"CPU   {Format(sample.Cpu, "%")}     ·     {Strings.Get("Memory")}   {Memory(sample.UsedGiB, sample.TotalGiB)}";
-        foreach (var gpu in sample.Devices)
+            VirtualKey.Number1 => NavOverview, VirtualKey.Number2 => NavTimelines,
+            VirtualKey.Number3 => NavDmon, VirtualKey.Number4 or VirtualKey.Number5 => NavCustom,
+            VirtualKey.Number6 => NavInference, VirtualKey.Number7 => NavMemoryMap,
+            VirtualKey.F1 => NavHelp, VirtualKey.F2 => NavHardware, VirtualKey.F3 => NavBenchmarks,
+            VirtualKey.F4 => NavSettings, VirtualKey.F5 => NavProcesses, _ => null
+        };
+        if (target != null)
         {
-            if (!overviewButtons.TryGetValue(gpu.Id, out var button))
-            {
-                button = new Button { HorizontalAlignment = HorizontalAlignment.Stretch,
-                    HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(20,14,20,14) };
-                string id = gpu.Id;
-                button.Click += (_, _) => { Nav.SelectedItem = NavPerformance; Adapters.SelectedIndex = Array.IndexOf(deviceIds, id); };
-                OverviewCards.Children.Add(button);
-                overviewButtons[id] = button;
-            }
-            button.Content = $"{gpu.Name}\n{Format(gpu.Util, "%")}     {Memory(gpu.MemoryUsed, gpu.MemoryTotal)}     {Format(gpu.Temperature, "°C")}";
+            if (target == NavOverview && activePage == "Performance") ShowPage("Overview");
+            else Nav.SelectedItem = target;
+            if (args.Key == VirtualKey.Number5) DashboardAction("5");
+            if (args.Key == VirtualKey.Number4 && frame is { Picker: false }) DashboardAction("menu");
         }
+        else if (args.Key == VirtualKey.F10) Close();
+        else if (args.Key == VirtualKey.Space && activePage is "MemoryMap" or "Inference") DashboardAction("space");
+        else if (args.Key == VirtualKey.V && frame?.Connection != null) ConfigureInference();
+        else return;
+        args.Handled = true;
     }
 
     private async void UpdateActivePage()
     {
         if (closed || minimized || engine is not { IsInvalid: false } current) return;
         long now = Environment.TickCount64;
-        if (activePage == "Processes" && !readingProcesses && now >= nextProcesses)
+        if (OnDashboard && !serverBusy && dashboardGate.CurrentCount != 0 && now >= nextDashboard)
+        {
+            nextDashboard = now + Interval;
+            _ = ReadDashboard();
+        }
+        if (activePage is "Processes" or "Overview" or "Custom" && !readingProcesses && now >= nextProcesses)
         {
             readingProcesses = true;
-            nextProcesses = now + Interval;
+            nextProcesses = now + (activePage == "Processes" ? Interval : Math.Max(1000u, Interval));
             try
             {
                 var rows = await Task.Run(current.Processes);
                 if (!closed && activePage == "Processes") ProcessesPage.Update(rows);
             }
-            catch (Exception e) { if (!closed) ProcessesPage.ShowError(e.Message); }
+            catch (Exception e) { if (!closed && activePage == "Processes") ProcessesPage.ShowError(e.Message); }
             finally { readingProcesses = false; }
         }
-        if (activePage == "Inference" && !readingInference && now >= nextInference)
-        {
-            readingInference = true;
-            string requested = endpoint;
-            nextInference = now + 2000;
-            try
-            {
-                var rows = await Task.Run(() => current.Inference(requested));
-                if (!closed && requested == endpoint)
-                    Servers.Text = rows.Length == 0 ? Strings.Get("NoEndpoint") :
-                        string.Join("\n\n", rows.Select(s => $"{s.Engine}   {s.Model}\n{s.Address}   ·   {(s.Source == "unavailable" ? Strings.Get("Unavailable") : s.Source)}\n" +
-                            $"{Strings.Get("Generation")}   {Format(s.Generation, "tok/s")}     {Strings.Get("Prompt")}   {Format(s.Prompt, "tok/s")}\n" +
-                            $"TTFT   {Format(s.Ttft, "ms")}     {Strings.Get("Queued")}   {Format(s.Queued, "")}"));
-            }
-            catch (Exception e) { if (!closed) Servers.Text = e.Message; }
-            finally { readingInference = false; }
-        }
-    }
-
-    private void Connect(object sender, RoutedEventArgs args)
-    {
-        var value = Endpoint.Text.Trim();
-        if (value.Length != 0)
-        {
-            if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
-                uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
-            {
-                Servers.Text = Strings.Get("EndpointInvalid");
-                return;
-            }
-            value = uri.AbsoluteUri;
-        }
-        endpoint = value;
-        nextInference = 0;
-        Servers.Text = Strings.Get("Connecting");
-        UpdateActivePage();
     }
 
     private void ProbeHardware(object sender, RoutedEventArgs args) => ReadHardware();

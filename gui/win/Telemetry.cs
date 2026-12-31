@@ -44,6 +44,8 @@ internal sealed record HardwareInventory(HardwareComponent Cpu, HardwareComponen
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(HardwareInventory))]
 [JsonSerializable(typeof(Snapshot))]
+[JsonSerializable(typeof(DashboardFrame))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
 internal partial class SnapshotJson : JsonSerializerContext { }
 
 internal sealed class Telemetry : SafeHandleZeroOrMinusOneIsInvalid
@@ -72,6 +74,12 @@ internal sealed class Telemetry : SafeHandleZeroOrMinusOneIsInvalid
             buffer = new byte[size];
         }
     }
+    [DllImport(Library)] private static extern IntPtr aiz_dashboard(Telemetry engine,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string screen, int width,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string command);
+    internal DashboardFrame Dashboard(string screen, int width, string command = "") =>
+        Decode(aiz_dashboard(this, screen, width, command), SnapshotJson.Default.DashboardFrame);
+
     [DllImport(Library)] private static extern IntPtr aiz_processes(Telemetry engine);
     [DllImport(Library)] private static extern IntPtr aiz_hardware();
     [DllImport(Library, EntryPoint = "aiz_run_benchmark_category")]

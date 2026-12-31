@@ -34,7 +34,10 @@ void WindowsDashboard::publish(TelemetrySnapshot sample, std::vector<std::string
   state.customGpuCount = sample.gpus.size();
   sample.inference = std::move(state.latest.inference);
   sample.cpuMax = maxCpuCoreUsage(sample.cpuCores);
-  if (sample.ram) sample.ramPct = Sample{sample.ram->usedPct, "%", "RAM"};
+  if (sample.ram) {
+    sample.ramPct = Sample{sample.ram->usedPct, "%", "RAM"};
+    sample.ramText = ramAmount(sample.ram->usedGiB, sample.ram->totalGiB, 60);
+  }
   state.latest = std::move(sample);
   ++state.tick;
   // The speed control is session-only. Never persist it as a side effect
