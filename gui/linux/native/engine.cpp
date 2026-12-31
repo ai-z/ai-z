@@ -333,7 +333,8 @@ int main(int argc, char** argv) {
     if (flag == "--debug") debug = true;
     else if (flag == "--ui-smoke") smoke = debug = true;
     else {
-      std::cout << "Usage: ai-z-gui [--debug] [--ui-smoke]\n"
+      std::cout << "AI-Z experimental Linux desktop app\n\n"
+                << "Usage: ai-z-gui [--debug] [--ui-smoke]\n"
                 << "  --debug     Simulate telemetry. Benchmarks still use real hardware.\n"
                 << "  --ui-smoke  Exercise desktop navigation with simulated data and exit.\n";
       return flag == "--help" ? 0 : 2;

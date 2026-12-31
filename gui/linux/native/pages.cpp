@@ -186,7 +186,7 @@ Json settings(Json& header, const TuiState& s) {
 
 Json help(int width) {
   auto out = group(width > 880 ? "row" : "column");
-  auto keys = group("card", "AI-Z " AIZ_VERSION);
+  auto keys = group("card", "AI-Z " AIZ_VERSION " (Experimental)");
   field(keys, "1 – 4, 6, 7", "Open a dashboard");
   field(keys, "5", "Cycle custom views");
   field(keys, "Tab", "Cycle GPUs on supported pages");

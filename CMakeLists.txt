@@ -88,7 +88,7 @@ endif()
 include(CMakeDependentOption)
 cmake_dependent_option(AI_Z_BUILD_WIN_GUI "Build the experimental Windows 11 x64 desktop app"
   "${AI_Z_BUILD_CLI}" "AI_Z_WINDOWS_X64" OFF)
-cmake_dependent_option(AI_Z_BUILD_LINUX_GUI "Build the Linux GTK 4 desktop app" OFF "AI_Z_PLATFORM_LINUX" OFF)
+cmake_dependent_option(AI_Z_BUILD_LINUX_GUI "Build the experimental Linux GTK 4 desktop app" OFF "AI_Z_PLATFORM_LINUX" OFF)
 option(AI_Z_USE_BUNDLED_FTXUI "Use bundled FTXUI from third_party/ftxui when available" ON)
 
 # Optional: ONNX Runtime headers.

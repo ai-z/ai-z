@@ -90,11 +90,7 @@ fn handle(widget: &Container) -> gtk::WindowHandle {
     w
 }
 
-fn sidebar(
-    window: &adw::ApplicationWindow,
-    tx: &Commands,
-    debug: bool,
-) -> (Container, Vec<Button>) {
+fn sidebar(window: &adw::ApplicationWindow, tx: &Commands) -> (Container, Vec<Button>) {
     let side = Container::new(Vertical, 0);
     side.add_css_class("sidebar");
     side.set_width_request(226);
@@ -102,9 +98,7 @@ fn sidebar(
     let bar = Container::new(Horizontal, 8);
     bar.add_css_class("hbar");
     bar.append(&text("AI-Z", "section"));
-    if debug {
-        bar.append(&text("Simulated", "dim subtle"));
-    }
+    bar.append(&text("Experimental", "dim subtle"));
     let spacer = Container::new(Horizontal, 0);
     spacer.set_hexpand(true);
     bar.append(&spacer);
@@ -348,7 +342,7 @@ fn build(
 ) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title("AI-Z")
+        .title("AI-Z (Experimental)")
         .icon_name("org.ai_z.AIZ")
         .default_width(1440)
         .default_height(884)
@@ -370,7 +364,7 @@ fn build(
         }
     });
     let root = Container::new(Horizontal, 0);
-    let (side, nav) = sidebar(&window, &tx, debug);
+    let (side, nav) = sidebar(&window, &tx);
     let separator = gtk::Separator::new(Vertical);
     root.append(&side);
     root.append(&separator);
@@ -395,6 +389,9 @@ fn build(
     title.set_hexpand(true);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     bar.append(&title);
+    if debug {
+        bar.append(&text("Simulated", "dim subtle"));
+    }
     let controls = Container::new(Horizontal, 8);
     bar.append(&controls);
     bar.append(&gtk::WindowControls::new(gtk::PackType::End));

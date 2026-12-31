@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=AI-Z
+Name=AI-Z (Experimental)
 Comment=Monitor accelerator workloads and benchmark AI hardware
 Exec=ai-z-gui
 Icon=org.ai_z.AIZ

@@ -4,7 +4,7 @@
 [![CI (Linux)](https://github.com/ai-z/ai-z/actions/workflows/ci-linux.yml/badge.svg?branch=master)](https://github.com/ai-z/ai-z/actions/workflows/ci-linux.yml)
 [![CI (Windows)](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml/badge.svg?branch=master)](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml)
 
-AI-Z provides a Linux terminal dashboard and an experimental Windows 11 desktop app for real-time monitoring of CPU/NPU/GPU performance timelines and AI related benchmarks. Supports AMD/Intel/NVIDIA. Provides many metrics all in one app to provide a holistic view including PCIE bandwidth, GPU Memory Controller usage, hottest core utilization, disk, network. Benchmarks CUDA, Vulkan, OpenCL and ONNX
+AI-Z monitors CPU, NPU and GPU performance in real time and runs AI benchmarks. It offers a Linux terminal dashboard and experimental desktop apps for Linux and Windows 11. Supports AMD/Intel/NVIDIA. Provides many metrics all in one app to provide a holistic view including PCIE bandwidth, GPU Memory Controller usage, hottest core utilization, disk, network. Benchmarks CUDA, Vulkan, OpenCL and ONNX
 
 | N/GPU   | Linux | Windows |
 |-------|:-----:|:-------:|
@@ -46,6 +46,10 @@ tar -xzf ai-z-linux-amd64.tar.gz
 ```
 
 Requires glibc 2.34 or newer and the GCC 12 runtime libraries or newer. See [Linux compatibility and setup](https://www.ai-z.org/docs/installation/#portable-linux).
+
+### Linux desktop app (experimental)
+
+The [GTK 4 desktop app](screenshots/linux-gui.png) is a work in progress. To try it, [build from source](AGENTS.md#experimental-linux-desktop-app) with `AI_Z_BUILD_LINUX_GUI=ON` and run `./build/ai-z-gui`. The default Linux build still opens the terminal dashboard with `ai-z`.
 
 ### Windows 11 x64
 
