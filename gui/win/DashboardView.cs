@@ -65,7 +65,8 @@ internal sealed class DashboardView(Grid host, Style cardStyle, Action<string> i
     private SolidColorBrush Ink(string tone)
     {
         if (colors.TryGetValue(tone, out var brush)) return brush;
-        if (contrast) return colors[tone] = (SolidColorBrush)new TextBlock().Foreground;
+        if (contrast) return colors[tone] = new SolidColorBrush(
+            new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Foreground));
         return colors[tone] = new SolidColorBrush(MetricColor(tone, dark));
     }
 

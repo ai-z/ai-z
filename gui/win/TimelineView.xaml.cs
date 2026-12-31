@@ -216,7 +216,7 @@ public sealed partial class TimelineView : UserControl
         _ => 60
     };
 
-    private void TogglePause(object sender, RoutedEventArgs args)
+    internal void TogglePause(object sender, RoutedEventArgs args)
     {
         paused = !paused;
         PauseButton.Content = Strings.Get(paused ? "Resume" : "Pause");

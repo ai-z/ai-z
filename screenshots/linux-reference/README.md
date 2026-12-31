@@ -22,7 +22,7 @@ The captures use simulated telemetry. Hardware uses a sample inventory and Bench
 
 ## Compare on Windows 11
 
-1. Extract the portable ZIP from Windows CI in full and open `ai-z.exe`. For a local build, follow the [Windows build instructions](../../AGENTS.md#experimental-windows-11-desktop-app).
+1. Extract the portable ZIP from Windows CI in full and open `ai-z.exe`. For a local build, see the Windows build instructions in `AGENTS.md` at the repository root.
 2. Start with System Overview. At full width look for GPU histories above CPU, RAM and disk on the left, with DMON and GPU processes on the right. Narrow the window until those columns stack. Check the chart colors in both themes using **Config** (F4).
 3. Try Hardware (F2) at 100% and 150% display scaling. Long values should wrap within their own cards. Collapsing a section should leave other devices in the same columns.
 4. Open **LLM** (6) or **Memory Map** (7). Use **Connect to server** with a trusted endpoint. **Test** leaves the active endpoint alone. **Save and Connect** persists it. Check pause, resume and disconnect. Server data varies by engine and available telemetry.

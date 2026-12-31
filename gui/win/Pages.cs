@@ -98,7 +98,17 @@ public sealed partial class MainWindow
             if (args.Key == VirtualKey.Number4 && frame is { Picker: false }) DashboardAction("menu");
         }
         else if (args.Key == VirtualKey.F10) Close();
-        else if (args.Key == VirtualKey.Space && activePage is "MemoryMap" or "Inference") DashboardAction("space");
+        else if (args.Key == VirtualKey.Space)
+        {
+            switch (activePage)
+            {
+                case "Timelines": TimelinesPage.TogglePause(this, args); break;
+                case "Dmon": DmonPage.TogglePause(this, args); break;
+                case "Processes": ProcessesPage.TogglePause(this, args); break;
+                case "MemoryMap": case "Inference": DashboardAction("space"); break;
+                default: return;
+            }
+        }
         else if (args.Key == VirtualKey.V && frame?.Connection != null) ConfigureInference();
         else return;
         args.Handled = true;
@@ -113,7 +123,8 @@ public sealed partial class MainWindow
             nextDashboard = now + Interval;
             _ = ReadDashboard();
         }
-        if (activePage is "Processes" or "Overview" or "Custom" && !readingProcesses && now >= nextProcesses)
+        bool wantProcesses = activePage is "Overview" or "Custom" || (activePage == "Processes" && !ProcessesPage.Paused);
+        if (wantProcesses && !readingProcesses && now >= nextProcesses)
         {
             readingProcesses = true;
             nextProcesses = now + (activePage == "Processes" ? Interval : Math.Max(1000u, Interval));

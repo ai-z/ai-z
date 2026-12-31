@@ -39,8 +39,11 @@ public sealed partial class MainWindow : Window
         Nav.SelectedItem = NavOverview;
         DmonPage.WindowId = AppWindow.Id;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "ai-z.ico"));
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(Math.Min(area.Width, 1440), Math.Min(area.Height, 884)));
+        if (DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary) is { } display)
+        {
+            var area = display.WorkArea;
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(Math.Min(area.Width, 1440), Math.Min(area.Height, 884)));
+        }
         Layout.ActualThemeChanged += (_, _) => Chart.Invalidate();
         timer = DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(200);

@@ -86,6 +86,15 @@ public sealed partial class ProcessView : UserControl
     private readonly InputSystemCursor resizeCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
     private int sort = 2;
     private bool descending = true;
+    internal bool Paused { get; private set; }
+
+    internal void TogglePause(object sender, RoutedEventArgs args)
+    {
+        Paused = !Paused;
+        PauseButton.Content = Strings.Get(Paused ? "Resume" : "Pause");
+    }
+
+    private void ChangeFilter(object sender, RoutedEventArgs args) => Apply();
 
     public ProcessView()
     {
@@ -138,6 +147,7 @@ public sealed partial class ProcessView : UserControl
 
     internal void Update(ProcessData[] next)
     {
+        if (Paused) return;
         HashSet<(uint, ulong?)> keys = [];
         foreach (var p in next)
         {
@@ -177,6 +187,7 @@ public sealed partial class ProcessView : UserControl
     {
         var query = rows.Values.Where(r => r.Name.Contains(Search.Text, StringComparison.CurrentCultureIgnoreCase)
             || r.Pid.ToString().Contains(Search.Text));
+        if (GpuOnly.IsChecked == true) query = query.Where(row => row.Data.Gpu > 0 || row.Data.GpuMemory > 0);
         IOrderedEnumerable<ProcessRow> sorted;
         if (sort == 0)
             sorted = descending ? query.OrderByDescending(r => r.Name, StringComparer.CurrentCultureIgnoreCase)

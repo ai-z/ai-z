@@ -181,4 +181,5 @@
   <data name="AppearanceLight.Text" xml:space="preserve"><value>Light</value></data>
   <data name="AppearanceDark.Text" xml:space="preserve"><value>Dark</value></data>
   <data name="AppearanceSystem.Text" xml:space="preserve"><value>Use system setting</value></data>
+  <data name="LabelGpuOnly.Content" xml:space="preserve"><value>GPU only</value></data>
 </root>

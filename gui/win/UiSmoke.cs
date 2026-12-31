@@ -308,6 +308,16 @@ public sealed partial class ProcessView
         synthetic[420] = synthetic[420] with { Created = ulong.MaxValue };
         Update(synthetic);
         if (List.SelectedItem != null) throw new InvalidOperationException("Selection followed a reused PID");
+        synthetic[0] = synthetic[0] with { GpuMemory = 1.25 };
+        GpuOnly.IsChecked = true;
+        Update(synthetic);
+        if (visible.Count != 1 || visible[0].Pid != 1) throw new InvalidOperationException("GPU process filter failed");
+        TogglePause(this, new RoutedEventArgs());
+        Update([]);
+        if (visible.Count != 1) throw new InvalidOperationException("Process list did not pause");
+        TogglePause(this, new RoutedEventArgs());
+        GpuOnly.IsChecked = false;
+        Update([]);
     }
 }
 

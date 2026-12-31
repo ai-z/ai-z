@@ -1,23 +1,24 @@
 // SPDX-License-Identifier: MIT
 namespace Aiz.Gui;
 
-// Mirrors the bounded, single-page document from gui/desktop.
+// The desktop model omits unused keys. Keep writable properties so the
+// generated System.Text.Json reader preserves the defaults for absent keys.
 internal sealed record DashboardFrame
 {
-    public string Page { get; init; } = "";
-    public string Title { get; init; } = "";
-    public string Status { get; init; } = "";
-    public string Message { get; init; } = "";
-    public string[] Gpus { get; init; } = [];
-    public int Gpu { get; init; }
-    public bool Picker { get; init; }
-    public string[][] Tools { get; init; } = [];
-    public string[][] Servers { get; init; } = [];
-    public string Server { get; init; } = "";
-    public string Manual { get; init; } = "";
-    public ServerConnection? Connection { get; init; }
-    public Dictionary<string, string> Settings { get; init; } = [];
-    public DashboardNode Root { get; init; } = new();
+    public string Page { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string Message { get; set; } = "";
+    public string[] Gpus { get; set; } = [];
+    public int Gpu { get; set; }
+    public bool Picker { get; set; }
+    public string[][] Tools { get; set; } = [];
+    public string[][] Servers { get; set; } = [];
+    public string Server { get; set; } = "";
+    public string Manual { get; set; } = "";
+    public ServerConnection? Connection { get; set; }
+    public Dictionary<string, string> Settings { get; set; } = [];
+    public DashboardNode Root { get; set; } = new();
 }
 
 internal sealed record ServerConnection(string Active, Dictionary<string, string> Profiles, ServerReply? Reply);
@@ -25,28 +26,28 @@ internal sealed record ServerReply(string Status, string Message);
 
 internal sealed record DashboardNode
 {
-    public string Kind { get; init; } = "";
-    public string Title { get; init; } = "";
-    public string Detail { get; init; } = "";
-    public string Value { get; init; } = "";
-    public string Extra { get; init; } = "";
-    public string Action { get; init; } = "";
-    public string Color { get; init; } = "";
-    public bool Folded { get; init; }
-    public string[][] Tools { get; init; } = [];
-    public string[][] Fields { get; init; } = [];
-    public string[] Columns { get; init; } = [];
-    public string[][] Rows { get; init; } = [];
-    public int Recent { get; init; }
-    public DashboardPlot? Plot { get; init; }
-    public DashboardNode[] Children { get; init; } = [];
+    public string Kind { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Detail { get; set; } = "";
+    public string Value { get; set; } = "";
+    public string Extra { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string Color { get; set; } = "";
+    public bool Folded { get; set; }
+    public string[][] Tools { get; set; } = [];
+    public string[][] Fields { get; set; } = [];
+    public string[] Columns { get; set; } = [];
+    public string[][] Rows { get; set; } = [];
+    public int Recent { get; set; }
+    public DashboardPlot? Plot { get; set; }
+    public DashboardNode[] Children { get; set; } = [];
 }
 
 internal sealed record DashboardPlot
 {
-    public string Summary { get; init; } = "";
-    public bool Bar { get; init; }
-    public int Height { get; init; }
-    public double?[] Values { get; init; } = [];
-    public double?[] Upper { get; init; } = [];
+    public string Summary { get; set; } = "";
+    public bool Bar { get; set; }
+    public int Height { get; set; }
+    public double?[] Values { get; set; } = [];
+    public double?[] Upper { get; set; } = [];
 }

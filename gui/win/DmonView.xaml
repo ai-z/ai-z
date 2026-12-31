@@ -3,7 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <UserControl.Resources>
     <DataTemplate x:Key="DmonRowTemplate">
-      <StackPanel Orientation="Horizontal" Height="30">
+      <StackPanel Orientation="Horizontal" Height="25">
         <TextBlock Text="{Binding Time}" Width="104" VerticalAlignment="Center" FontFamily="Consolas"/>
         <TextBlock Text="{Binding Gpu}" Width="46" VerticalAlignment="Center" FontFamily="Consolas"/>
         <ItemsControl ItemsSource="{Binding Cells}">
@@ -49,7 +49,7 @@
           TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
     </Grid>
     <Border Grid.Row="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
+        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10" Padding="14,10">
       <Grid RowSpacing="10">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <TextBlock x:Name="DeviceSummary" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}"/>

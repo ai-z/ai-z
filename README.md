@@ -61,11 +61,7 @@ winget install --id AI-Z.AI-Z --exact --source winget
 
 WinGet can lag behind GitHub releases during review. For the latest version, download the [installer](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe) or [portable ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip). To try changes before release, use the ZIP artifact from a successful [Windows CI run](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml).
 
-Starting with 0.5.1, `ai-z` opens the **experimental GUI**. The development build starts on **System Overview**. The sidebar shows the dashboard shortcuts. Open **Config** (F4) to switch themes, or **Hardware** (F2) for the component inventory. **GPU details** opens the Windows adapter inspector.
-
-In **LLM** (6) and **Memory Map** (7), choose **Connect to server** and enter a trusted HTTP or HTTPS base URL. **Test** checks telemetry without saving anything. **Save and Connect** saves the profile and activates it. **Configure** accepts a local server log and optional counter names. Server discovery is Linux-only.
-
-The two terminal commands use the same options and output as on Linux. For the portable version, extract the entire ZIP and run these commands in PowerShell from the extracted folder.
+Starting with 0.5.1, `ai-z` opens the **experimental GUI**. The two terminal commands use the same options and output as on Linux. For the portable version, extract the entire ZIP and run these commands in PowerShell from the extracted folder.
 
 ```powershell
 .\ai-z.exe dmon -c 2 -d 0.5 --csv

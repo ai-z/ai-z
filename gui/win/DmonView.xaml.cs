@@ -95,7 +95,7 @@ public sealed partial class DmonView : UserControl
     private void UpdateGroupLabel() => MetricsButton.Content = selectedGroups.Count == GroupOrder.Length
         ? Strings.Get("AllMetrics") : string.Format(Strings.Get("MetricGroups"), string.Join("", GroupOrder.Where(selectedGroups.Contains)));
 
-    private void TogglePause(object sender, RoutedEventArgs args)
+    internal void TogglePause(object sender, RoutedEventArgs args)
     {
         paused = !paused;
         PauseButton.Content = Strings.Get(paused ? "Resume" : "Pause");

@@ -81,8 +81,16 @@ public sealed partial class HardwareView : UserControl
         fields.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MaxWidth = 132 });
         fields.ColumnDefinitions.Add(new ColumnDefinition());
         var heading = new TextBlock { Text = "▾   " + title, FontSize = 15, FontWeight = FontWeights.SemiBold };
-        var toggle = new Button { Content = heading, Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
-            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+        var header = new Grid { ColumnSpacing = 10 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition());
+        header.Children.Add(heading);
+        var name = new TextBlock { Text = device.Name, TextWrapping = TextWrapping.Wrap, FontSize = 13,
+            VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(name, 1);
+        header.Children.Add(name);
+        var toggle = new Button { Content = header, Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             MinHeight = 26, Padding = new Thickness(0), IsEnabled = device.Fields.Length > 0 };
         toggle.Click += (_, _) =>
         {
@@ -91,8 +99,6 @@ public sealed partial class HardwareView : UserControl
             fields.Visibility = collapse ? Visibility.Collapsed : Visibility.Visible;
         };
         body.Children.Add(toggle);
-        if (device.Name.Length != 0) body.Children.Add(new TextBlock { Text = device.Name,
-            FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
         for (int i = 0; i < device.Fields.Length; ++i)
         {
             var field = device.Fields[i];

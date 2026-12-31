@@ -181,4 +181,5 @@
   <data name="AppearanceLight.Text" xml:space="preserve"><value>浅色</value></data>
   <data name="AppearanceDark.Text" xml:space="preserve"><value>深色</value></data>
   <data name="AppearanceSystem.Text" xml:space="preserve"><value>使用系统设置</value></data>
+  <data name="LabelGpuOnly.Content" xml:space="preserve"><value>仅 GPU</value></data>
 </root>
