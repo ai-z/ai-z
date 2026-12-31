@@ -143,19 +143,35 @@
       </Grid>
       <local:HardwareView x:Name="HardwareView" Grid.Row="1"/>
     </Grid>
-    <Grid x:Name="BenchmarksPage" Grid.Row="1" RowSpacing="12" Visibility="Collapsed">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button x:Name="RunBenchmark" x:Uid="RunBenchmark" Content="Run benchmarks" Style="{ThemeResource AccentButtonStyle}" Click="RunSuite"/>
-        <Button x:Uid="LabelOpenReport" x:Name="OpenReport" Content="Open report…" Click="ChooseReport"/>
-        <ProgressRing x:Name="BenchmarkProgress" Width="20" Height="20" IsActive="False"/>
+    <Grid x:Name="BenchmarksPage" Grid.Row="1" ColumnSpacing="16" Visibility="Collapsed">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <StackPanel Spacing="6" VerticalAlignment="Top">
+        <TextBlock x:Uid="BenchCategoryHeading" x:Name="BenchmarkCategoryHeading" Text="Categories"
+                   Style="{ThemeResource BodyStrongTextBlockStyle}"/>
+        <ListView x:Name="BenchCategories" MinWidth="144" MaxWidth="188" SelectionMode="Single"
+                  SingleSelectionFollowsFocus="True" SelectedIndex="0" SelectionChanged="ChooseBenchmarkCategory"
+                  AutomationProperties.LabeledBy="{Binding ElementName=BenchmarkCategoryHeading}">
+          <ListViewItem x:Uid="BenchBasic" Tag="basic" Content="Basic tests"/>
+          <ListViewItem x:Uid="BenchInference" Tag="inference" Content="Inference shapes"/>
+          <ListViewItem x:Uid="BenchMemoryScaling" Tag="memory" Content="Memory scaling"/>
+        </ListView>
       </StackPanel>
-      <StackPanel Grid.Row="1" Spacing="6">
-        <TextBlock x:Name="BenchmarkStatus" Visibility="Collapsed" TextWrapping="Wrap"
-                   Style="{ThemeResource CaptionTextBlockStyle}" AutomationProperties.LiveSetting="Polite"/>
-        <ProgressBar x:Name="SuiteProgress" Visibility="Collapsed" AutomationProperties.Name="Benchmark progress"/>
-      </StackPanel>
-      <local:BenchmarkResults x:Name="Results" Grid.Row="2"/>
+      <Grid Grid.Column="1" RowSpacing="12">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button x:Name="RunBenchmark" x:Uid="RunBenchmark" Content="Run benchmarks" Style="{ThemeResource AccentButtonStyle}" Click="RunSuite"/>
+          <Button x:Uid="LabelOpenReport" x:Name="OpenReport" Content="Open report…" Click="ChooseReport"/>
+          <ProgressRing x:Name="BenchmarkProgress" Width="20" Height="20" IsActive="False"/>
+        </StackPanel>
+        <StackPanel Grid.Row="1" Spacing="6">
+          <TextBlock x:Name="BenchmarkWorkload" TextWrapping="Wrap"
+                     Text="GPU arithmetic, matrix multiplication, memory bandwidth and host transfers."/>
+          <TextBlock x:Name="BenchmarkStatus" Visibility="Collapsed" TextWrapping="Wrap"
+                     Style="{ThemeResource CaptionTextBlockStyle}" AutomationProperties.LiveSetting="Polite"/>
+          <ProgressBar x:Name="SuiteProgress" Visibility="Collapsed" AutomationProperties.Name="Benchmark progress"/>
+        </StackPanel>
+        <local:BenchmarkResults x:Name="Results" Grid.Row="2"/>
+      </Grid>
     </Grid>
     <ScrollViewer x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed">
       <StackPanel MaxWidth="720" HorizontalAlignment="Left" Width="720">

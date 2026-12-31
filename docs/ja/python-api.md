@@ -17,6 +17,29 @@
 
 戻り値の型は `MetricsSample` です。0.5.1 では `aiz.snapshot()` が同じキーで新しい測定値を取得します。`aiz.to_dict(value)` は再計測せずに既存のサンプルや個々のレコードを変換します。どちらも JSON に変換できる辞書を返し、数値はそのまま、ベンダー名は `Nvidia` などの文字列、欠損値や非有限値は `None` で表します。CLI の `--snapshot` は別の表示形式を使います。
 
+## ベンチマーク {#benchmarks}
+
+```text
+aiz.list_benchmarks(*, device=None, gpu=None, backend=None, metrics=None)
+aiz.benchmark(*, device=None, gpu=None, backend=None, metrics=None,
+              progress=None, report_path=None)
+```
+
+`list_benchmarks` は `BenchmarkInfo` 辞書のリストを返します。負荷テストを実行せずに、ドライバーやランタイムを利用できるか確認します。`benchmark` は `BenchmarkResult` 辞書のリストを返します。利用可能なテストを順に実行し、ネイティブコードでのデバイス検出中と測定中は GIL を解放します。フィルターを省略すると全テストを試すため、システムに高い負荷がかかることがあります。[Python の使用例](python.md#run-benchmarks)も参照してください。
+
+| フィルター | 指定できる値 |
+| --- | --- |
+| `device` | `"cpu"` または `"gpu"` |
+| `gpu` | 0 から始まる AI-Z の GPU インデックス。指定すると `device="gpu"` が適用されます。 |
+| `backend` | `CPU`、`CUDA`、`ROCm`（別名 `hip`）、`OpenCL`、`Vulkan`、`oneAPI` |
+| `metrics` | 1 つ以上の名前を含むシーケンス。CPU は `memory` と `matmul`（ONNX Runtime）に対応します。GPU で利用できるテストはバックエンドによって異なり、`pcie`、`vram_read`、`vram_write`、`vram_copy`、`fp16`、`fp32`、`fp64`、`int8`、`int4`、`gemm_fp16`、`gemm_bf16`、`gemm_int8` があります。 |
+
+名前の大文字と小文字は区別しません。すべてのフィルターが同時に適用されます。無効な名前を指定した場合や、`gpu` と `device="cpu"` を併用した場合は `ValueError` が発生します。有効な条件に一致する項目がない場合は `[]` が返ります。
+
+各項目には `device`（例 `GPU 0`）、ハードウェア名 `name`、`backend`、判明している場合はバックエンドのバージョン `version`、`metric`、`unit`、`available`、`error` が含まれます。測定結果にはさらに `success`、数値 `value`、`tx_gbps`、`emulated`、`workload`、説明文 `summary` が含まれます。単位は GB/s、GFLOPS、GOPS のいずれかです。PCIe の場合、`value` は受信速度、`tx_gbps` は送信速度で、どちらも GB/s です。他のテストの `tx_gbps` は `None` です。負荷条件が同じ結果を比較してください。利用できないテストや失敗したテストでは `success=False`、`value=None` とエラーメッセージが返り、後続のテストは続行されます。
+
+任意のコールバック `progress(current, total, device, metric, backend)` は選択した各項目の処理前に呼び出されます。件数は 1 から始まり、利用できないテストも含みます。例外を送出すると実行を中止できます。`report_path` に新しいファイルのパスを指定すると、テストを再実行せずに選択した結果を HTML に保存できます。既存のパスを指定すると `FileExistsError` が発生します。
+
 ## CPU、RAM、I/O {#cpu-ram-and-io}
 
 | 関数 | 戻り値 |

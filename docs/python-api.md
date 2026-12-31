@@ -17,6 +17,29 @@ Import `aiz` from the [ai-z package](python.md#install-the-library). The propert
 
 The return type is `MetricsSample`. In 0.5.1, `aiz.snapshot()` takes a fresh sample with the same keys. `aiz.to_dict(value)` converts an existing sample or individual record without polling. Both return JSON-compatible dictionaries with numeric values, vendor names such as `Nvidia` and `None` for missing or nonfinite readings. The CLI’s `--snapshot` uses a separate display format.
 
+## Benchmarks
+
+```text
+aiz.list_benchmarks(*, device=None, gpu=None, backend=None, metrics=None)
+aiz.benchmark(*, device=None, gpu=None, backend=None, metrics=None,
+              progress=None, report_path=None)
+```
+
+`list_benchmarks` returns a list of `BenchmarkInfo` dictionaries. It checks driver and runtime availability without running workloads. `benchmark` returns a list of `BenchmarkResult` dictionaries. It runs available tests sequentially and releases the GIL during native discovery and measurement. With no filters it attempts the full suite, which can put heavy load on the system. See the [Python example](python.md#run-benchmarks).
+
+| Filter | Accepted values |
+| --- | --- |
+| `device` | `"cpu"` or `"gpu"` |
+| `gpu` | Zero-based AI-Z GPU index. Implies `device="gpu"`. |
+| `backend` | `CPU`, `CUDA`, `ROCm` (alias `hip`), `OpenCL`, `Vulkan` or `oneAPI` |
+| `metrics` | Nonempty sequence of names. CPU supports `memory` and `matmul` (ONNX Runtime). GPU tests depend on the backend and include `pcie`, `vram_read`, `vram_write`, `vram_copy`, `fp16`, `fp32`, `fp64`, `int8`, `int4`, `gemm_fp16`, `gemm_bf16`, `gemm_int8`. |
+
+Names ignore case. All filters apply together. Invalid names and combining `gpu` with `device="cpu"` raise `ValueError`. A valid selection with no matches returns `[]`.
+
+Each entry includes `device` (such as `GPU 0`), hardware `name`, `backend`, backend `version` if known, `metric`, `unit`, `available` and `error`. Results add `success`, numeric `value`, `tx_gbps`, `emulated`, `workload` and a text `summary`. Rates use GB/s, GFLOPS or GOPS. For PCIe, `value` is RX and `tx_gbps` is TX in GB/s. For other tests, `tx_gbps` is `None`. Compare results with matching workloads. Unavailable and failed tests return `success=False`, `value=None` and an error message. Later tests still run.
+
+The optional callback `progress(current, total, device, metric, backend)` runs before each selected entry, starting at 1 and including unavailable tests. Raising an exception stops the run. Pass a new file path as `report_path` to save the selected results as HTML without repeating the tests. An existing path raises `FileExistsError`.
+
 ## CPU, RAM and I/O
 
 | Function | Returns |

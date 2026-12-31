@@ -4,7 +4,7 @@ AI-Z は **System Overview** で起動します。`1` で概要に戻り、`2` �
 
 ## 1 基の GPU を追跡する {#follow-one-gpu}
 
-複数 GPU 環境では `Tab` で **All GPUs** から各デバイスを順に選び、**All GPUs** に戻ります。この選択はセッション中、Overview、Timelines、DMON、H. Barsと **Processes** で共通です。選択欄は GPU が 2 基以上あるときだけ表示されます。カスタム JSON は独自のデバイス指定を維持します。
+複数 GPU 環境では `Tab` で **All GPUs** から各デバイスを順に選び、**All GPUs** に戻ります。この選択はセッション中、Overview、Timelines、DMON、H. Bars、LLM、Memory Map と **Processes** で共通です。選択欄は GPU が 2 基以上あるときだけ表示されます。カスタム JSON は独自のデバイス指定を維持します。
 
 | ビュー | GPU 選択時の変化 |
 | --- | --- |
@@ -12,6 +12,7 @@ AI-Z は **System Overview** で起動します。`1` で概要に戻り、`2` �
 | `2` Timelines | GPU グラフは選んだデバイスのサンプルを使います。ホスト指標とモデルサーバーは独立したままです。 |
 | `3` DMON | デバイス一覧と測定履歴を選択した GPU に絞ります。GPU 番号は変わりません。 |
 | `4` H. Bars | Custom で H. Bars を選ぶと、すべての GPU または選択中の GPU のメーターを表示します。 |
+| `6` LLM · `7` Memory Map | ローカル GPU の測定値を絞り込みます。選択中のサーバーとログにあるバックエンドは変わりません。 |
 | `F5` Processes | 対象 GPU のプロセスに絞り込みます。`G` で選択を解除すると CPU プロセスも含まれます。 |
 
 **All GPUs** の **Total PCIe** は方向別の転送量を報告する GPU だけを合計します。RX+TX の合算値は別の行、システム全体の値は **System PCIe** と表示されます。
@@ -169,8 +170,8 @@ Linux では **F4 → Inference** を開きます。矢印で選び、スペー�
 
 - **Monitoring** は推論の全ポーリング、**Local discovery** は Linux のプロセススキャンを制御します。手動ソースだけを監視する場合は自動検出を切ります。
 - **Server URL** に `http://127.0.0.1:8000` などの HTTP(S) ベース URL を追加します。コンテナの公開ポート、別ユーザーのサービス、リモートホストに使います。信頼できる接続先を選んでください。短いタイムアウトの読み取り専用リクエストでプロキシを迂回し、リダイレクトを追いません。認証情報、クエリ、フラグメントを含む URL は拒否します。認証が必要な接続先には非対応です。
-- **Read timing logs** で llama.cpp の完了済み計時と vLLM の直近の平均スループット 2 値を取得します。Linux では開いている `--log-file`、stderr/stdout のリダイレクト先の通常ファイル、サービスの systemd ジャーナルを調べます。ジャーナルには読み取り権限と `libsystemd.so.0` が必要です。初回は一致する最大 512 件またはファイルの 128 KiB まで検索します。数値の計時だけを保持し、端末やパイプの出力には触れません。
-- **Timing log path** は llama.cpp または vLLM の計時行を含む通常ファイルを指定します。単独でもサーバー URL と併用でも使えます。コンテナではエクスポートしたログを指定できます。Docker ソケットにはアクセスしません。
+- **Read inference logs** で llama.cpp の計時と [Memory Map](../monitoring.md#inspect-model-memory) 用の情報、vLLM の直近の平均スループット 2 値を取得します。Linux では開いている `--log-file`、stderr/stdout のリダイレクト先の通常ファイル、サービスの systemd ジャーナルを調べます。ジャーナルには読み取り権限と `libsystemd.so.0` が必要です。初回は一致する最大 512 件またはファイルの 128 KiB まで検索します。測定値、認識したバックエンド名、モデルのイベントを保持し、端末やパイプの出力には触れません。
+- **Inference log path** は llama.cpp のメモリや計時の記録、または vLLM の計時行を含む通常ファイルを指定します。単独でもサーバー URL と併用でも使えます。コンテナではエクスポートしたログを指定できます。Docker ソケットにはアクセスしません。
 - **Generation counter** と **Prompt counter** は手動の Prometheus エンドポイントを 2 種のライブ速度に対応付けます。内蔵エンジンでは空欄にします。
 
 カスタムダッシュボードは表示専用です。サーバー URL やローカルファイルの指定、監視の有効化はできません。
@@ -205,7 +206,7 @@ Linux では **F4 → Inference** を開きます。矢印で選び、スペー�
 | `llm.lastGeneration`, `llm.lastPrompt` | `value` | 直近のログの速度または llama.cpp のスループット（tok/s） |
 | `llm.active`, `llm.queued` | `value` | 実行中と待機中のリクエスト数 |
 | `llm.ttft` | `value` | 直近の平均初回トークン時間（ミリ秒） |
-| `llm.kv.usage` | `value`, `bar` | 報告した vLLM エンジンの KV キャッシュ平均使用率 |
+| `llm.kv.usage` | `value`, `bar` | llama.cpp が報告する KV キャッシュ使用率、または報告した vLLM エンジンの平均使用率 |
 | `llm.context.used`, `llm.context.size` | `value` | 稼働中の llama.cpp スロットバッファー内のトークン数と総容量 |
 
 ## 動画処理の稼働率 {#video-activity}

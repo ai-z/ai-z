@@ -98,6 +98,7 @@ static void initOnce() {
       !loadRequired(*g_lib, "vkCmdBindPipeline", api.vkCmdBindPipeline, g_err) ||
       !loadRequired(*g_lib, "vkCmdBindDescriptorSets", api.vkCmdBindDescriptorSets, g_err) ||
       !loadRequired(*g_lib, "vkCmdDispatch", api.vkCmdDispatch, g_err) ||
+      !loadRequired(*g_lib, "vkCmdFillBuffer", api.vkCmdFillBuffer, g_err) ||
       !loadRequired(*g_lib, "vkCreateFence", api.vkCreateFence, g_err) ||
       !loadRequired(*g_lib, "vkDestroyFence", api.vkDestroyFence, g_err) ||
       !loadRequired(*g_lib, "vkWaitForFences", api.vkWaitForFences, g_err) ||

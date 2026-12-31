@@ -44,6 +44,7 @@
 #include "../metrics/gpu_inventory.h"
 #include "ncurses_bootprobe.h"
 #include "ncurses_bench_rows.h"
+#include "../bench/benchmark_metric.h"
 #include "tui_widgets.h"
 #include "../agent.h"
 #include "../platform/clipboard.h"
@@ -343,7 +344,7 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen, b
   }
   
   if (event == Event::Tab && (currentScreen == Screen::Overview || currentScreen == Screen::Timelines ||
-                              currentScreen == Screen::Dmon || currentScreen == Screen::Llm ||
+                              currentScreen == Screen::Dmon || isInferenceDashboard(currentScreen) ||
                               bars || currentScreen == Screen::Processes)) return Command::CycleGpu;
   if (currentScreen == Screen::Processes) {
     if (event == Event::PageUp) return Command::ProcessPageUp;
@@ -379,6 +380,7 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen, b
   
   // Screen-specific number keys
   if (currentScreen == Screen::Benchmarks) {
+    if (event == Event::Tab || event == Event::TabReverse) return Command::NextSection;
     if (event == Event::Character('d') || event == Event::Character('D')) return Command::BenchDetails;
     if (event == Event::Character('1')) {
       return Command::BenchRunAll;
@@ -386,7 +388,7 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen, b
     if (event == Event::Character('2')) {
       return Command::BenchReport;
     }
-  } else if (currentScreen == Screen::Timelines || currentScreen == Screen::Llm ||
+  } else if (currentScreen == Screen::Timelines || isInferenceDashboard(currentScreen) ||
              isCustomDashboard(currentScreen) || currentScreen == Screen::CustomPicker) {
     if (event == Event::Character('1')) return Command::ViewOverview;
     if (event == Event::Character('2')) return Command::ViewTimelines;
@@ -395,6 +397,7 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen, b
       return currentScreen == Screen::Custom ? Command::ChooseCustomView : Command::ViewCustom;
     if (event == Event::Character('5')) return Command::CycleCustomViews;
     if (event == Event::Character('6') || event == Event::Character('L')) return Command::ViewLlm;
+    if (event == Event::Character('7')) return Command::ViewMemoryMap;
     if (event == Event::v || event == Event::V) return Command::ConfigureView;
   }
   if (currentScreen == Screen::Help) {
@@ -402,7 +405,7 @@ static Command eventToCommand(const ftxui::Event& event, Screen currentScreen, b
     if (event == Event::PageUp) return Command::HelpPageUp;
     if (event == Event::PageDown) return Command::HelpPageDown;
   }
-  if ((!bars && isCustomDashboard(currentScreen)) || currentScreen == Screen::Llm || currentScreen == Screen::CustomPicker) {
+  if ((!bars && isCustomDashboard(currentScreen)) || isInferenceDashboard(currentScreen) || currentScreen == Screen::CustomPicker) {
     if (event == Event::PageUp) return Command::CustomPageUp;
     if (event == Event::PageDown) return Command::CustomPageDown;
   }
@@ -512,16 +515,20 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
       BenchmarkView catalog;
       try {
         // Demo telemetry must never route a real benchmark to a synthetic adapter.
-        if (debugMode) ncurses::buildBenchRows(catalog, detectBenchmarkGpus(), cpu);
-        else ncurses::buildBenchRows(catalog, inventory, cpu);
+        const auto populate = [&](const GpuInventory& devices) {
+          for (auto category : bench::categories) ncurses::buildBenchRows(catalog, devices, cpu, category);
+        };
+        if (debugMode) populate(detectBenchmarkGpus());
+        else populate(inventory);
       } catch (...) {
         catalog.devices.clear();
       }
       {
         std::lock_guard lock(stateMutex);
         view.devices = std::move(catalog.devices);
-        view.selected = catalog.selected;
+        view.selected = {};
         view.detecting = false;
+        handleBenchCommand(view, Command::None);
       }
       redraw();
     });
@@ -813,7 +820,7 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     if (state.screen == Screen::Processes || state.editingSettings() || state.screen == Screen::CustomPicker ||
         cmd == Command::NavHelp || cmd == Command::NavHardware || cmd == Command::NavBenchmarks ||
         cmd == Command::NavConfig || cmd == Command::NavProcesses || cmd == Command::Back ||
-        state.screen == Screen::Help || state.screen == Screen::Timelines || state.screen == Screen::Llm ||
+        state.screen == Screen::Help || state.screen == Screen::Timelines || isInferenceDashboard(state.screen) ||
         isCustomDashboard(state.screen)) {
       const auto size = ftxui::Terminal::Size();
       const auto previousRefresh = cfg.refreshMs;
@@ -837,8 +844,8 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
     }
     
     if (state.screen == Screen::Benchmarks) {
-      if (state.benchmarks.detecting) return true;
-      if (cmd == Command::Activate || cmd == Command::BenchRunAll) {
+      if ((cmd == Command::Activate && !state.benchmarks.categoryFocus) || cmd == Command::BenchRunAll) {
+        if (state.benchmarks.detecting) return true;
         ncurses::benchRun(benchThread, state.benchmarks, cmd == Command::BenchRunAll, redraw);
       } else if (cmd == Command::BenchReport) {
         ncurses::benchGenerateHtmlReport(state);
@@ -891,6 +898,10 @@ int FtxuiUi::run(Config& cfg, bool debugMode, const std::filesystem::path& viewF
         std::lock_guard lock(stateMutex);
         refresh = cfg.refreshMs;
         request.showProcesses = state.screen == Screen::Processes && !state.processes.paused;
+        if (state.screen == Screen::MemoryMap && !state.llmFrozen) {
+          for (const auto& server : state.latest.inference)
+            if (server.pid > 0) request.memoryServers.emplace(server.pid, server.startTicks);
+        }
         if (isCustomDashboard(state.dashboard())) {
           if (const auto view = activeCustomView(state, state.editingSettings() ? state.draft : cfg)) {
             request.cpuRows = view->cpuProcessRows;

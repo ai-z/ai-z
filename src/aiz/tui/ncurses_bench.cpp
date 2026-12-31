@@ -18,6 +18,7 @@ BenchEntry::BenchEntry(BenchSpec test) : spec(std::move(test)), title(spec.title
 bool BenchmarkView::canExport() const {
   if (active) return false;
   for (const auto& device : devices) {
+    if (device.category != category) continue;
     for (const auto& test : device.tests) {
       if (test.result) return true;
     }
@@ -41,6 +42,7 @@ void benchRun(std::jthread& worker, BenchmarkView& view, bool all, std::function
   // Count actual calls, including folded devices. PCIe RX/TX share one call.
   std::vector<BenchCursor> queue;
   for (int d = 0; d < static_cast<int>(view.devices.size()); ++d) {
+    if (view.devices[d].category != view.category) continue;
     auto& tests = view.devices[d].tests;
     for (int i = 0; i < static_cast<int>(tests.size()); ++i) {
       const BenchCursor cursor{d, i};
@@ -103,6 +105,7 @@ std::optional<std::string> benchGenerateHtmlReport(TuiState& state) {
       return std::nullopt;
     }
     for (const auto& device : view.devices) {
+      if (device.category != view.category) continue;
       bool header = false;
       for (const auto& test : device.tests) {
         if (!test.result) continue;
@@ -110,8 +113,8 @@ std::optional<std::string> benchGenerateHtmlReport(TuiState& state) {
           rows.push_back({device.label + " - " + device.name, true, {}});
           header = true;
         }
-        const auto& r = *test.result;
-        rows.push_back({test.title, false, r.ok ? r.summary : "FAIL: " + r.summary});
+        BenchMeasurement m{test.spec.metric, test.spec.backend, test.spec.version, test.available, *test.result};
+        rows.push_back({test.title, false, m.displayText(), std::move(m)});
       }
     }
   }

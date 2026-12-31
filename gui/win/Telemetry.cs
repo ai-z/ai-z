@@ -74,7 +74,8 @@ internal sealed class Telemetry : SafeHandleZeroOrMinusOneIsInvalid
     }
     [DllImport(Library)] private static extern IntPtr aiz_processes(Telemetry engine);
     [DllImport(Library)] private static extern IntPtr aiz_hardware();
-    [DllImport(Library, EntryPoint = "aiz_run_benchmarks")] internal static extern int RunBenchmarks();
+    [DllImport(Library, EntryPoint = "aiz_run_benchmark_category")]
+    internal static extern int RunBenchmarks([MarshalAs(UnmanagedType.LPUTF8Str)] string category);
     [DllImport(Library)] private static extern IntPtr aiz_inference(Telemetry engine,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string endpoint);
     [DllImport(Library)] private static extern void aiz_free(IntPtr p);

@@ -22,7 +22,7 @@ cmake --build build --parallel 4 --config Release
 ```
 
 - `AI_Z_ENABLE_AMD_SMI` 检查是否有兼容的 `amd_smi/amdsmi.h`。运行时会加载主版本匹配的 `libamd_smi.so`。
-- `AI_Z_ENABLE_HIP` 即使在构建机没有 ROCm 开发头文件时也会加入 **ROCm** 测试列。PCIe 使用 `libamdhip64.so`。算术和显存测试还需要匹配的 `libhiprtc.so`。GEMM 行使用 HIP 运行库目录下的 `librocblas.so`，无需 HIPRTC。
+- `AI_Z_ENABLE_HIP` 即使在构建机没有 ROCm 开发头文件时也会加入 **ROCm** 测试列。主机传输使用 `libamdhip64.so`。算术和显存测试还需要匹配的 `libhiprtc.so`。GEMM 行使用 HIP 运行库目录下的 `librocblas.so`，无需 HIPRTC。
 
 没有 ROCm 也能启动程序。HIP 加载器会检查绝对路径前缀 `ROCM_PATH`、系统库搜索路径和 `/opt/rocm/lib`。基准测试、Linux 监控和进程统计均可不装 AMD SMI 头文件。
 
@@ -96,9 +96,9 @@ GPU 活动率需要两个有效样本。AI-Z 根据图形和计算引擎时间�
 
 OpenCL 单独成列。Linux 构建可用 ROCm 的 OpenCL 头文件。系统 OpenCL 加载器找不到平台时，AI-Z 还会在 ROCm 库目录及其 `opencl` 子目录查找 AMD 独立库 `libamdocl64.so`。显式选择的 ICD 优先。
 
-PCIe 测试主动双向复制页锁定内存，并核对返回的字节。RX 为主机到 GPU，TX 为 GPU 到主机。即使 Radeon AI PRO R9700 不提供实时 PCIe 流量计数器也可运行。测试会产生流量，可能与其他负载竞争。
+主机传输测试双向复制页锁定内存，并核对返回的字节。RX 为主机到 GPU，TX 为 GPU 到主机。即使 Radeon AI PRO R9700 不提供实时 PCIe 流量计数器也可运行。测试会产生流量，可能与其他负载竞争。
 
-VRAM Read、Write 和 Copy 在 GPU 上使用 256 MiB 缓冲区。Read 和 Write 各计一遍数据，Copy 计入从一个缓冲区读取和向另一个写入的字节。AI-Z 用 HIP 事件计时，运行后检查样本值。
+VRAM Read、Write 和 Copy 优先在 GPU 上使用 256 MiB 缓冲区。如果无法分配整组缓冲区，HIP 将缩至 128 MiB 重试。Read 和 Write 各计一遍数据，Copy 计入从一个缓冲区读取和向另一个写入的字节。AI-Z 用 HIP 事件计时，运行后检查样本值。
 
 FP16、FP32 和 FP64 测量融合乘加吞吐量。INT4 和 INT8 使用打包有符号点积。编译器无法生成打包指令时，回退到解包各分量的实现，并标星号。乘法和加法分开计数。微基准测试排除编译和预热，验证计算结果。实测内核吞吐量可能不同于矩阵硬件峰值或模型推理速度。
 

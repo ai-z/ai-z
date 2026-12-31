@@ -34,15 +34,15 @@ A GPU with native INT4 matrix hardware can still show a starred INT4 shader resu
 
 AI-Z checks the first and last outputs and two evenly spaced interior outputs from the last arithmetic dispatch against CPU calculations. Integer results must match exactly. Floating-point checks allow small rounding differences. For FP64 the kernel reports the residual lost when rounding to FP32, which helps catch a kernel accidentally running in single precision.
 
-For FP16 on Level Zero, OpenCL and Vulkan, an extra untimed dispatch uses a multiplier of `1 + 2⁻¹⁰`. Its first checksum must match binary16 rounding to nearest-even or toward zero. This catches accidental FP32 arithmetic that would pass the regular integer-valued check.
+Before the last timed batch of each GPU arithmetic, VRAM or GEMM test, AI-Z overwrites the first output word. The final batch must replace it to pass verification. Every FP16 arithmetic backend also runs an untimed dispatch with a multiplier of `1 + 2⁻¹⁰`. Its first checksum must match binary16 rounding to nearest-even or toward zero.
 
 ## GPU matrix multiplication
 
 Each GEMM dispatch computes `C = A × B` for two **2048 × 2048** matrices already on the device. FP16 and BF16 inputs use FP32 accumulation and output. Signed INT8 inputs use INT32 accumulation and output. Each dispatch counts `2 × 2048³` operations. Input generation, packing, transfers and result checks are outside the timed batches.
 
-Level Zero uses tiled subgroup matrix multiply-accumulate kernels for SIMD8 or SIMD16. CUDA calls `cublasGemmEx` and ROCm calls `rocblas_gemm_ex` using column-major inputs. All paths use the same deterministic, nonuniform signed values. AI-Z checks 144 output positions, including tile boundaries, against CPU dot products. Small integer inputs keep the reference exactly representable at all three precisions.
+Level Zero uses SIMD8 or SIMD16 subgroup matrix instructions. CUDA calls `cublasGemmEx` and ROCm calls `rocblas_gemm_ex`. For CUDA INT8, AI-Z stores A transposed before upload and requests the cuBLAS TN layout. The logical product stays the same. The result records the layout and the cuBLAS version when available.
 
-The warmup and five-batch median follow the arithmetic tests. Level Zero sums individual GPU kernel timestamps. CUDA and ROCm use event pairs around each batch. Kernel tuning, matrix size and library algorithm selection can all affect results. These numbers describe this workload and may differ from peak matrix throughput.
+All backends use device timestamps spanning the queued batch, including gaps between dispatches. AI-Z compares 144 output positions, including tile boundaries, with CPU dot products. One floating-point output must equal `64 × 64 + 1 = 4097`. An accumulator rounded to binary16 cannot represent that value.
 
 ## VRAM bandwidth
 
@@ -58,19 +58,21 @@ AI-Z divides counted bytes by elapsed seconds and then by one billion for decima
 
 After timing, AI-Z verifies sample values or checksums at the beginning, middle and end. The result is effective bandwidth. Caches, access patterns and competing workloads affect it. Integrated GPUs may use shared system RAM.
 
-## PCIe transfers
+<a id="pcie-transfers"></a>
 
-The PCIe test copies data from host memory to the GPU (**RX**) and back (**TX**), timing each direction separately. CUDA and Level Zero each use a 256 MiB pinned host allocation, two warmup transfers and ten timed transfers per direction. ROCm uses a 32 MiB pinned buffer with one warmup and sixteen timed transfers per direction. Vulkan and OpenCL each use a 256 MiB buffer, two warmups and ten timed transfers per direction. CUDA and OpenCL use device events. Level Zero, ROCm and Vulkan use elapsed host time through completion. Vulkan prefers a dedicated transfer queue, then a compute queue, then a graphics queue.
+## Host transfers
 
-After upload warmup, AI-Z writes a distinct marker to every page. It clears the host buffer after download warmup and checks every returned byte after timing. The PCIe test is unavailable for GPUs the backend identifies as integrated or sharing host memory.
+The host-transfer test measures each direction separately using elapsed host time from batch submission through completion. CUDA and Level Zero use 256 MiB of pinned host memory, Vulkan uses host-visible coherent memory, and OpenCL uses pageable memory. These backends warm up twice and time ten 256 MiB copies per direction. ROCm warms up once and times sixteen 32 MiB pinned transfers. Each result records the size, copy count, memory type and timer.
 
-This test generates traffic and can work even if the driver has no live PCIe counters. Compare its result with [link capacity](custom-views/index.md#pcie-readings) per direction. VRAM Copy keeps the buffers on the device and can produce much larger numbers.
+After upload warmup, AI-Z writes a distinct marker to every page. It clears the host buffer after download warmup and checks every returned byte after timing. The host-transfer rows skip GPUs the backend identifies as integrated or sharing host memory.
+
+The measured path depends on how the host and GPU are connected. For a PCIe device, compare each direction with its [link capacity](custom-views/index.md#pcie-readings). The test also works on separate-memory devices with another interconnect.
 
 ## CPU tests
 
 **Memory bandwidth** uses one thread. After warmup it calls `memcpy` ten times on 128 MiB, counts both reads and writes, and compares the final buffers. It runs independently of ONNX Runtime.
 
-**ONNX FP32 MatMul** multiplies two 512 × 512 matrices of ones using ONNX Runtime on the CPU. AI-Z checks the first output of a warmup run against 512, then times 20 calls. It counts `2 × 512³` operations per call.
+**ONNX FP32 MatMul** multiplies two nonuniform 512 × 512 matrices using the default ONNX Runtime CPU thread settings. After warmup, AI-Z changes a checked input and measures five batches of four calls. It reports the median and spread. After each batch it verifies the final tensor’s type, dimensions and 25 reference dot products. Each call counts `2 × 512³` operations.
 
 ## Source code
 

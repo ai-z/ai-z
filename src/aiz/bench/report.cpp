@@ -3,22 +3,25 @@
 #include <aiz/bench/bench.h>
 #include "benchmark_metric.h"
 #include "benchmark_runner.h"
+#include "measurement_fields.h"
 #include "gpu_benchmarks.h"
 #include "../metrics/gpu_inventory.h"
 #include <aiz/hw/hardware_info.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <iomanip>
+#include <limits>
+#include <locale>
 #include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace aiz {
@@ -72,15 +75,13 @@ static std::string reportDirectory() {
   return home && *home ? home : ".";
 }
 
-static std::optional<std::string> writeReportIn(const std::string& directory,
-                                               const std::vector<BenchReportRow>& rows,
-                                               const std::vector<std::string>& hwLines) {
-  const auto now = std::chrono::system_clock::now();
-  const std::time_t nowT = std::chrono::system_clock::to_time_t(now);
-  const std::string stamp = formatTimestamp(nowT, "%Y%m%d-%H%M%S");
-  const std::string stampHuman = formatTimestamp(nowT, "%Y-%m-%d %H:%M:%S");
+std::string bench::renderReport(const std::vector<BenchReportRow>& rows,
+                                const std::vector<std::string>& hwLines, std::time_t generated) {
+  const std::string stampHuman = formatTimestamp(generated, "%Y-%m-%d %H:%M:%S");
 
   std::ostringstream out;
+  out.imbue(std::locale::classic());
+  out << std::boolalpha << std::setprecision(std::numeric_limits<double>::max_digits10);
   out << "<!doctype html>\n";
   out << "<html lang=\"en\">\n<head>\n";
   out << "<meta charset=\"utf-8\"/>\n";
@@ -111,7 +112,16 @@ static std::optional<std::string> writeReportIn(const std::string& directory,
       result = "--";
       if (row.measurement) result += std::string(" ") + bench::describe(row.measurement->metric).unit();
     }
-    out << "<tr><td>" << escapeHtml(row.title) << "</td><td class=\"result\">" << htmlFromResult(result)
+    out << "<tr";
+    if (row.measurement) {
+      bench::measurementFields(*row.measurement, [&](const char* key, const auto& value) {
+        out << " data-" << key << "=\"";
+        if constexpr (std::is_arithmetic_v<std::decay_t<decltype(value)>>) out << value;
+        else out << escapeHtml(value);
+        out << '"';
+      });
+    }
+    out << "><td>" << escapeHtml(row.title) << "</td><td class=\"result\">" << htmlFromResult(result)
         << "</td></tr>\n";
   }
 
@@ -129,9 +139,17 @@ static std::optional<std::string> writeReportIn(const std::string& directory,
   }
 
   out << "</body>\n</html>\n";
-  if (!out) return std::nullopt;
+  return out ? out.str() : std::string{};
+}
 
-  return bench::saveReport(directory + "/ai-z-bench-" + stamp, out.str());
+static std::optional<std::string> writeReportIn(const std::string& directory,
+                                               const std::vector<BenchReportRow>& rows,
+                                               const std::vector<std::string>& hwLines) {
+  const auto now = std::time(nullptr);
+  auto contents = bench::renderReport(rows, hwLines, now);
+  if (contents.empty()) return std::nullopt;
+  const auto stamp = formatTimestamp(now, "%Y%m%d-%H%M%S");
+  return bench::saveReport(directory + "/ai-z-bench-" + stamp, contents);
 }
 
 std::optional<std::string> writeBenchmarkReport(const std::vector<BenchReportRow>& rows,
@@ -139,28 +157,38 @@ std::optional<std::string> writeBenchmarkReport(const std::vector<BenchReportRow
   return writeReportIn(reportDirectory(), rows, hwLines);
 }
 
-std::optional<std::string> bench::saveReport(const std::string& prefix, const std::string& contents) {
-  // Exclusive creation also protects exports from concurrent AI-Z processes.
-  for (unsigned suffix = 0; ; ++suffix) {
-    const auto path = prefix + (suffix ? "-" + std::to_string(suffix) : "") + ".html";
-    auto* file = std::fopen(path.c_str(), "wbx");
-    if (!file) {
-      if (errno == EEXIST) continue;
-      return std::nullopt;
-    }
-    const auto written = std::fwrite(contents.data(), 1, contents.size(), file);
-    if (std::fclose(file) || written != contents.size()) {
-      std::remove(path.c_str());
-      return std::nullopt;
-    }
-    return path;
+void bench::writeNewReport(const std::filesystem::path& path, const std::string& contents) {
+#if defined(_WIN32)
+  auto* file = _wfopen(path.c_str(), L"wbx");
+#else
+  auto* file = std::fopen(path.c_str(), "wbx");
+#endif
+  if (!file) throw std::filesystem::filesystem_error("create report", path, {errno, std::generic_category()});
+  const auto written = std::fwrite(contents.data(), 1, contents.size(), file);
+  if (std::fclose(file) || written != contents.size()) {
+    const auto error = std::error_code(errno ? errno : EIO, std::generic_category());
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    throw std::filesystem::filesystem_error("write report", path, error);
   }
 }
 
-std::optional<BenchReport> bench::runReportIn(const std::string& directory, ProgressCallback progress) {
+std::optional<std::string> bench::saveReport(const std::string& prefix, const std::string& contents) {
+  for (unsigned suffix = 0; ; ++suffix) {
+    const auto path = prefix + (suffix ? "-" + std::to_string(suffix) : "") + ".html";
+    try {
+      writeNewReport(path, contents);
+      return path;
+    } catch (const std::filesystem::filesystem_error& error) {
+      if (error.code() != std::errc::file_exists) return {};
+    }
+  }
+}
+
+std::optional<BenchReport> bench::runReportIn(const std::string& directory, ProgressCallback progress, BenchCategory category) {
   const HardwareInfo hw = HardwareInfo::probe();
   const auto inventory = detectBenchmarkGpus();
-  const auto devices = catalog(inventory, hw.cpuName);
+  const auto devices = catalog(inventory, hw.cpuName, category);
   std::size_t total = 0;
   for (const auto& device : devices) total += device.tests.size();
   std::size_t current = 0;

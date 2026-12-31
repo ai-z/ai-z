@@ -18,6 +18,13 @@ namespace vram = bench::vram;
 namespace matrix = bench::matrix;
 namespace spv = bench::ze_spv;
 
+// SPIR-V stores the minor in bits 8..15. Level Zero uses the low 16 bits.
+constexpr uint32_t moduleVersion(std::span<const uint32_t> code) {
+  const auto word = code[1];
+  return (word & 0x00ff0000u) | ((word >> 8) & 0xffu);
+}
+static_assert(moduleVersion(spv::int8) == 0x10004 && moduleVersion(spv::dot8) == 0x10004);
+
 // The core driver API and Sysman have separate entry points and handles.
 struct Api {
 #if defined(AI_Z_PLATFORM_WINDOWS)
@@ -48,6 +55,13 @@ struct Api {
   ZE_FN(ContextCreate);
   ZE_FN(ContextDestroy);
   ZE_FN(CommandListCreateImmediate);
+  ZE_FN(CommandQueueCreate);
+  ZE_FN(CommandQueueDestroy);
+  ZE_FN(CommandQueueExecuteCommandLists);
+  ZE_FN(CommandListCreate);
+  ZE_FN(CommandListReset);
+  ZE_FN(CommandListClose);
+  ZE_FN(CommandListAppendBarrier);
   ZE_FN(CommandListDestroy);
   ZE_FN(CommandListAppendMemoryCopy);
   ZE_FN(CommandListAppendLaunchKernel);
@@ -87,6 +101,7 @@ struct Device {
   std::string version{};
   unsigned compute = bench::noGpu, copy = bench::noGpu;
   bool fp16{}, fp64{}, dot{};
+  uint32_t spirvVersion{};
   unsigned matrixWidth{};
 };
 
@@ -160,7 +175,9 @@ struct Inventory {
         if (!api.DeviceGetModuleProperties(handle, &module)) {
           device.fp16 = module.flags & ZE_DEVICE_MODULE_FLAG_FP16;
           device.fp64 = module.flags & ZE_DEVICE_MODULE_FLAG_FP64;
-          device.dot = (module.flags & ZE_DEVICE_MODULE_FLAG_DP4A) || (dp.flags & 1);
+          device.spirvVersion = module.spirvVersionSupported;
+          device.dot = ((module.flags & ZE_DEVICE_MODULE_FLAG_DP4A) || (dp.flags & 1)) &&
+                       device.spirvVersion >= moduleVersion(spv::dot8);
           auto compute = zeInfo<ze_device_compute_properties_t>(ZE_STRUCTURE_TYPE_DEVICE_COMPUTE_PROPERTIES);
           if ((dp.flags & 2) && !api.DeviceGetComputeProperties(handle, &compute)) {
             // Xe-HPG uses SIMD8 DPAS. Xe-HPC and Xe2 use SIMD16.
@@ -199,27 +216,54 @@ Code moduleFor(const Device& device, BenchMetric metric) {
   }
 }
 
-// Synchronous immediate lists keep command completion and resource lifetime
-// local to this measurement. Only GPU event timestamps enter kernel rates.
+// Copies use a synchronous immediate list. Submit each timed kernel batch
+// as one regular list and read its two endpoint timestamps after completion.
 struct Run {
   const Api& api;
   const Device& device;
   ze_context_handle_t context{};
   ze_command_list_handle_t list{};
+  ze_command_list_handle_t batch{};
+  ze_command_queue_handle_t batchQueue{};
   ze_module_handle_t module{};
   ze_kernel_handle_t kernel{};
   ze_event_pool_handle_t pool{};
-  ze_event_handle_t event{};
+  std::array<ze_event_handle_t, 2> events{};
   void *a{}, *b{}, *c{};
+  bool nativeDot{};
 
   ~Run() {
+    if (batch) api.CommandListDestroy(batch);
+    if (batchQueue) api.CommandQueueDestroy(batchQueue);
     if (list) api.CommandListDestroy(list);
-    if (event) api.EventDestroy(event);
+    for (auto event : events) if (event) api.EventDestroy(event);
     if (pool) api.EventPoolDestroy(pool);
     if (kernel) api.KernelDestroy(kernel);
     if (module) api.ModuleDestroy(module);
     for (auto ptr : {a, b, c}) if (ptr) api.MemFree(context, ptr);
     if (context) api.ContextDestroy(context);
+  }
+
+  bool loadModule(Code code, bool allowFallback = false) {
+    auto binary = zeInfo<ze_module_desc_t>(ZE_STRUCTURE_TYPE_MODULE_DESC);
+    binary.format = ZE_MODULE_FORMAT_IL_SPIRV;
+    binary.inputSize = code.size_bytes();
+    binary.pInputModule = reinterpret_cast<const uint8_t*>(code.data());
+    ze_module_build_log_handle_t log{};
+    const auto status = api.ModuleCreate(context, device.handle, &binary, &module, &log);
+    const bool retry = allowFallback &&
+        (status == ZE_RESULT_ERROR_MODULE_BUILD_FAILURE || status == ZE_RESULT_ERROR_UNSUPPORTED_FEATURE);
+    if (log) {
+      char message[4096]{};
+      size_t size = sizeof(message);
+      if (status && !retry) api.ModuleBuildLogGetString(log, &size, message);
+      api.ModuleBuildLogDestroy(log);
+      message[sizeof(message)-1] = 0;
+      if (status && message[0]) throw std::runtime_error(std::string("Level Zero module: ") + message);
+    }
+    if (retry) return false;
+    check(status, "module creation");
+    return true;
   }
 
   void init(BenchMetric metric) {
@@ -229,35 +273,31 @@ struct Run {
     queue.ordinal = metric == BenchMetric::Pcie ? device.copy : device.compute;
     queue.mode = ZE_COMMAND_QUEUE_MODE_SYNCHRONOUS;
     check(api.CommandListCreateImmediate(context, device.handle, &queue, &list), "immediate queue");
+    check(api.CommandQueueCreate(context, device.handle, &queue, &batchQueue), "batch queue");
+    auto commands = zeInfo<ze_command_list_desc_t>(ZE_STRUCTURE_TYPE_COMMAND_LIST_DESC);
+    commands.commandQueueGroupOrdinal = queue.ordinal;
+    check(api.CommandListCreate(context, device.handle, &commands, &batch), "batch list");
     if (metric == BenchMetric::Pcie) return;
-    const auto code = moduleFor(device, metric);
-    auto binary = zeInfo<ze_module_desc_t>(ZE_STRUCTURE_TYPE_MODULE_DESC);
-    binary.format = ZE_MODULE_FORMAT_IL_SPIRV;
-    binary.inputSize = code.size_bytes();
-    binary.pInputModule = reinterpret_cast<const uint8_t*>(code.data());
-    ze_module_build_log_handle_t log{};
-    const auto status = api.ModuleCreate(context, device.handle, &binary, &module, &log);
-    if (log) {
-      char message[4096]{};
-      size_t size = sizeof(message);
-      if (status) api.ModuleBuildLogGetString(log, &size, message);
-      api.ModuleBuildLogDestroy(log);
-      message[sizeof(message)-1] = 0;
-      if (status && message[0]) throw std::runtime_error(std::string("Level Zero module: ") + message);
+    nativeDot = metric == BenchMetric::Int8 && device.dot;
+    if (!loadModule(moduleFor(device, metric), nativeDot)) {
+      nativeDot = false;
+      loadModule(spv::int8);
     }
-    check(status, "module creation");
     auto entry = zeInfo<ze_kernel_desc_t>(ZE_STRUCTURE_TYPE_KERNEL_DESC);
     entry.pKernelName = matrix::isGemm(metric) ? "gemm" : vram::isMemory(metric) ? "bandwidth" : "compute";
     check(api.KernelCreate(module, &entry, &kernel), "kernel creation");
     check(api.KernelSetGroupSize(kernel, 128, 1, 1), "group size");
-    auto events = zeInfo<ze_event_pool_desc_t>(ZE_STRUCTURE_TYPE_EVENT_POOL_DESC);
-    events.flags = ZE_EVENT_POOL_FLAG_HOST_VISIBLE | ZE_EVENT_POOL_FLAG_KERNEL_TIMESTAMP;
-    events.count = 1;
+    auto poolDesc = zeInfo<ze_event_pool_desc_t>(ZE_STRUCTURE_TYPE_EVENT_POOL_DESC);
+    poolDesc.flags = ZE_EVENT_POOL_FLAG_HOST_VISIBLE | ZE_EVENT_POOL_FLAG_KERNEL_TIMESTAMP;
+    poolDesc.count = events.size();
     auto handle = device.handle;
-    check(api.EventPoolCreate(context, &events, 1, &handle, &pool), "timestamp pool");
+    check(api.EventPoolCreate(context, &poolDesc, 1, &handle, &pool), "timestamp pool");
     auto signal = zeInfo<ze_event_desc_t>(ZE_STRUCTURE_TYPE_EVENT_DESC);
     signal.signal = ZE_EVENT_SCOPE_FLAG_HOST;
-    check(api.EventCreate(pool, &signal, &event), "timestamp event");
+    for (unsigned i = 0; i < events.size(); ++i) {
+      signal.index = i;
+      check(api.EventCreate(pool, &signal, &events[i]), "timestamp event");
+    }
   }
 
   void alloc(void*& ptr, size_t bytes) {
@@ -269,28 +309,36 @@ struct Run {
     check(api.CommandListAppendMemoryCopy(list, dst, src, bytes, nullptr, 0, nullptr), "copy");
   }
 
+  void executeBatch() {
+    check(api.CommandQueueExecuteCommandLists(batchQueue, 1, &batch, nullptr), "batch execution");
+  }
+
   template <class T>
   void arg(unsigned index, const T& value) {
     check(api.KernelSetArgumentValue(kernel, index, sizeof(value), &value), "argument");
   }
 
-  bench::KernelTiming measure(unsigned items) {
+  bench::KernelTiming measure(unsigned items, void* destination) {
     const ze_group_count_t groups{items / 128, 1, 1};
     const auto& p = device.properties;
     const auto mask = UINT64_MAX >> (64 - p.kernelTimestampValidBits);
     return bench::measureKernels([&](int dispatches) {
-      double total = 0;
+      check(api.CommandListReset(batch), "batch reset");
       for (int i = 0; i < dispatches; ++i) {
-        check(api.CommandListAppendLaunchKernel(list, kernel, &groups, event, 0, nullptr), "launch");
-        ze_kernel_timestamp_result_t time{};
-        check(api.EventQueryKernelTimestamp(event, &time), "timestamp");
-        check(api.EventHostReset(event), "event reset");
-        const auto ticks = (time.global.kernelEnd - time.global.kernelStart) & mask;
-        if (!ticks) return 0.0;
-        // ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES_1_2 reports ticks per second.
-        total += static_cast<double>(ticks) / p.timerResolution;
+        if (i) check(api.CommandListAppendBarrier(batch, nullptr, 0, nullptr), "dispatch barrier");
+        const auto event = i == 0 ? events.front() : i == dispatches - 1 ? events.back() : nullptr;
+        check(api.CommandListAppendLaunchKernel(batch, kernel, &groups, event, 0, nullptr), "launch");
       }
-      return total;
+      check(api.CommandListClose(batch), "batch close");
+      executeBatch();
+      ze_kernel_timestamp_result_t first{}, last{};
+      check(api.EventQueryKernelTimestamp(events.front(), &first), "first timestamp");
+      check(api.EventQueryKernelTimestamp(events.back(), &last), "last timestamp");
+      for (auto event : events) check(api.EventHostReset(event), "event reset");
+      const auto ticks = (last.global.kernelEnd - first.global.kernelStart) & mask;
+      return static_cast<double>(ticks) / p.timerResolution;
+    }, [&] {
+      copy(destination, &bench::unwritten, sizeof(bench::unwritten));
     });
   }
 
@@ -308,12 +356,12 @@ struct Run {
     }
     arg(1, bench::iterations);
     arg(2, bench::multiplier(metric));
-    const auto timing = measure(bench::workItems);
+    const auto timing = measure(bench::workItems, a);
     bench::Sample samples{};
     for (unsigned i = 0; i < samples.size(); ++i)
       copy(&samples[i], static_cast<uint32_t*>(a) + bench::sampleId(i), sizeof(uint32_t));
     return bench::computeResult(metric, timing, samples,
-                                metric == BenchMetric::Int4 || (metric == BenchMetric::Int8 && !device.dot));
+                                metric == BenchMetric::Int4 || (metric == BenchMetric::Int8 && !nativeDot));
   }
 
   BenchResult memory(BenchMetric metric) {
@@ -329,7 +377,7 @@ struct Run {
       check(api.CommandListAppendLaunchKernel(list, kernel, &groups, nullptr, 0, nullptr), "initialization");
     }
     arg(2, plan.mode);
-    const auto timing = measure(bench::workItems);
+    const auto timing = measure(bench::workItems, plan.mode == vram::write ? a : b);
     vram::Samples samples{};
     const auto* src = static_cast<uint8_t*>(plan.mode == vram::write ? a : b);
     for (unsigned i = 0; i < samples.size(); ++i)
@@ -350,7 +398,7 @@ struct Run {
     arg(2, c);
     arg(3, plan.n);
     arg(4, plan.steps());
-    const auto timing = measure(plan.items);
+    const auto timing = measure(plan.items, c);
     return plan.result(timing, [&](unsigned offset) {
       uint32_t bits{};
       copy(&bits, static_cast<uint32_t*>(c) + offset, sizeof(bits));
@@ -364,25 +412,34 @@ struct Run {
     auto host = zeInfo<ze_host_mem_alloc_desc_t>(ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC);
     check(api.MemAllocHost(context, &host, bytes, 4096, &b), "host allocation");
     std::memset(b, 0, bytes);
+    constexpr int iters = 10;
     auto measureCopy = [&](bool upload) {
       auto once = [&] { copy(upload ? a : b, upload ? b : a, bytes); };
       once();
       once();
       if (upload) bench::prepareTransfer(b, bytes);
       else std::memset(b, 0, bytes);
+      check(api.CommandListReset(batch), "batch reset");
+      for (int i = 0; i < iters; ++i) {
+        if (i) check(api.CommandListAppendBarrier(batch, nullptr, 0, nullptr), "copy barrier");
+        check(api.CommandListAppendMemoryCopy(batch, upload ? a : b, upload ? b : a, bytes, nullptr, 0, nullptr),
+              "batch copy");
+      }
+      check(api.CommandListClose(batch), "batch close");
       using Clock = std::chrono::steady_clock;
       const auto start = Clock::now();
-      for (int i = 0; i < 10; ++i) once();
+      executeBatch();
       const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
       if (seconds <= 0) throw std::runtime_error("Invalid transfer timing");
-      return 10.0 * bytes / seconds / 1e9;
+      return double(iters) * bytes / seconds / 1e9;
     };
     const double rx = measureCopy(true);
     const double tx = measureCopy(false);
     if (!bench::verifyTransfer(b, bytes)) return {false, "Level Zero transfer verification failed"};
+    const auto workload = bench::transferWorkload(bytes, iters, "pinned");
     std::ostringstream out;
-    out << std::fixed << std::setprecision(2) << "RX: " << rx << " GB/s, TX: " << tx << " GB/s";
-    return {true, out.str(), rx, tx};
+    out << std::fixed << std::setprecision(2) << "RX: " << rx << " GB/s, TX: " << tx << " GB/s (" << workload << ")";
+    return {true, out.str(), rx, tx, false, workload};
   }
 };
 
@@ -396,7 +453,7 @@ public:
       : api(api), device(device), metric(metric) {}
 
   std::string name() const override {
-    return std::string("oneAPI Level Zero ") + (metric == BenchMetric::Pcie ? "PCIe bandwidth" : bench::metricName(metric));
+    return std::string("oneAPI Level Zero ") + bench::metricName(metric);
   }
   bool isAvailable() const override { return unavailableReason().empty(); }
   std::string unavailableReason() const override {
@@ -415,6 +472,9 @@ public:
     if (matrix::isGemm(metric) && !device->matrixWidth) return "Intel matrix instructions unavailable";
     if ((metric == BenchMetric::Fp16 || metric == BenchMetric::GemmFp16) && !device->fp16) return "FP16 unsupported";
     if (metric == BenchMetric::Fp64 && !device->fp64) return "FP64 unsupported";
+    const auto required = moduleVersion(moduleFor(*device, metric));
+    if (device->spirvVersion < required)
+      return "Kernel requires SPIR-V " + std::to_string(required >> 16) + "." + std::to_string(required & 0xffff);
     return {};
   }
 

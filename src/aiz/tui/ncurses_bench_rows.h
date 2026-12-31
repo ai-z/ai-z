@@ -5,7 +5,7 @@
 
 namespace aiz::ncurses {
 
-void buildBenchRows(BenchmarkView& view, const GpuInventory& inventory, const std::string& cpuName);
-std::string runBenchmarkTable();
+void buildBenchRows(BenchmarkView& view, const GpuInventory& inventory, const std::string& cpuName, BenchCategory category);
+int printBenchmarkTable(BenchCategory category = BenchCategory::Basic);
 
 }  // namespace aiz::ncurses

@@ -13,6 +13,7 @@ Run `ai-z` alongside a workload. Start with **System Overview** to see what is b
 | **3** | DMON | Follow GPU samples over time. Use **←** and **→** for columns and **↑** and **↓** for history. |
 | **4** | Custom | Choose H. Bars or an installed [custom view](custom-views/index.md). Set the default under **F4 → Appearance**. |
 | **6** | LLM | Follow generation and prefill rates, KV cache usage, queue depth and latency for one server. |
+| **7** | Memory Map | Compare RAM and VRAM with model allocations, KV cache and layer placement. |
 
 **F2** opens [Hardware](hardware.md), **F3** opens [Benchmarks](benchmarks.md), **F4** opens Config and **F5** opens [Processes](processes.md). Use **Esc** to back out of a panel.
 
@@ -49,6 +50,20 @@ Each chart scrolls one whole column at a time. The newest column can still chang
 **Latency** shows the server's cumulative means for time to first token, inter-token delay, queue wait and end-to-end request duration. Compare a growing queue with cache usage and the preemption count. The totals and means cover the server's reporting period, including requests before AI-Z started. A dash means the source has no reading.
 
 Ollama provides loaded model information only. To connect to a container with a published port or a remote server, use a trusted base URL. On Linux, enter it under **F4 → Inference** and press **S** to save. In the Windows desktop app, open **Inference**, enter the URL in **Inference endpoint** and select **Connect**. See [inference sources and logs](custom-views/index.md#llm-inference) for endpoints and counters.
+
+## Inspect model memory
+
+Press **7** in the Linux dashboard. Try `ai-z --debug` to watch a simulated model unload and reload. **←** and **→** select a server, **Space** pauses the display and **↑** and **↓** scroll. Memory Map and LLM share the server selection and pause state.
+
+**Local RAM / VRAM** follows the machine running AI-Z. **Tab** filters its GPU rows. For a detected local server, the **PID** column shows resident RAM and per-GPU VRAM where available. A dash means the reading is unavailable. Separate worker processes have their own PIDs.
+
+When Radiance exports fleet metrics, **Model memory** shows each model's VRAM per GPU, weights read directly from host memory, serving or parking status, and load and unload counts. The bars share a scale across models. KV capacity is a separate limit.
+
+For llama.cpp, start `llama-server` with `--log-file llama.log`. Add `--verbose` to request individual layer assignments. Press **V** to check **Read inference logs** or set **Inference log path**, then **S** to save. See [settings and logs](custom-views/index.md#settings-and-logs) for discovery limits.
+
+- **Logged buffers** compares weights, KV cache, compute and output buffers on one scale. Backend names come from the server. A mapped file can occupy less resident RAM than its logged size. The KV percentage measures occupancy when the engine reports it. Context counts active slot tokens separately.
+- **Layer placement** groups consecutive layer numbers by device. With only an offload count, the view shows that count alone.
+- **Recent log events** shows up to 16 reports, newest first. Recognized load, sleep and unload messages clear the previous map. A saved log reflects the last reported state. If the initial scan misses startup, open AI-Z before loading the model.
 
 ## Change settings
 

@@ -15,6 +15,15 @@ using i18n::tr;
 
 std::wstring label(MsgId id) { return std::wstring(tr(id)); }
 
+std::wstring categoryName(BenchCategory category) {
+  switch (category) {
+    case BenchCategory::Basic: return label(MsgId::BenchBasic);
+    case BenchCategory::Inference: return label(MsgId::BenchInference);
+    case BenchCategory::Memory: return label(MsgId::BenchMemoryScaling);
+  }
+  return {};
+}
+
 // Navigation and rendering share the same visible rows. A PCIe row paints
 // two lines but has a single cursor and a single benchmark per backend.
 struct Row {
@@ -41,6 +50,7 @@ struct Table {
   explicit Table(const BenchmarkView& view) : columns(view.devices.size()) {
     for (int d = 0; d < static_cast<int>(view.devices.size()); ++d) {
       const auto& device = view.devices[d];
+      if (device.category != view.category) continue;
       auto& apis = columns[d];
       for (const auto& test : device.tests) {
         if (test.result && test.result->emulated) emulated = true;
@@ -91,14 +101,19 @@ struct Measurement {
 Measurement measurement(BenchMetric metric, bool tx, bool narrow) {
   const auto descriptor = bench::describe(metric);
   auto name = wideText(descriptor.name);
-  if (descriptor.bidirectional()) name = tx ? L"PCIe TX" : L"PCIe RX";
+  if (descriptor.bidirectional() && descriptor.bytes)
+    name += narrow ? (tx ? L" ↓" : L" ↑") : (tx ? L" download" : L" upload");
+  else if (descriptor.bidirectional()) name = tx ? L"GPU to host" : L"Host to GPU";
+  else if (narrow && metric == BenchMetric::PrefillProjection) name = L"Prefill 128";
+  else if (narrow && metric == BenchMetric::DecodeProjection) name = L"Decode 1";
   else if (metric == BenchMetric::Memory) name = narrow ? L"Memory" : label(MsgId::BenchMemory);
   else if (metric == BenchMetric::MatMul) name = narrow ? L"MatMul" : label(MsgId::BenchMatMul);
   else if (narrow && name.starts_with(L"VRAM ")) name.resize(6);
   else if (narrow && name.ends_with(L" GEMM")) name.replace(name.size() - 4, 4, L"\u00d7");
 
   // Keep the established terminal scale for FP64 and CPU MatMul.
-  const bool scale = !descriptor.memory() && metric != BenchMetric::Fp64 && metric != BenchMetric::MatMul;
+  const bool scale = descriptor.category == BenchCategory::Basic && !descriptor.memory() &&
+                     metric != BenchMetric::Fp64 && metric != BenchMetric::MatMul;
   auto unit = wideText(descriptor.unit());
   if (scale) unit.front() = L'T';
   return {name, unit, scale ? 1000.0 : 1.0};
@@ -254,6 +269,24 @@ bool handleBenchCommand(BenchmarkView& view, Command cmd) {
   }
   if (cmd == Command::Back) return false;
   view.notice.clear();
+  if (cmd == Command::NextSection) {
+    view.categoryFocus = !view.categoryFocus;
+    return true;
+  }
+  if (view.categoryFocus) {
+    if (cmd == Command::Right || cmd == Command::Activate) {
+      view.categoryFocus = false;
+      return true;
+    }
+    if (cmd == Command::Up || cmd == Command::Down) {
+      const int next = std::clamp(static_cast<int>(view.category) + (cmd == Command::Up ? -1 : 1),
+                                  0, static_cast<int>(bench::categories.size()) - 1);
+      view.categorySelections[view.category] = view.selected;
+      view.category = bench::categories[next];
+      view.selected = view.categorySelections[view.category];
+      cmd = Command::None;
+    } else if (cmd != Command::BenchDetails && cmd != Command::None) return true;
+  }
   if (cmd == Command::BenchDetails) view.details = !view.details;
   const Table table(view);
   const int row = table.find(view.selected);
@@ -267,6 +300,7 @@ bool handleBenchCommand(BenchmarkView& view, Command cmd) {
         view.selected = {r.device, r.cells.front()};
       if (r.device != previous.device || previous.test < 0) continue;
       const auto& tests = view.devices[r.device].tests;
+      if (previous.test >= static_cast<int>(tests.size())) continue;
       if (tests[r.cells.front()].spec.metric != tests[previous.test].spec.metric) continue;
       view.selected = {r.device, r.cells.front()};
       break;
@@ -293,6 +327,7 @@ bool handleBenchCommand(BenchmarkView& view, Command cmd) {
   } else if (cmd == Command::Left || cmd == Command::Right) {
     const auto& cells = table.rows[row].cells;
     const auto pos = std::find(cells.begin(), cells.end(), cursor.test);
+    if (cmd == Command::Left && pos == cells.begin()) view.categoryFocus = true;
     if (cmd == Command::Left && pos != cells.begin()) cursor.test = *std::prev(pos);
     if (cmd == Command::Right && std::next(pos) != cells.end()) cursor.test = *std::next(pos);
   }
@@ -303,23 +338,28 @@ namespace {
 
 void actions(Frame& out, const BenchmarkView& view, const Table& table) {
   const bool small = out.width < 46;
-  const bool showTitle = out.width >= 66;
+  const auto run = label(small ? MsgId::BenchRun : MsgId::BenchRunAll);
+  const auto save = small ? L"HTML" : label(MsgId::BenchExport);
+  const auto details = label(view.details ? MsgId::BenchSummary : MsgId::BenchDetails);
+  const int gap = small ? 2 : 3;
+  const int controls = 3 * (small ? 2 : 4) + 2 * gap + static_cast<int>(textWidth(run) + textWidth(save) + textWidth(details));
+  const auto title = label(MsgId::ScreenBenchmarksTitle);
   int x = 1;
-  if (showTitle) {
+  if (out.width >= 66 && out.width >= controls + 10 + static_cast<int>(textWidth(title))) {
     drawText(out, x, 0, L"AI-Z", Style::Hot);
-    drawText(out, x + 6, 0, label(MsgId::ScreenBenchmarksTitle), Style::Section);
-    x = out.width - 44;
+    drawText(out, x + 6, 0, title, Style::Section);
+    x = out.width - controls - 1;
   }
   auto action = [&](wchar_t key, const std::wstring& name, bool enabled) {
     const auto keyText = small ? std::wstring(1, key) : L"[" + std::wstring(1, key) + L"]";
     drawText(out, x, 0, keyText, enabled ? Style::Hot : Style::Muted);
     x += static_cast<int>(keyText.size()) + 1;
     drawText(out, x, 0, name, enabled ? Style::Default : Style::Muted);
-    x += static_cast<int>(textWidth(name)) + (small ? 2 : 3);
+    x += static_cast<int>(textWidth(name)) + gap;
   };
-  action(L'1', label(MsgId::BenchRunAll), !view.active && table.available);
-  action(L'2', small ? L"HTML" : label(MsgId::BenchExport), view.canExport());
-  action(L'D', label(view.details ? MsgId::BenchSummary : MsgId::BenchDetails), !view.active);
+  action(L'1', run, !view.active && table.available);
+  action(L'2', save, view.canExport());
+  action(L'D', details, !view.active);
 }
 
 void footer(Frame& out, const BenchmarkView& view, const Table& table) {
@@ -339,7 +379,14 @@ void footer(Frame& out, const BenchmarkView& view, const Table& table) {
     else drawText(out, 1, y, label(MsgId::BenchStopping), Style::Hot);
     return;
   }
+  if (view.categoryFocus) {
+    key(L"↑↓", label(MsgId::BenchCategories));
+    key(L"Tab/→", label(MsgId::BenchTests));
+    key(L"Esc", label(MsgId::BenchBack));
+    return;
+  }
   if (table.rows.empty()) {
+    key(L"Tab", label(MsgId::BenchCategories));
     key(L"Esc", label(MsgId::BenchBack));
     return;
   }
@@ -348,7 +395,8 @@ void footer(Frame& out, const BenchmarkView& view, const Table& table) {
   const auto& device = view.devices[view.selected.device];
   const bool header = view.selected.test < 0;
   const auto fold = device.collapsed ? MsgId::BenchExpand : MsgId::BenchFold;
-  if (out.width >= 57) key(L"\u2191\u2193", label(MsgId::BenchSelect));
+  key(L"Tab", label(MsgId::BenchCategories));
+  if (out.width >= 76) key(L"\u2191\u2193", label(MsgId::BenchSelect));
   if (!header && out.width >= 30 && table.columns[view.selected.device].size() > 1) key(L"\u2190\u2192", L"API");
   if (header || device.tests[view.selected.test].available) key(L"Enter", label(header ? fold : MsgId::BenchRun));
   if (!header && out.width >= 61) key(L"Space", label(fold));
@@ -493,6 +541,7 @@ std::wstring benchmarkResultsText(const BenchmarkView& view, int columns) {
   Frame row;
   row.resize(width, 1);
   std::wstring text = L"AI-Z  " + label(MsgId::ScreenBenchmarksTitle) + L"\n\n";
+  if (view.category != BenchCategory::Basic) text += categoryName(view.category) + L"\n\n";
   for (const auto& line : layoutTable(view, table, width, true).lines) {
     if (line.row >= 0) {
       row.clear();
@@ -510,13 +559,7 @@ std::wstring benchmarkResultsText(const BenchmarkView& view, int columns) {
   return text + L'\n';
 }
 
-void renderBenchmarks(Frame& out, const BenchmarkView& view) {
-  std::lock_guard lock(view.mutex);
-  const Table table(view);
-  actions(out, view, table);
-  if (out.height < 2) return;
-  footer(out, view, table);
-  if (out.height < 3) return;
+static void renderTestRows(Frame& out, const BenchmarkView& view, const Table& table) {
   if (table.rows.empty()) {
     drawText(out, 1, std::min(2, out.height - 2), label(view.detecting ? MsgId::BenchDetecting : MsgId::BenchEmpty), Style::Muted);
     return;
@@ -525,6 +568,7 @@ void renderBenchmarks(Frame& out, const BenchmarkView& view) {
   // Keep the focused device and API names in view even when the full list
   // exceeds the terminal height. Progress and controls never scroll.
   auto focus = view.active.value_or(view.selected);
+  if (focus.device < 0) focus = {table.rows.front().device, -1};
   if (view.devices[focus.device].collapsed) focus.test = -1;
   const int top = out.height >= 14 ? 2 : 1;
   const int bottom = out.height - (out.height >= 7 ? 3 : 1);
@@ -535,7 +579,8 @@ void renderBenchmarks(Frame& out, const BenchmarkView& view) {
   if (first > header && selected - header < room) first = header;
   int y = top;
   auto drawLine = [&](const Line& line) {
-    if (line.row >= 0) drawRow(out, y, view, table, table.rows[line.row], focus, line.kind);
+    if (line.row >= 0) drawRow(out, y, view, table, table.rows[line.row],
+                               view.categoryFocus && !view.active ? BenchCursor{} : focus, line.kind);
     ++y;
   };
   if (first > header && room > headingHeight) {
@@ -544,7 +589,43 @@ void renderBenchmarks(Frame& out, const BenchmarkView& view) {
     first = std::min(first, static_cast<int>(lines.size()) - (bottom - y));
   }
   for (int l = first; l < static_cast<int>(lines.size()) && y < bottom; ++l) drawLine(lines[l]);
-  if (out.height >= 7) status(out, view, table);
+}
+
+void renderBenchmarks(Frame& out, const BenchmarkView& view) {
+  std::lock_guard lock(view.mutex);
+  const Table table(view);
+  actions(out, view, table);
+  if (out.height < 2) return;
+  footer(out, view, table);
+  if (out.height < 3) return;
+  const bool split = out.width >= 68;
+  const bool picker = !split && view.categoryFocus && !view.active;
+  const int pane = split ? (out.width >= 90 ? 22 : 20) : picker ? out.width : 0;
+  const int bottom = out.height - (out.height >= 7 ? 3 : 1);
+  if (pane) {
+    int y = 1;
+    if (bottom >= 5) drawText(out, 1, y++, label(MsgId::BenchCategories), Style::Section);
+    const int first = std::max(0, static_cast<int>(view.category) + 1 - (bottom - y));
+    for (int i = first; i < static_cast<int>(bench::categories.size()); ++i) {
+      if (y >= bottom) break;
+      const auto category = bench::categories[i];
+      const bool current = view.category == category;
+      const auto name = (current ? L"› " : L"  ") + categoryName(category);
+      drawText(out, 1, y++, clipToWidth(name, pane - 2),
+               current ? (view.categoryFocus ? Style::FooterBlock : Style::Hot) : Style::Default);
+    }
+    if (split) for (int row = 1; row < bottom; ++row) drawText(out, pane - 1, row, L"│", Style::Muted);
+  }
+  if (split) {
+    Frame results;
+    results.resize(out.width - pane, out.height);
+    renderTestRows(results, view, table);
+    for (int y = 1; y < bottom; ++y)
+      std::copy_n(results.cells.begin() + y * results.width, results.width, out.cells.begin() + y * out.width + pane);
+  } else if (!picker) {
+    renderTestRows(out, view, table);
+  }
+  if (out.height >= 7 && (view.active || view.selected.device >= 0)) status(out, view, table);
 }
 
 }  // namespace aiz

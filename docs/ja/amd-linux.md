@@ -22,7 +22,7 @@ cmake --build build --parallel 4 --config Release
 ```
 
 - `AI_Z_ENABLE_AMD_SMI` は互換性のある `amd_smi/amdsmi.h` を探します。実行時にはメジャーバージョンの一致する `libamd_smi.so` を読み込みます。
-- `AI_Z_ENABLE_HIP` はビルド環境に ROCm 開発ヘッダーがなくても **ROCm** 列を追加します。PCIe には `libamdhip64.so`、算術と VRAM にはさらに対応する `libhiprtc.so` が必要です。GEMM は HIP ランタイムのディレクトリの `librocblas.so` を使い、HIPRTC は不要です。
+- `AI_Z_ENABLE_HIP` はビルド環境に ROCm 開発ヘッダーがなくても **ROCm** 列を追加します。ホスト転送には `libamdhip64.so`、算術と VRAM にはさらに対応する `libhiprtc.so` が必要です。GEMM は HIP ランタイムのディレクトリの `librocblas.so` を使い、HIPRTC は不要です。
 
 ROCm なしでも起動できます。HIP ローダーは絶対パスの `ROCM_PATH`、システムのライブラリ検索パス、`/opt/rocm/lib` を確認します。ベンチマーク、Linux の監視、プロセス集計に AMD SMI ヘッダーは必須ではありません。
 
@@ -96,9 +96,9 @@ Vulkan しか見えない場合は **D** で無効なセルを選び、理由を
 
 OpenCL は別の列です。Linux では ROCm の OpenCL ヘッダーを使えます。システムのローダーがプラットフォームを検出できない場合、ROCm ライブラリディレクトリと `opencl` サブディレクトリで AMD の単体版 `libamdocl64.so` も探します。明示した ICD が優先されます。
 
-PCIe テストは固定メモリを双方向にコピーし、戻ったバイトを検証します。RX はホストから GPU、TX は逆方向です。ライブ PCIe カウンターのない Radeon AI PRO R9700 でも動作します。実際に転送するため他の処理と競合する場合があります。
+ホスト転送テストは固定メモリを双方向にコピーし、戻ったバイトを検証します。RX はホストから GPU、TX は逆方向です。ライブ PCIe カウンターのない Radeon AI PRO R9700 でも動作します。実際に転送するため他の処理と競合する場合があります。
 
-VRAM Read、Write、Copy は GPU 上で 256 MiB のバッファーを使います。Read と Write は各 1 回分、Copy は一方から読み他方に書いた両方のバイトを数えます。HIP イベントで計時し、最後にサンプル値を検証します。
+VRAM Read、Write、Copy は GPU 上に 256 MiB のバッファーを確保します。必要なバッファーをすべて確保できない場合、HIP は 128 MiB で再試行します。Read と Write は各 1 回分、Copy は一方から読み他方に書いた両方のバイトを数えます。HIP イベントで計時し、最後にサンプル値を検証します。
 
 FP16、FP32、FP64 は融合積和のスループット、INT4 と INT8 はパックされた符号付き内積を測ります。コンパイラーがパック命令を生成できず各要素を展開する場合は星印が付きます。乗算と加算は別々に数えます。コンパイルと予備実行を除外し結果も検証します。生成されたカーネルの速度は行列演算の公称ピークやモデルの推論速度とは異なり得ます。
 

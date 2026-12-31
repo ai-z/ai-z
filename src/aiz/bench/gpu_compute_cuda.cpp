@@ -212,10 +212,14 @@ struct Blas {
   int (*create)(void**){};
   int (*destroy)(void*){};
   int (*setStream)(void*, cu::CUstream){};
+  int (*getVersion)(void*, int*){};
   int (*gemm)(void*, int, int, int, int, int, const void*, const void*, int, int,
               const void*, int, int, const void*, void*, int, int, int, int){};
   bool ready = lib && lib->loadSymbol("cublasCreate_v2", create) && lib->loadSymbol("cublasDestroy_v2", destroy) &&
                lib->loadSymbol("cublasSetStream_v2", setStream) && lib->loadSymbol("cublasGemmEx", gemm);
+  Blas() {
+    if (lib) lib->loadSymbol("cublasGetVersion_v2", getVersion);
+  }
   static void check(int status) {
     if (status) throw std::runtime_error("cuBLAS error " + std::to_string(status));
   }
@@ -251,7 +255,7 @@ struct Run {
   }
 
   template <class Launch>
-  bench::KernelTiming time(Launch launch) {
+  bench::KernelTiming time(cu::CUdeviceptr destination, Launch launch) {
     return bench::measureKernels([&](int dispatches) {
       check(api.cuEventRecord(start, stream), "cuEventRecord");
       for (int i = 0; i < dispatches; ++i) launch();
@@ -260,11 +264,13 @@ struct Run {
       float ms = 0;
       check(api.cuEventElapsedTime(&ms, start, stop), "cuEventElapsedTime");
       return ms * 1e-3;
+    }, [&] {
+      check(api.cuMemsetD32Async(destination, bench::unwritten, 1, stream), "cuMemsetD32Async");
     });
   }
 
   BenchResult gemm(BenchMetric metric) {
-    const bench::matrix::Plan plan{metric};
+    const bench::matrix::Plan plan{metric, 0, metric == BenchMetric::GemmInt8};
     const auto& lib = blas();
     Blas::check(lib.create(&handle));
     Blas::check(lib.setStream(handle, stream));
@@ -278,23 +284,26 @@ struct Run {
     upload(scratch, plan.input(true));
     upload(right, plan.input(false));
     check(api.cuMemAlloc_v2(&output, plan.n * plan.n * sizeof(uint32_t)), "cuMemAlloc");
-    // cudaDataType and cublasComputeType_t. Column-major, no transpose.
+    // INT8 uses the cuBLAS regular-layout integer tensor-core path (TN).
     constexpr int fp16 = 2, bf16 = 14, i8 = 3, fp32 = 0, i32 = 10, compute32f = 68, compute32i = 72;
     const int input = plan.integer() ? i8 : metric == BenchMetric::GemmFp16 ? fp16 : bf16;
-    const auto timing = time([&] {
+    const auto timing = time(output, [&] {
       plan.multiply([&](const void* alpha, const void* beta) {
-        Blas::check(lib.gemm(handle, 0, 0, plan.n, plan.n, plan.n, alpha,
+        Blas::check(lib.gemm(handle, plan.transposeLeft ? 1 : 0, 0, plan.n, plan.n, plan.n, alpha,
                              reinterpret_cast<void*>(scratch), input, plan.n,
                              reinterpret_cast<void*>(right), input, plan.n, beta,
                              reinterpret_cast<void*>(output), plan.integer() ? i32 : fp32, plan.n,
                              plan.integer() ? compute32i : compute32f, -1));
       });
     });
+    int version{};
+    const auto library = lib.getVersion && !lib.getVersion(handle, &version)
+                           ? "cuBLAS " + std::to_string(version) : "cuBLAS";
     return plan.result(timing, [&](unsigned offset) {
       uint32_t bits{};
       check(api.cuMemcpyDtoH_v2(&bits, output + offset * sizeof(bits), sizeof(bits)), "cuMemcpyDtoH");
       return bits;
-    });
+    }, library);
   }
 
   BenchResult measure(unsigned index, BenchMetric metric) {
@@ -325,9 +334,16 @@ struct Run {
     check(api.cuModuleGetFunction(&kernel, module, "compute"), "cuModuleGetFunction");
     const bool memory = vram::isMemory(metric);
     vram::Plan plan(metric);
-    const auto bytes = memory ? plan.bytes() : bench::workItems * sizeof(uint32_t);
-    check(api.cuMemAlloc_v2(&output, bytes), "cuMemAlloc");
-    if (memory) check(api.cuMemAlloc_v2(&scratch, plan.scratchBytes()), "cuMemAlloc");
+    if (memory) {
+      plan = vram::allocateBuffers(metric, output, scratch, [&](auto& ptr, std::size_t bytes) {
+        const auto status = api.cuMemAlloc_v2(&ptr, bytes);
+        if (status == cu::CUDA_ERROR_OUT_OF_MEMORY) return false;
+        check(status, "cuMemAlloc");
+        return true;
+      }, [&](auto ptr) { check(api.cuMemFree_v2(ptr), "cuMemFree"); });
+    } else {
+      check(api.cuMemAlloc_v2(&output, bench::workItems * sizeof(uint32_t)), "cuMemAlloc");
+    }
     auto count = bench::iterations;
     auto factor = bench::multiplier(metric);
     void* arithmeticArgs[]{&output, &count, &factor};
@@ -341,7 +357,18 @@ struct Run {
       launch();  // Seed the source on the same stream before warmup.
       mode = plan.mode;
     }
-    const auto timing = time(launch);
+    if (metric == BenchMetric::Fp16) {
+      count = 1;
+      factor = bench::halfProbeFactor;
+      launch();
+      check(api.cuStreamSynchronize(stream), "cuStreamSynchronize");
+      uint32_t bits{};
+      check(api.cuMemcpyDtoH_v2(&bits, output, sizeof(bits)), "cuMemcpyDtoH");
+      if (!bench::halfProbeVerified(bits)) return {false, "CUDA FP16 rounding verification failed"};
+      count = bench::iterations;
+      factor = bench::multiplier(metric);
+    }
+    const auto timing = time(memory && mode != vram::write ? scratch : output, launch);
     if (memory) {
       vram::Samples samples{};
       const auto buffer = mode == vram::write ? output : scratch;

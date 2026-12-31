@@ -7,7 +7,7 @@
 
 namespace aiz {
 
-/// Unified GPU telemetry structure for Python bindings.
+/// Unified GPU telemetry for library consumers.
 /// Aggregates data from NVML and platform-specific sources.
 struct GpuTelemetry : GpuSensors {
   unsigned int index = 0;
@@ -18,6 +18,11 @@ struct GpuTelemetry : GpuSensors {
   std::string source;
   std::string pciSlotName;
   std::optional<double> smActivePct;  // Requires successive samples from the same GPU reader.
+
+  std::optional<std::string> engineSource() const {
+    if (engineUtilPct.empty()) return {};
+    return source.ends_with("+fdinfo") ? "clients" : "device";
+  }
 };
 
 /// Returns total GPU count across all backends (NVML + DRM or DXGI).

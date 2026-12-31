@@ -19,7 +19,8 @@ internal static class Program
             if (args.Length == 0) MessageBoxW(0, message, "AI-Z", 0x10);
             return 1;
         }
-        if (args is ["--benchmark-worker"]) return Telemetry.RunBenchmarks();
+        if (args is ["--benchmark-worker"]) return Telemetry.RunBenchmarks("basic");
+        if (args is ["--benchmark-worker", var category]) return Telemetry.RunBenchmarks(category);
         if (args is ["--smoke"]) return SmokeTest();
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(init =>

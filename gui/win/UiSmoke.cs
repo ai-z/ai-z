@@ -106,6 +106,13 @@ public sealed partial class MainWindow
             }
             string? report = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_REPORT");
             Nav.SelectedItem = NavBenchmarks;
+            BenchCategories.SelectedIndex = 1;
+            if (benchmarkCategory != "inference" || !BenchmarkWorkload.Text.Contains("OpenCL"))
+                throw new InvalidOperationException("Inference category did not select its workloads");
+            BenchCategories.SelectedIndex = 2;
+            if (benchmarkCategory != "memory" || !BenchmarkWorkload.Text.Contains("KiB"))
+                throw new InvalidOperationException("Memory category did not select its workloads");
+            BenchCategories.SelectedIndex = 0;
             if (!string.IsNullOrEmpty(report))
             {
                 int version = ++reportVersion;
@@ -308,6 +315,13 @@ public sealed partial class BenchmarkResults
             throw new InvalidOperationException("Measurement details did not expand");
         Details.IsChecked = false;
         CheckTables(false);
+        var current = report;
+        Clear();
+        if (DeviceCount != 0 || DeviceTables.Items.Count != 0 || Empty.Visibility != Visibility.Visible ||
+            ResultsCard.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Previous results remained visible after clearing the category");
+        Show(current);
+        CheckTables(false);
         await Task.Delay(150);
     }
 }
@@ -329,11 +343,26 @@ internal static class BenchmarkSessionSmoke
 
             string saved = Directory.CreateDirectory(Path.Combine(directory, "saved")).FullName;
             string html = Path.Combine(saved, "ai-z-bench-test.html");
-            await File.WriteAllTextAsync(html,
-                """<table><tr class="section"><th>GPU0 - Test</th></tr><tr><td>PCIe</td><td>RX: 4.5 GB/s, TX: 3.5 GB/s</td></tr></table>""");
+            await File.WriteAllTextAsync(html, """
+                <table><tr class="section"><th>GPU0 - Test</th></tr>
+                <tr><td>PCIe</td><td>RX: 4.5 GB/s, TX: 3.5 GB/s</td></tr>
+                <tr><td>ROCm 6.4.1 HIP PCIe bandwidth</td><td>RX 12.34 GB/s  TX 10.00 GB/s</td></tr>
+                <tr><td>oneAPI 1.8 Level Zero INT8</td><td>24.00 GOPS</td></tr>
+                <tr><td>OpenCL 3.0 FP32</td><td>42.00 GFLOPS</td></tr>
+                <tr data-metric="Host transfer" data-backend="CUDA" data-version="" data-family="MemoryTransfers"
+                    data-unit="GB/s" data-status="measured" data-emulated="false" data-workload="256 MiB"
+                    data-rate="4.56789" data-tx="3.45678"><td>CUDA host transfer</td><td>rounded results</td></tr>
+                </table>
+                """);
             var legacy = await session.LoadLatestAsync();
             if (legacy?.Path != html || legacy.Report.Devices[0].Tests[0].Tx != 3.5)
                 throw new InvalidOperationException("Legacy report unavailable");
+            var rows = legacy.Report.Devices[0].Tests;
+            if (rows[1].Backend != "ROCm 6.4.1" || rows[1].Rate != 12.34 || rows[1].Tx != 10 ||
+                rows[2].Backend != "oneAPI 1.8" || rows[3].Backend != "OpenCL 3.0" || rows[3].Test != "FP32")
+                throw new InvalidOperationException("Legacy backend or transfer rate lost");
+            if (rows[4].Rate != 4.56789 || rows[4].Tx != 3.45678 || !rows[4].ComparisonKey.Contains("256 MiB"))
+                throw new InvalidOperationException("HTML measurement lost its exact rates or workload");
             string json = Path.ChangeExtension(html, ".json");
             await File.WriteAllTextAsync(json, """
                 {"schemaVersion":1,"generatedMs":1,"devices":[{"name":"GPU0 - Test","tests":[
@@ -345,6 +374,12 @@ internal static class BenchmarkSessionSmoke
             if (latest?.Path != json || rates is not { Length: 2 } || rates[0].Rate != 6 || rates[1].Rate != 5 ||
                 rates[0].Key == rates[1].Key || !rates[0].Key.Contains("128 MiB"))
                 throw new InvalidOperationException("Structured report lost comparison data");
+            var memory = await session.RunAsync(new Progress<BenchmarkProgress>(), "memory");
+            if (memory.Report.Category != "memory" ||
+                !memory.Report.Devices.SelectMany(d => d.Tests).Any(t => t.Test == "Copy 1 MiB" && t.Rate > 0) ||
+                (await session.LoadLatestAsync("memory"))?.Path != memory.Path ||
+                (await session.LoadLatestAsync())?.Path != json)
+                throw new InvalidOperationException("The memory suite or its category-specific report history failed");
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

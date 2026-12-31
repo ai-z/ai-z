@@ -3,7 +3,6 @@
 #include "vulkan_helpers.h"
 #endif
 
-#include <aiz/dyn/cuda.h>
 #if defined(AI_Z_ENABLE_OPENCL) && __has_include(<CL/cl_ext.h>)
 #include <CL/cl_ext.h>
 #endif
@@ -13,22 +12,31 @@
 namespace aiz::bench {
 
 #ifdef AI_Z_ENABLE_CUDA
+std::vector<GpuIdentity> enumerateCudaDevices(const dyn::cuda::Api& api) {
+  std::vector<GpuIdentity> result;
+  int count{};
+  if (api.cuDeviceGetCount(&count) != dyn::cuda::CUDA_SUCCESS) return result;
+  for (int i = 0; i < count; ++i) {
+    GpuIdentity id{GpuVendor::Nvidia};
+    dyn::cuda::CUdevice device{};
+    if (api.cuDeviceGet(&device, i) == dyn::cuda::CUDA_SUCCESS) {
+      char slot[32]{};
+      if (api.cuDeviceGetPCIBusId && api.cuDeviceGetPCIBusId(slot, sizeof(slot), device) == dyn::cuda::CUDA_SUCCESS)
+        id.pci = parsePciAddress(slot);
+      char luid[8]{};
+      unsigned nodeMask{};
+      if (api.cuDeviceGetLuid && api.cuDeviceGetLuid(luid, &nodeMask, device) == dyn::cuda::CUDA_SUCCESS && nodeMask)
+        id.luid = readLuid(luid);
+    }
+    result.push_back(id);
+  }
+  return result;
+}
+
 const std::vector<GpuIdentity>& cudaDevices() {
   static const auto devices = [] {
-    std::vector<GpuIdentity> result;
     const auto* api = dyn::cuda::api(nullptr);
-    int count = 0;
-    if (!api || api->cuDeviceGetCount(&count) != dyn::cuda::CUDA_SUCCESS) return result;
-    for (int i = 0; i < count; ++i) {
-      dyn::cuda::CUdevice device{};
-      char slot[32]{};
-      GpuIdentity id{GpuVendor::Nvidia, std::nullopt};
-      if (api->cuDeviceGetPCIBusId && api->cuDeviceGet(&device, i) == dyn::cuda::CUDA_SUCCESS &&
-          api->cuDeviceGetPCIBusId(slot, sizeof(slot), device) == dyn::cuda::CUDA_SUCCESS)
-        id.pci = parsePciAddress(slot);
-      result.push_back(id);
-    }
-    return result;
+    return api ? enumerateCudaDevices(*api) : std::vector<GpuIdentity>{};
   }();
   return devices;
 }

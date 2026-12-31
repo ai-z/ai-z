@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <stdexcept>
 
 namespace aiz::bench::vram {
 
@@ -42,6 +43,27 @@ struct Plan {
   }
 };
 
+// Try the complete buffer pair at each size. Alloc returns false only for
+// out-of-memory and throws on other driver errors. The caller owns successful
+// allocations, including the first buffer if the second allocation throws.
+template <class Pointer, class Alloc, class Free>
+Plan allocateBuffers(BenchMetric metric, Pointer& data, Pointer& scratch, Alloc alloc, Free free) {
+  for (const auto limit : {targetBytes, minimumBytes}) {
+    Plan plan(metric, limit);
+    Pointer buffer{};
+    if (!alloc(buffer, plan.bytes())) continue;
+    data = buffer;
+    Pointer second{};
+    if (alloc(second, plan.scratchBytes())) {
+      scratch = second;
+      return plan;
+    }
+    free(data);
+    data = {};
+  }
+  throw std::runtime_error("Insufficient GPU memory for 128 MiB VRAM workload");
+}
+
 // Index-dependent data avoids filling the entire buffer with a constant.
 // Use unsigned arithmetic to match wrapping vector sums on the device.
 inline Vector pattern(std::uint32_t index) {
@@ -74,9 +96,9 @@ inline BenchResult result(const Plan& plan, KernelTiming timing, const Samples& 
   std::ostringstream out;
   out << std::fixed << std::setprecision(2) << rate << " GB/s (" << (plan.bytes() >> 20) << " MiB";
   if (plan.mode == copy) out << ", read + write";
-  out << ")";
+  out << ") (device-timed batch)";
   timing.describe(out);
-  return {true, out.str(), rate, std::nullopt, false, std::to_string(plan.bytes() >> 20) + " MiB"};
+  return {true, out.str(), rate, std::nullopt, false, std::to_string(plan.bytes() >> 20) + " MiB, device-timed batch"};
 }
 
 }  // namespace aiz::bench::vram

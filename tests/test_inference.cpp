@@ -258,7 +258,7 @@ TEST_CASE("File timing source handles partial writes, truncation, rotation and m
 }
 
 TEST_CASE("Log timings accept paired vLLM averages and ignore malformed or unrelated values") {
-  Timings last;
+  LogReadings last;
   last.parse("Avg generation throughput: 910 tokens/s");
   last.parse("user: eval time = 1 ms / 2 tokens (0.50 ms per token, 2000 tokens per second)");
   last.parse("slot print_timing: eval time = 0 ms / 0 tokens (nan ms per token, inf tokens per second)");
@@ -384,4 +384,143 @@ TEST_CASE("A missing metrics scrape cannot hide a restart from slot history") {
   REQUIRE(!history.observeStart({}));
   REQUIRE(history.observeStart(2));
   REQUIRE(history.samples.generation.empty());
+}
+
+TEST_CASE("llama.cpp log readings keep only reported allocations and layer assignments for the active load") {
+  using Kind = aiz::ModelMemory::Kind;
+  LogReadings log;
+  const auto& memory = log.memory;
+  log.parse("srv    load_model: loading model '/private/model.gguf'");
+  log.parse("0.00.01.345 D load_tensors: layer   0 assigned to device CPU, is_swa = 0");
+  log.parse("load_tensors: layer   2 assigned to device CUDA1, is_swa = 1");
+  log.parse("load_tensors: offloaded 2/3 layers to GPU");
+  log.parse("load_tensors:   CPU_Mapped model buffer size =  512.00 MiB");
+  log.parse("load_tensors:        CUDA1 model buffer size = 2048.00 MiB");
+  log.parse("load_tensors:        CUDA1 model buffer size =  512.00 MiB");
+  log.parse("llama_kv_cache:      CUDA1 KV buffer size =  256.00 MiB\r");
+  log.parse("llama_context: CUDA_Host  output buffer size = 0.00 MiB");
+  log.parse("llama_context: CUDA1 compute buffer size = 128 MiB");
+  log.parse("sched_reserve: CUDA1 compute buffer size = 256 MiB");
+  log.parse("srv          main: model loaded");
+  REQUIRE(memory.layers.size() == 2);
+  REQUIRE(memory.layers.at(0) == "CPU");
+  REQUIRE(memory.layers.at(2) == "CUDA1");
+  REQUIRE(memory.offloaded.has_value());
+  REQUIRE(memory.offloaded->first == 2);
+  REQUIRE(memory.offloaded->second == 3);
+  REQUIRE(memory.buffers.size() == 3);
+  REQUIRE(memory.buffers.at("CPU_Mapped").at(Kind::Weights) == 0.5);
+  REQUIRE(memory.buffers.at("CUDA1").at(Kind::Weights) == 2.5);
+  REQUIRE(memory.buffers.at("CUDA1").at(Kind::Kv) == 0.25);
+  REQUIRE(memory.buffers.at("CUDA1").at(Kind::Compute) == 0.25);
+  REQUIRE(memory.buffers.at("CUDA_Host").at(Kind::Output) == 0);
+  REQUIRE(memory.events.front().kind == Kind::Loading);
+  REQUIRE(memory.events.back().kind == Kind::Ready);
+  log.parse("srv handle_sleeping_state: server is entering sleeping state");
+  REQUIRE(memory.events.back().kind == Kind::Unloaded);
+  REQUIRE(memory.buffers.empty());
+  REQUIRE(memory.layers.empty());
+  REQUIRE(!memory.offloaded);
+  log.parse("llm_load_tensors: Vulkan0 model buffer size = 64 MiB");
+  log.parse("srv    load_model: loading model 'another.gguf'");
+  REQUIRE(memory.buffers.empty());
+  for (int i = 0; i < 100; ++i) log.parse("llama_context: ROCm0 compute buffer size = 12 MiB");
+  REQUIRE(memory.events.size() == 16);
+  REQUIRE(memory.events.front().backend == "ROCm0");
+}
+
+TEST_CASE("Malformed memory logs cannot supply raw text, invalid sizes or fictitious layers") {
+  LogReadings log;
+  log.parse("user: load_tensors: CUDA0 model buffer size = 1024 MiB");
+  log.parse("load_tensors: /secret/path model buffer size = 512 MiB");
+  log.parse("load_tensors: CUDA0 model buffer size = 1 GiB");
+  log.parse("llama_kv_cache: CUDA0 KV buffer size = nan MiB");
+  log.parse("llama_kv_cache: CUDA0 KV buffer size = -3 MiB");
+  log.parse("llama_context: CUDA1 compute buffer size = 1e99 MiB");
+  log.parse("load_tensors: offloaded 40/32 layers to GPU");
+  log.parse("load_tensors: layer 999999 assigned to device CUDA0");
+  log.parse("load_tensors: layer 1 assigned to device CUDA\x1b[10m");
+  log.parse("load_tensors: layer 2 assigned to device ");
+  REQUIRE(log.memory.empty());
+  log.parse("load_tensors: offloaded 0/32 layers to GPU");
+  REQUIRE(log.memory.offloaded.has_value());
+  REQUIRE(log.memory.offloaded->first == 0);
+  REQUIRE(log.memory.layers.empty());
+}
+
+TEST_CASE("A file-only memory source follows complete records and drops old allocations on rotation and gaps") {
+  namespace fs = std::filesystem;
+  const auto path = fs::temp_directory_path() / ("aiz-memory-" +
+      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".log");
+  InferenceConfig cfg;
+  cfg.discover = false;
+  cfg.logFile = path.string();
+  Monitor monitor;
+  std::ofstream(path) << "load_tensors:    CUDA0 model buffer size = 1024.00";
+  REQUIRE(monitor.sample(cfg).at(0).memory.empty());
+  std::ofstream(path, std::ios::app) << " MiB\n";
+  auto server = monitor.sample(cfg).at(0);
+  REQUIRE(server.source == "file");
+  REQUIRE(server.memory.buffers.at("CUDA0").at(aiz::ModelMemory::Kind::Weights) == 1);
+  REQUIRE(monitor.sample(cfg).at(0).memory.events.size() == 1);
+  std::ofstream(path, std::ios::app) << std::string(132 * 1024, '.') << "\n";
+  REQUIRE(monitor.sample(cfg).at(0).memory.empty());
+  std::ofstream(path, std::ios::app) << "llama_kv_cache_init: CPU KV buffer size = 10 MiB\n";
+  REQUIRE(monitor.sample(cfg).at(0).memory.buffers.size() == 1);
+#if defined(AI_Z_PLATFORM_LINUX)
+  fs::rename(path, path.string() + ".old");
+  std::ofstream(path) << "load_tensors: CPU_Mapped model buffer size = 768 MiB\n";
+  const auto rotated = monitor.sample(cfg).at(0);
+  REQUIRE(rotated.memory.buffers.contains("CPU_Mapped"));
+  REQUIRE(!rotated.memory.buffers.contains("CPU"));
+  fs::remove(path.string() + ".old");
+#endif
+  std::ofstream(path) << "nothing\n";
+  REQUIRE(monitor.sample(cfg).at(0).memory.empty());
+  cfg.logs = false;
+  REQUIRE(monitor.sample(cfg).empty());
+  fs::remove(path);
+}
+
+TEST_CASE("llama.cpp KV usage is an optional ratio independent of active slot context") {
+  Samples samples;
+  InferenceTelemetry row;
+  REQUIRE(readMetrics("llamacpp:kv_cache_usage_ratio 0.25", 1, samples, row));
+  REQUIRE(row.engine == "llama.cpp");
+  REQUIRE(row.kvPct == 25);
+  REQUIRE(!row.contextUsed);
+  InferenceTelemetry zero, invalid;
+  REQUIRE(readMetrics("llamacpp:kv_cache_usage_ratio 0", 2, samples, zero));
+  REQUIRE(zero.kvPct == 0);
+  REQUIRE(!readMetrics("llamacpp:kv_cache_usage_ratio 1.1", 3, samples, invalid));
+  REQUIRE(!invalid.kvPct);
+}
+
+TEST_CASE("Radiance memory gauges stay per model and report host weights separately from per-card VRAM") {
+  Samples samples;
+  InferenceTelemetry row;
+  REQUIRE(readMetrics(R"(radiance_fleet_model_resident{model="/secret/Model A"} 1
+radiance_fleet_model_parked{model="Model B"} 1
+radiance_fleet_vram_bytes{model="/secret/Model A"} 2147483648
+radiance_fleet_host_read_bytes{model="Model B"} 536870912
+radiance_fleet_loads_total{model="/secret/Model A"} 2
+radiance_fleet_unloads_total{model="/secret/Model A"} 1
+radiance_fleet_vram_bytes{model="Model B"} 0
+radiance_fleet_model_resident{model="Invalid"} 2
+radiance_fleet_host_read_bytes{model="Other",engine="0"} 1073741824
+radiance_fleet_vram_bytes 1610612736)", 1, samples, row));
+  REQUIRE(row.engine == "Radiance");
+  REQUIRE(row.memory.models.size() == 2);
+  const auto& a = row.memory.models[0];
+  const auto& b = row.memory.models[1];
+  REQUIRE(a.name == "Model A");
+  REQUIRE(a.serving == true);
+  REQUIRE(a.vramPerGpuGiB == 2);
+  REQUIRE(!a.hostWeightsGiB);
+  REQUIRE(a.loads == 2);
+  REQUIRE(a.unloads == 1);
+  REQUIRE(b.name == "Model B");
+  REQUIRE(b.parked == true);
+  REQUIRE(b.vramPerGpuGiB == 0);
+  REQUIRE(b.hostWeightsGiB == 0.5);
 }

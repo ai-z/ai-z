@@ -30,6 +30,7 @@ enum class Screen {
   Timelines,
   Dmon,
   Llm,
+  MemoryMap,
   Custom,
   CustomPreview,
   CustomPicker,
@@ -40,6 +41,10 @@ enum class Screen {
   Hardware,
   Processes,
 };
+
+constexpr bool isInferenceDashboard(Screen screen) {
+  return screen == Screen::Llm || screen == Screen::MemoryMap;
+}
 
 constexpr bool isCustomDashboard(Screen screen) {
   return screen == Screen::Overview || screen == Screen::Dmon ||
@@ -100,6 +105,7 @@ enum class Command {
   ViewTimelines,
   ViewDmon,
   ViewLlm,
+  ViewMemoryMap,
   ViewCustom,
   CycleCustomViews,
   CustomPageUp,
@@ -216,6 +222,7 @@ struct BenchDevice {
   std::vector<BenchEntry> tests;
   bool collapsed = false;
   std::string selectedBackend{};  // Retain the column when moving to a header or another device.
+  BenchCategory category = BenchCategory::Basic;
 };
 
 struct BenchCursor {
@@ -229,6 +236,9 @@ struct BenchmarkView {
   // results and progress under this lock, and runs the test outside it.
   mutable std::mutex mutex;
   std::vector<BenchDevice> devices;
+  BenchCategory category = BenchCategory::Basic;
+  bool categoryFocus = true;
+  std::map<BenchCategory, BenchCursor> categorySelections;
   bool detecting = false;
   BenchCursor selected;
   bool details = false;
@@ -321,9 +331,15 @@ struct ProcessView {
 enum class TimelinePreset { Activity, Saved, Inference, Training, Thermal };
 enum class CpuMeters { All, Busiest, Compact };
 
+struct ServerMemoryUsage {
+  double ramGiB = 0;
+  std::map<unsigned, double> vramGiB;
+};
+
 struct DashboardSample {
   TelemetrySnapshot latest;
   CustomViewHistory customHistory;
+  std::map<ProcessLifetime, ServerMemoryUsage> serverMemory;
 };
 
 struct DmonSample {

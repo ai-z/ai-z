@@ -4,8 +4,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace aiz {
 
@@ -40,6 +44,33 @@ struct GpuTelemetrySnapshot : GpuSensors {
   bool hasCombinedVideoOnly() const {
     return videoActivityPct.has_value() && !encoderUtilPct && !decoderUtilPct;
   }
+};
+
+// Server reports have their own device identities. Neither backend names
+// nor per-card sizes imply a mapping to the local GPU inventory.
+struct ModelMemory {
+  struct Footprint {
+    std::string name;
+    std::optional<double> vramPerGpuGiB, hostWeightsGiB;
+    std::optional<bool> serving, parked;
+    std::optional<double> loads, unloads;
+  };
+  std::vector<Footprint> models;
+
+  // llama.cpp log reports.
+
+  enum class Kind { Weights, Kv, Compute, Output, Loading, Ready, Unloaded };
+  struct Event {
+    Kind kind;
+    std::string backend;
+    double gib = 0;
+  };
+  std::map<std::string, std::map<Kind, double>> buffers;
+  std::map<unsigned, std::string> layers;
+  std::optional<std::pair<unsigned, unsigned>> offloaded;  // count, total
+  std::vector<Event> events;  // Oldest first, including reports from the previous load.
+
+  bool empty() const { return models.empty() && buffers.empty() && layers.empty() && !offloaded && events.empty(); }
 };
 
 // Rates are per server. Completed llama.cpp timings remain visible while idle.
@@ -77,6 +108,8 @@ struct InferenceTelemetry {
   std::optional<double> meanTokenMs;
   std::optional<double> meanQueueMs;
   std::optional<double> meanRequestMs;
+  std::uint64_t startTicks = 0;  // Local PID lifetime, shared with process sampling.
+  ModelMemory memory;
 };
 
 }  // namespace aiz

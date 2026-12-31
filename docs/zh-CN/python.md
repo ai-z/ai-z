@@ -13,7 +13,7 @@ python -m pip install --upgrade ai-z
 python -c "import aiz; print(aiz.__version__)"
 ```
 
-如果用过旧版 0.3.1 包安装的命令，请在升级前另行安装[独立应用](installation.md)，用于查看仪表盘、检查进程和运行基准测试。
+如果用过旧版 0.3.1 包安装的命令，升级前请另行安装[独立应用](installation.md)，以便继续使用终端仪表盘。
 
 ## 首次采样 {#take-your-first-sample}
 
@@ -121,6 +121,23 @@ for _ in range(10):
 ```
 
 采集本身需要时间，请使用实测经过时间。训练时可在循环前初始化一次，每隔几步采样，将步数与读数一同记录。
+
+## 运行基准测试 {#run-benchmarks}
+
+要使用基准测试 API，请在开发版源码根目录运行 `python -m pip install ./python`。已发布的 0.5.1 版尚未提供这些函数。可以先查询哪些 GPU 后端支持 FP32，这一步不会运行测试负载。然后只运行 CPU 内存复制测试。
+
+```python
+import json
+import aiz
+
+for test in aiz.list_benchmarks(device="gpu", metrics=["fp32"]):
+    print(test["device"], test["backend"], test["error"] or "ready")
+
+results = aiz.benchmark(device="cpu", metrics=["memory"])
+print(json.dumps(results, indent=2, allow_nan=False))
+```
+
+如果索引为 0 的设备是 AMD GPU，可以用 `aiz.benchmark(gpu=0, backend="hip", metrics=["fp32", "vram_read"])` 运行指定测试。使用结果前请检查 `success`。有关进度回调、HTML 报告和单位，请参阅[基准测试 API](python-api.md#benchmarks)。
 
 ## 选择采集器 {#choose-a-collector}
 

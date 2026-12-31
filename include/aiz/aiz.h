@@ -34,3 +34,7 @@
 #include <aiz/metrics/amd_adlx.h>         // AMD ADLX (Windows)
 #include <aiz/metrics/windows_d3dkmt.h>   // Windows D3DKMT
 #endif
+
+// High-level SDK (link aiz::sdk).
+#include <aiz/sdk/benchmarks.h>
+#include <aiz/sdk/json.h>

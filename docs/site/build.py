@@ -52,6 +52,7 @@ NAV = {
         ("python-api.md", "API reference", "book"),
     ],
     "Reference": [
+        ("cpp.md", "C++ SDK", "code"),
         ("cli.md", "CLI reference", "terminal"),
         ("amd-linux.md", "AMD on Linux", "card"),
     ],

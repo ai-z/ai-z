@@ -1,7 +1,7 @@
 """
 AI-Z Hardware Metrics Library
 
-Provides real-time hardware telemetry for CPU, RAM, GPU, disk, and network on Linux.
+Provides Linux hardware telemetry and CPU and GPU benchmarks.
 """
 
 from __future__ import annotations
@@ -55,12 +55,17 @@ from ._aiz_core import (
     # Hardware info
     probe_hardware,
 )
+from ._benchmarks import BenchmarkInfo, BenchmarkResult, benchmark, list_benchmarks
 
 __version__ = "0.5.1"
 
 __all__ = [
     # Version
     "__version__",
+    "BenchmarkInfo",
+    "BenchmarkResult",
+    "benchmark",
+    "list_benchmarks",
     "Metrics",
     "MetricsSample",
     "snapshot",

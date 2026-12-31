@@ -43,15 +43,15 @@ inline cl_command_queue profilingQueue(const dyn::opencl::Api& cl, cl_context co
   return cl.clCreateCommandQueue(context, device, CL_QUEUE_PROFILING_ENABLE, &error);
 }
 
-inline std::optional<double> eventSeconds(const dyn::opencl::Api& cl, cl_event ev, std::string& err) {
+inline std::optional<double> eventSeconds(const dyn::opencl::Api& cl, cl_event first, cl_event last, std::string& err) {
   cl_ulong start = 0;
   cl_ulong end = 0;
-  cl_int e = cl.clGetEventProfilingInfo(ev, CL_PROFILING_COMMAND_START, sizeof(start), &start, nullptr);
+  cl_int e = cl.clGetEventProfilingInfo(first, CL_PROFILING_COMMAND_START, sizeof(start), &start, nullptr);
   if (e != CL_SUCCESS) {
     err = "clGetEventProfilingInfo(START) failed: " + clErrToString(e);
     return std::nullopt;
   }
-  e = cl.clGetEventProfilingInfo(ev, CL_PROFILING_COMMAND_END, sizeof(end), &end, nullptr);
+  e = cl.clGetEventProfilingInfo(last, CL_PROFILING_COMMAND_END, sizeof(end), &end, nullptr);
   if (e != CL_SUCCESS) {
     err = "clGetEventProfilingInfo(END) failed: " + clErrToString(e);
     return std::nullopt;

@@ -132,7 +132,7 @@ public:
     return moved >= 0;
   }
 
-  bool poll(Timings& timings) override {
+  bool poll(LogReadings& readings) override {
     // Zero timeout also arms the file watches needed to follow journal rotation.
     if (api_.wait(handle_, 0) < 0) return false;
     for (int i = 0; i < 512; ++i) {
@@ -143,9 +143,9 @@ public:
       std::size_t size = 0;
       if (api_.time(handle_, &time, nullptr) >= 0 && time >= startUs_ &&
           api_.get(handle_, "MESSAGE", &data, &size) >= 0 && size > 8 && size <= 1032)
-        timings.parse(std::string_view(static_cast<const char*>(data) + 8, size - 8));
+        readings.parse(std::string_view(static_cast<const char*>(data) + 8, size - 8));
     }
-    return timings.generation || timings.prompt;
+    return readings.generation || readings.prompt || !readings.memory.empty();
   }
 private:
   const Systemd& api_;

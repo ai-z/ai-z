@@ -17,10 +17,18 @@ internal sealed class BenchmarkSession(string directory, string executable)
     internal static Task<LoadedReport> LoadAsync(string path) =>
         Task.Run(() => new LoadedReport(path, BenchmarkReport.Read(path)));
 
-    internal Task<LoadedReport?> LoadLatestAsync() => Task.Run(() =>
+    private string CategoryDirectory(string category) => category switch
     {
-        if (!Directory.Exists(directory)) return null;
-        var file = Directory.EnumerateDirectories(directory)
+        "basic" => directory,
+        "inference" or "memory" => Path.Combine(directory, category),
+        _ => throw new ArgumentOutOfRangeException(nameof(category))
+    };
+
+    internal Task<LoadedReport?> LoadLatestAsync(string category = "basic") => Task.Run(() =>
+    {
+        string root = CategoryDirectory(category);
+        if (!Directory.Exists(root)) return null;
+        var file = Directory.EnumerateDirectories(root)
             .Where(d => !Path.GetFileName(d).StartsWith(".pending-", StringComparison.Ordinal))
             .SelectMany(d => Directory.EnumerateFiles(d, "ai-z-bench-*"))
             .Where(f => Path.GetExtension(f) == ".json" ||
@@ -29,8 +37,9 @@ internal sealed class BenchmarkSession(string directory, string executable)
         return file == null ? null : new LoadedReport(file, BenchmarkReport.Read(file));
     });
 
-    internal async Task<LoadedReport> RunAsync(IProgress<BenchmarkProgress> progress)
+    internal async Task<LoadedReport> RunAsync(IProgress<BenchmarkProgress> progress, string category = "basic")
     {
+        string root = CategoryDirectory(category);
         using var source = new CancellationTokenSource();
         lock (state)
         {
@@ -38,16 +47,18 @@ internal sealed class BenchmarkSession(string directory, string executable)
             cancellation = source;
         }
         string id = Guid.NewGuid().ToString("N");
-        string staging = Path.Combine(directory, ".pending-" + id);
-        string completed = Path.Combine(directory, id);
+        string staging = Path.Combine(root, ".pending-" + id);
+        string completed = Path.Combine(root, id);
         try
         {
             Directory.CreateDirectory(staging);
-            var start = new ProcessStartInfo(executable, "--benchmark-worker")
+            var start = new ProcessStartInfo(executable)
             {
                 UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = staging,
                 RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8
             };
+            start.ArgumentList.Add("--benchmark-worker");
+            start.ArgumentList.Add(category);
             using (var worker = Process.Start(start) ?? throw new IOException("Could not start the benchmark worker."))
             {
                 void Stop()

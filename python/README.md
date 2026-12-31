@@ -49,6 +49,23 @@ for devices in aiz.dmon(interval=0.5, count=4):
 
 The first poll is immediate. The sampler retains per-device baselines across polls. Counter availability depends on hardware, drivers and permissions.
 
+## Run benchmarks
+
+The development version includes native CPU and GPU benchmarks. Install it with `python -m pip install ./python` from the repository root. The standalone CLI is optional.
+
+```python
+import json
+import aiz
+
+for test in aiz.list_benchmarks(device="gpu", metrics=["fp32"]):
+    print(test["device"], test["backend"], test["error"] or "ready")
+
+results = aiz.benchmark(device="cpu", metrics=["memory"])
+print(json.dumps(results, indent=2, allow_nan=False))
+```
+
+Call `aiz.benchmark()` for the full suite. Both functions accept `device`, `gpu`, `backend` and `metrics` filters. For example, `aiz.benchmark(gpu=0, backend="hip", metrics=["fp32"])` selects FP32 on GPU 0 through ROCm. Check each result’s `success` and `error` before using `value` and `unit`. Pass `progress=print` for updates or `report_path="results.html"` to create a new report.
+
 ## Explore the API
 
 - `aiz.snapshot()` takes a JSON-compatible sample. `aiz.to_dict(sample)` exports an existing reading without polling again.

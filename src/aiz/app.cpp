@@ -45,7 +45,7 @@ static void printHelp(std::ostream& os) {
         "Usage:\n"
         "  ai-z [--debug] [--view FILE] [--lang <tag>]\n"
         "  ai-z dmon [options]\n"
-        "  ai-z benchmark [--lang <tag>]\n"
+        "  ai-z benchmark [--lang <tag>] [--category basic|inference|memory]\n"
         "  ai-z (--help | -h | --version | --hardware | --bench-report)\n"
         "  ai-z --snapshot [--format json] [--snapshot-loop [MS]]\n"
         "\n"
@@ -219,8 +219,7 @@ int App::run(int argc, char** argv) {
   if (hasFlag(argc, argv, "--benchmark")) {
     std::setlocale(LC_CTYPE, "");
     initUiLanguage(argc, argv, Config::load());
-    std::cout << ncurses::runBenchmarkTable();
-    return std::cout.flush() ? 0 : 1;
+    return ncurses::printBenchmarkTable();
   }
 
   const auto view = flagValue(argc, argv, "--view");

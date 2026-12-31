@@ -5,6 +5,7 @@
 
 #include <aiz/dyn/cuda.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <iomanip>
@@ -20,34 +21,6 @@ static BenchResult failCuda(const std::string& where, ::aiz::dyn::cuda::CUresult
   return BenchResult{false, where + ": " + ::aiz::dyn::cuda::errToString(r)};
 }
 
-struct CudaEventPair {
-  ::aiz::dyn::cuda::CUevent start{};
-  ::aiz::dyn::cuda::CUevent stop{};
-};
-
-static std::optional<CudaEventPair> createEvents(const ::aiz::dyn::cuda::Api* cu, std::string& err) {
-  CudaEventPair p;
-  auto r = cu->cuEventCreate(&p.start, ::aiz::dyn::cuda::CU_EVENT_DEFAULT);
-  if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) {
-    err = "cuEventCreate(start) failed: " + ::aiz::dyn::cuda::errToString(r);
-    return std::nullopt;
-  }
-  r = cu->cuEventCreate(&p.stop, ::aiz::dyn::cuda::CU_EVENT_DEFAULT);
-  if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) {
-    (void)cu->cuEventDestroy_v2(p.start);
-    err = "cuEventCreate(stop) failed: " + ::aiz::dyn::cuda::errToString(r);
-    return std::nullopt;
-  }
-  return p;
-}
-
-static void destroyEvents(const ::aiz::dyn::cuda::Api* cu, CudaEventPair& p) {
-  if (p.start) (void)cu->cuEventDestroy_v2(p.start);
-  if (p.stop) (void)cu->cuEventDestroy_v2(p.stop);
-  p.start = nullptr;
-  p.stop = nullptr;
-}
-
 static std::optional<double> measureMemcpyGBps(const ::aiz::dyn::cuda::Api* cu,
                                               ::aiz::dyn::cuda::CUstream stream,
                                               ::aiz::dyn::cuda::CUdeviceptr dev,
@@ -57,68 +30,27 @@ static std::optional<double> measureMemcpyGBps(const ::aiz::dyn::cuda::Api* cu,
                                               int iters,
                                               int warmupIters,
                                               std::string& err) {
-  // Warmup.
-  for (int i = 0; i < warmupIters; ++i) {
-    const auto r = h2d ? cu->cuMemcpyHtoDAsync_v2(dev, host, bytes, stream)
-                       : cu->cuMemcpyDtoHAsync_v2(host, dev, bytes, stream);
-    if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) {
-      err = std::string("cuMemcpy") + (h2d ? "HtoD" : "DtoH") + "Async(warmup) failed: " + ::aiz::dyn::cuda::errToString(r);
-      return std::nullopt;
+  const auto copyBatch = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      const auto status = h2d ? cu->cuMemcpyHtoDAsync_v2(dev, host, bytes, stream)
+                              : cu->cuMemcpyDtoHAsync_v2(host, dev, bytes, stream);
+      if (status != dyn::cuda::CUDA_SUCCESS) {
+        err = "CUDA transfer: " + dyn::cuda::errToString(status);
+        (void)cu->cuStreamSynchronize(stream);
+        return false;
+      }
     }
-  }
-  auto r = cu->cuStreamSynchronize(stream);
-  if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) {
-    err = "cuStreamSynchronize(warmup) failed: " + ::aiz::dyn::cuda::errToString(r);
-    return std::nullopt;
-  }
-
+    const auto status = cu->cuStreamSynchronize(stream);
+    if (status != dyn::cuda::CUDA_SUCCESS) err = "cuStreamSynchronize: " + dyn::cuda::errToString(status);
+    return status == dyn::cuda::CUDA_SUCCESS;
+  };
+  if (!copyBatch(warmupIters)) return std::nullopt;
   if (h2d) bench::prepareTransfer(host, bytes);
   else std::memset(host, 0, bytes);
 
-  auto eventsOpt = createEvents(cu, err);
-  if (!eventsOpt) return std::nullopt;
-  CudaEventPair events = *eventsOpt;
-
-  r = cu->cuEventRecord(events.start, stream);
-  if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) {
-    destroyEvents(cu, events);
-    err = "cuEventRecord(start) failed: " + ::aiz::dyn::cuda::errToString(r);
-    return std::nullopt;
-  }
-
-  for (int i = 0; i < iters; ++i) {
-    r = h2d ? cu->cuMemcpyHtoDAsync_v2(dev, host, bytes, stream)
-            : cu->cuMemcpyDtoHAsync_v2(host, dev, bytes, stream);
-    if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) {
-      destroyEvents(cu, events);
-      err = std::string("cuMemcpy") + (h2d ? "HtoD" : "DtoH") + "Async(timed) failed: " + ::aiz::dyn::cuda::errToString(r);
-      return std::nullopt;
-    }
-  }
-
-  r = cu->cuEventRecord(events.stop, stream);
-  if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) {
-    destroyEvents(cu, events);
-    err = "cuEventRecord(stop) failed: " + ::aiz::dyn::cuda::errToString(r);
-    return std::nullopt;
-  }
-
-  r = cu->cuEventSynchronize(events.stop);
-  if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) {
-    destroyEvents(cu, events);
-    err = "cuEventSynchronize(stop) failed: " + ::aiz::dyn::cuda::errToString(r);
-    return std::nullopt;
-  }
-
-  float ms = 0.0f;
-  r = cu->cuEventElapsedTime(&ms, events.start, events.stop);
-  destroyEvents(cu, events);
-  if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) {
-    err = "cuEventElapsedTime failed: " + ::aiz::dyn::cuda::errToString(r);
-    return std::nullopt;
-  }
-
-  const double sec = static_cast<double>(ms) / 1000.0;
+  const auto start = std::chrono::steady_clock::now();
+  if (!copyBatch(iters)) return std::nullopt;
+  const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   if (sec <= 0.0 || !std::isfinite(sec)) {
     err = "timing failed";
     return std::nullopt;
@@ -136,36 +68,37 @@ public:
       : gpuIndex_(gpuIndex), direction_(direction) {}
 
   std::string name() const override {
-    if (direction_ == Direction::Rx) return "PCIe RX";
-    if (direction_ == Direction::Tx) return "PCIe TX";
-    return "CUDA PCIe bandwidth";
+    if (direction_ == Direction::Rx) return "Host to GPU";
+    if (direction_ == Direction::Tx) return "GPU to host";
+    return "CUDA host transfer";
   }
 
-  bool isAvailable() const override {
+  bool isAvailable() const override { return unavailableReason().empty(); }
+
+  std::string unavailableReason() const override {
     std::string err;
-    const auto* cu = ::aiz::dyn::cuda::api(&err);
-    if (!cu) return false;
-    int n = 0;
-    return (cu->cuDeviceGetCount(&n) == ::aiz::dyn::cuda::CUDA_SUCCESS) && (n > 0) && (gpuIndex_ < static_cast<unsigned int>(n));
+    const auto* cu = dyn::cuda::api(&err);
+    if (!cu) return err;
+    int count{};
+    dyn::cuda::CUdevice device{};
+    if (cu->cuDeviceGetCount(&count) || count <= 0 || gpuIndex_ >= static_cast<unsigned>(count) ||
+        cu->cuDeviceGet(&device, static_cast<int>(gpuIndex_))) return "No matching CUDA GPU";
+    int integrated{};
+    if (!cu->cuDeviceGetAttribute || cu->cuDeviceGetAttribute(&integrated, dyn::cuda::CU_DEVICE_ATTRIBUTE_INTEGRATED, device))
+      return "Cannot determine CUDA memory type";
+    return integrated ? "Integrated GPU shares host memory" : "";
   }
 
   BenchResult run() override {
+    if (const auto reason = unavailableReason(); !reason.empty()) return {false, reason};
     std::string err;
-    const auto* cu = ::aiz::dyn::cuda::api(&err);
-    if (!cu) return BenchResult{false, err};
-
-    int n = 0;
-    auto r = cu->cuDeviceGetCount(&n);
-    if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) return failCuda("cuDeviceGetCount", r);
-    if (n <= 0) return BenchResult{false, "No CUDA devices found."};
-    if (gpuIndex_ >= static_cast<unsigned int>(n)) return BenchResult{false, "Invalid GPU index."};
-
+    const auto* cu = dyn::cuda::api(&err);
     constexpr std::size_t bytes = 256ull * 1024ull * 1024ull;
     constexpr int warmupIters = 2;
     constexpr int iters = 10;
 
     ::aiz::dyn::cuda::CUdevice dev = 0;
-    r = cu->cuDeviceGet(&dev, static_cast<int>(gpuIndex_));
+    auto r = cu->cuDeviceGet(&dev, static_cast<int>(gpuIndex_));
     if (r != ::aiz::dyn::cuda::CUDA_SUCCESS) return failCuda("cuDeviceGet", r);
 
     ::aiz::dyn::cuda::CUcontext ctx{};
@@ -237,13 +170,14 @@ public:
     std::ostringstream out;
     out.setf(std::ios::fixed);
     out.precision(2);
+    const auto workload = bench::transferWorkload(bytes, iters, "pinned");
     if (direction_ != Direction::Both) {
       const double rate = direction_ == Direction::Rx ? *rx : *tx;
-      out << rate << " GB/s";
-      return {true, out.str(), rate};
+      out << rate << " GB/s (" << workload << ")";
+      return {true, out.str(), rate, std::nullopt, false, workload};
     }
-    out << "RX: " << *rx << " GB/s, TX: " << *tx << " GB/s";
-    return BenchResult{true, out.str(), *rx, *tx};
+    out << "RX: " << *rx << " GB/s, TX: " << *tx << " GB/s (" << workload << ")";
+    return BenchResult{true, out.str(), *rx, *tx, false, workload};
   }
 
 private:

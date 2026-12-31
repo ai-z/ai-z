@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
-from typing import ClassVar, NoReturn
+from pathlib import Path
+from typing import Callable, ClassVar, Literal, NoReturn, overload
+from ._benchmarks import BenchmarkInfo, BenchmarkResult
 
 class _Pybind11Type(type): ...
 
@@ -433,3 +435,14 @@ def sample_gpu(index: int) -> GpuTelemetry | None: ...
 def sample_network_rx() -> float | None: ...
 def sample_network_tx() -> float | None: ...
 def sample_ram() -> RamUsage | None: ...
+
+@overload
+def _benchmarks(
+    device: str, gpu: int | None, backend: str, metrics: list[str] | None,
+    run: Literal[False], progress: None, report: None,
+) -> list[BenchmarkInfo]: ...
+@overload
+def _benchmarks(
+    device: str, gpu: int | None, backend: str, metrics: list[str] | None,
+    run: Literal[True], progress: Callable[[int, int, str, str, str], None] | None, report: Path | None,
+) -> list[BenchmarkResult]: ...

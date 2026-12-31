@@ -4,7 +4,9 @@
 #include <aiz/bench/report.h>
 
 #include <cmath>
+#include <ctime>
 #include <exception>
+#include <filesystem>
 #include <new>
 #include <utility>
 
@@ -12,7 +14,10 @@ namespace aiz::bench {
 
 using ProgressCallback = void (*)(std::size_t current, std::size_t total,
                                   const std::string& device, const std::string& test);
-std::optional<BenchReport> runReportIn(const std::string& directory, ProgressCallback progress = nullptr);
+std::optional<BenchReport> runReportIn(const std::string& directory, ProgressCallback progress = nullptr,
+                                       BenchCategory category = BenchCategory::Basic);
+std::string renderReport(const std::vector<BenchReportRow>& rows,
+                         const std::vector<std::string>& hwLines, std::time_t generated);
 
 // A failure belongs to one measurement. Preserve earlier results and keep
 // the rest of the queue runnable, including in the headless report.
@@ -53,6 +58,8 @@ inline BenchMeasurement measure(const BenchSpec& spec) {
   if (available) outcome = run(*spec.benchmark);
   return {spec.metric, spec.backend, spec.version, available, std::move(outcome)};
 }
+
+void writeNewReport(const std::filesystem::path& path, const std::string& contents);
 
 // Create a distinct HTML file even if another export uses the same prefix.
 std::optional<std::string> saveReport(const std::string& prefix, const std::string& contents);

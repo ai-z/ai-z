@@ -30,6 +30,7 @@ using hipModule_t = struct ihipModule_t*;
 using hipFunction_t = struct ihipModuleSymbol_t*;
 using hiprtcProgram = struct _hiprtcProgram*;
 constexpr hipError_t hipSuccess = 0;
+constexpr hipError_t hipErrorOutOfMemory = 2;
 constexpr hipMemcpyKind hipMemcpyHostToDevice = 1, hipMemcpyDeviceToHost = 2;
 constexpr int hipDeviceAttributeIntegrated = 16;
 constexpr int HIPRTC_SUCCESS = 0, HIPRTC_ERROR_COMPILATION = 6;
@@ -114,6 +115,8 @@ struct Hip {
   HIP_FN(hipFree, void*);
   HIP_FN(hipHostFree, void*);
   HIP_FN(hipMemcpy, void*, const void*, size_t, hipMemcpyKind);
+  HIP_FN(hipMemcpyAsync, void*, const void*, size_t, hipMemcpyKind, hipStream_t);
+  HIP_FN(hipStreamSynchronize, hipStream_t);
   HIP_FN(hipModuleLoadData, hipModule_t*, const void*);
   HIP_FN(hipModuleUnload, hipModule_t);
   HIP_FN(hipModuleGetFunction, hipFunction_t*, hipModule_t, const char*);
@@ -160,7 +163,7 @@ struct Hip {
     if (!hipGetDeviceFn || !hipSetDeviceFn || !hipGetErrorStringFn ||
         !hipMallocFn || !hipFreeFn || !hipMemcpyFn) return false;
     if (test == BenchMetric::Pcie)
-      return hipHostMallocFn && hipHostFreeFn && hipDeviceSynchronizeFn && hipDeviceGetAttributeFn;
+      return hipHostMallocFn && hipHostFreeFn && hipMemcpyAsyncFn && hipStreamSynchronizeFn && hipDeviceGetAttributeFn;
     if (!hipEventCreateFn || !hipEventRecordFn || !hipEventSynchronizeFn ||
         !hipEventElapsedTimeFn || !hipEventDestroyFn) return false;
     if (bench::matrix::isGemm(test)) return blas().ready;
@@ -278,7 +281,7 @@ struct Run {
   }
 
   BenchResult pcie() {
-    // Pinned, synchronous transfers, one warmup followed by timed copies.
+    // Warm up once, then time a batch of pinned transfers through completion.
     constexpr size_t bytes = 32 * 1024 * 1024;
     constexpr int repeats = 16;
     hip.check(hip.hipMallocFn(&device, bytes));
@@ -286,12 +289,15 @@ struct Run {
     std::memset(host, 0, bytes);
     const auto rate = [&](void* dst, const void* src, hipMemcpyKind direction) {
       hip.check(hip.hipMemcpyFn(dst, src, bytes, direction));
-      hip.check(hip.hipDeviceSynchronizeFn());
+      hip.check(hip.hipStreamSynchronizeFn(nullptr));
       if (direction == hipMemcpyHostToDevice) bench::prepareTransfer(host, bytes);
       else std::memset(host, 0, bytes);
       auto start = std::chrono::steady_clock::now();
-      for (int i = 0; i < repeats; ++i) hip.check(hip.hipMemcpyFn(dst, src, bytes, direction));
-      hip.check(hip.hipDeviceSynchronizeFn());
+      hipError_t status = hipSuccess;
+      for (int i = 0; i < repeats && status == hipSuccess; ++i)
+        status = hip.hipMemcpyAsyncFn(dst, src, bytes, direction, nullptr);
+      hip.check(hip.hipStreamSynchronizeFn(nullptr));
+      hip.check(status);
       const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
       if (seconds <= 0 || !std::isfinite(seconds)) throw std::runtime_error("Invalid HIP transfer timing");
       return bytes * repeats / (1e9 * seconds);
@@ -300,9 +306,10 @@ struct Run {
     const auto tx = rate(host, device, hipMemcpyDeviceToHost);
     if (!bench::verifyTransfer(host, bytes))
       throw std::runtime_error("HIP transfer verification failed");
+    const auto workload = bench::transferWorkload(bytes, repeats, "pinned");
     std::ostringstream result;
-    result << std::fixed << std::setprecision(2) << "RX " << rx << " GB/s  TX " << tx << " GB/s";
-    return {true, result.str(), rx, tx};
+    result << std::fixed << std::setprecision(2) << "RX " << rx << " GB/s  TX " << tx << " GB/s (" << workload << ")";
+    return {true, result.str(), rx, tx, false, workload};
   }
 
   bool emulated = false;
@@ -353,7 +360,7 @@ struct Run {
   }
 
   template <class Dispatch>
-  bench::KernelTiming time(Dispatch dispatch) {
+  bench::KernelTiming time(void* destination, Dispatch dispatch) {
     hip.check(hip.hipEventCreateFn(&startEvent));
     hip.check(hip.hipEventCreateFn(&stopEvent));
     return bench::measureKernels([&](int dispatches) {
@@ -364,6 +371,8 @@ struct Run {
       float ms = 0;
       hip.check(hip.hipEventElapsedTimeFn(&ms, startEvent, stopEvent));
       return ms * 1e-3;
+    }, [&] {
+      hip.check(hip.hipMemcpyFn(destination, &bench::unwritten, sizeof(bench::unwritten), hipMemcpyHostToDevice));
     });
   }
 
@@ -382,7 +391,7 @@ struct Run {
     constexpr int fp16 = 150, fp32 = 151, i8 = 160, i32 = 162, bf16 = 168, none = 111, standard = 0;
     const int input = plan.integer() ? i8 : metric == BenchMetric::GemmFp16 ? fp16 : bf16;
     const int output = plan.integer() ? i32 : fp32;
-    const auto timing = time([&] {
+    const auto timing = time(device, [&] {
       plan.multiply([&](const void* alpha, const void* beta) {
         RocBlas::check(lib.gemm(handle, none, none, plan.n, plan.n, plan.n, alpha, scratch, input, plan.n,
                                 right, input, plan.n, beta, device, output, plan.n, device, output, plan.n,
@@ -398,14 +407,17 @@ struct Run {
 
   BenchResult memory(BenchMetric test) {
     const auto function = compile(test);
-    vram::Plan plan(test);
-    hip.check(hip.hipMallocFn(&device, plan.bytes()));
-    hip.check(hip.hipMallocFn(&scratch, plan.scratchBytes()));
+    auto plan = vram::allocateBuffers(test, device, scratch, [&](void*& ptr, std::size_t bytes) {
+      const auto status = hip.hipMallocFn(&ptr, bytes);
+      if (status == hipErrorOutOfMemory) return false;
+      hip.check(status);
+      return true;
+    }, [&](void* ptr) { hip.check(hip.hipFreeFn(ptr)); });
     auto mode = vram::write;
     void* args[]{&device, &scratch, &mode, &plan.passes};
     if (plan.mode != vram::write) launch(function, args);
     mode = plan.mode;
-    const auto timing = time([&] { launch(function, args); });
+    const auto timing = time(mode == vram::write ? device : scratch, [&] { launch(function, args); });
     vram::Samples samples{};
     const auto* buffer = static_cast<const unsigned char*>(mode == vram::write ? device : scratch);
     for (std::size_t i = 0; i < samples.size(); ++i) {
@@ -421,7 +433,17 @@ struct Run {
     auto count = bench::iterations;
     auto factor = bench::multiplier(test);
     void* args[]{&device, &count, &factor};
-    const auto timing = time([&] { launch(function, args); });
+    if (test == BenchMetric::Fp16) {
+      count = 1;
+      factor = bench::halfProbeFactor;
+      launch(function, args);
+      uint32_t bits{};
+      hip.check(hip.hipMemcpyFn(&bits, device, sizeof(bits), hipMemcpyDeviceToHost));
+      if (!bench::halfProbeVerified(bits)) return {false, "HIP FP16 rounding verification failed"};
+      count = bench::iterations;
+      factor = bench::multiplier(test);
+    }
+    const auto timing = time(device, [&] { launch(function, args); });
     bench::Sample sample{};
     const auto* output = static_cast<const std::uint32_t*>(device);
     for (std::size_t i = 0; i < sample.size(); ++i) {
@@ -454,7 +476,7 @@ public:
   }
 
   std::string name() const override {
-    if (test_ == BenchMetric::Pcie) return "ROCm HIP PCIe bandwidth";
+    if (test_ == BenchMetric::Pcie) return "ROCm HIP host transfer";
     if (bench::matrix::isGemm(test_)) return std::string("ROCm HIP rocBLAS ") + bench::metricName(test_);
     auto title = std::string("ROCm HIP ") + bench::metricName(test_);
     if (!vram::isMemory(test_)) title += bench::integer(test_) ? " dot" : " FMA";
