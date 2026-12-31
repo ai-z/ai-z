@@ -24,7 +24,12 @@ std::size_t receive(char* data, std::size_t size, std::size_t count, void* user)
   return size * count;
 }
 
-std::string get(const std::string& url, std::stop_token stop) {
+struct Response {
+  CURLcode result = CURLE_FAILED_INIT;
+  long status = 0;
+};
+
+std::string get(const std::string& url, std::stop_token stop, Response& response) {
   if (stop.stop_requested() || kCurlRuntime.status != CURLE_OK) return {};
   std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> handle(curl_easy_init(), curl_easy_cleanup);
   auto* h = handle.get();
@@ -39,10 +44,10 @@ std::string get(const std::string& url, std::stop_token stop) {
   curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, 650L);
   curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, &receive);
   curl_easy_setopt(h, CURLOPT_WRITEDATA, &body);
-  if (curl_easy_perform(h) != CURLE_OK) return {};
-  long status = 0;
-  curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);
-  if (status != 200) return {};
+  response.result = curl_easy_perform(h);
+  if (response.result != CURLE_OK) return {};
+  curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &response.status);
+  if (response.status != 200) return {};
   return body;
 }
 
@@ -192,6 +197,46 @@ bool validEndpoint(const std::string& url) {
   return parts && curl_url_set(parts.get(), CURLUPART_URL, url.c_str(), CURLU_DISALLOW_USER) == CURLUE_OK;
 }
 
+std::string baseEndpoint(std::string url) {
+  while (url.ends_with('/')) url.pop_back();
+  const auto scheme = url.find("://");
+  if (scheme != url.npos && url.ends_with("/metrics") && url.find('/', scheme + 3) != url.npos)
+    url.resize(url.size() - 8);
+  return url;
+}
+
+EndpointTest testEndpoint(InferenceConfig cfg, std::stop_token stop) {
+  if (cfg.endpoint.empty() || !validEndpoint(cfg.endpoint))
+    return {false, "Enter an HTTP or HTTPS base URL without credentials, query or fragment."};
+  cfg.enabled = true;
+  cfg.discover = cfg.logs = false;
+  Response failure;
+  Monitor monitor([&](const std::string& url, std::stop_token token) {
+    Response response;
+    auto body = get(url, token, response);
+    // Preserve a meaningful error from /metrics when fallback routes are missing.
+    if (!failure.status || failure.status == 404 || response.status == 401 || response.status == 403)
+      failure = response;
+    return body;
+  });
+  const auto rows = monitor.sample(cfg, stop);
+  if (!rows.empty() && rows.front().source != "unavailable") {
+    const auto& row = rows.front();
+    return {true, row.engine + " · " + (row.source == "models" ? "Model list only" : row.source) +
+                  (row.model.empty() ? "" : " · " + row.model)};
+  }
+  if (failure.result == CURLE_COULDNT_CONNECT) return {false, "Connection failed. Check the host and port."};
+  if (failure.result == CURLE_OPERATION_TIMEDOUT) return {false, "The server timed out. Check the address and network."};
+  if (failure.result == CURLE_WRITE_ERROR) return {false, "The response exceeded the 2 MiB monitoring limit."};
+  if (failure.result != CURLE_OK) return {false, curl_easy_strerror(failure.result)};
+  const auto code = "HTTP " + std::to_string(failure.status);
+  if (failure.status == 401 || failure.status == 403)
+    return {false, code + " · Access denied. AI-Z does not send credentials."};
+  if (failure.status != 200 && failure.status != 404) return {false, code + " · Check the server's monitoring URL."};
+  return {false, (failure.status == 404 ? code + " · " : "") +
+                 "No supported telemetry. Check /metrics, /slots or /api/ps on the server."};
+}
+
 struct Monitor::Impl {
   InferenceConfig settings;
   Clock::time_point rescan{};
@@ -204,9 +249,7 @@ struct Monitor::Impl {
     if (settings.discover) targets = discover(platform::enumerateUserProcesses(), "/proc", settings.logs);
 #endif
     Target manual;
-    manual.endpoint = settings.endpoint;
-    while (manual.endpoint.ends_with('/')) manual.endpoint.pop_back();
-    if (manual.endpoint.ends_with("/metrics")) manual.endpoint.resize(manual.endpoint.size() - 8);
+    manual.endpoint = baseEndpoint(settings.endpoint);
     if (settings.logs && !settings.logFile.empty()) {
       try {
         manual.file = std::u8string(settings.logFile.begin(), settings.logFile.end());
@@ -221,16 +264,25 @@ struct Monitor::Impl {
         return !t.file.empty() && std::filesystem::equivalent(t.file, manual.file, ec);
       });
       if (existing == targets.end()) targets.insert(targets.begin(), std::move(manual));
-      else if (!manual.file.empty()) {
-        existing->file = manual.file;
-        existing->journal = false;
+      else {
+        if (!manual.file.empty()) {
+          existing->file = manual.file;
+          existing->journal = false;
+        }
+        // The configured URL stays first even when discovery supplies its PID.
+        if (!manual.endpoint.empty()) std::rotate(targets.begin(), existing, existing + 1);
       }
     }
     rescan = Clock::now() + std::chrono::seconds(5);
   }
 };
 
-Monitor::Monitor(Fetch fetch) : fetch_(fetch ? std::move(fetch) : Fetch(get)), impl_(std::make_unique<Impl>()) {}
+Monitor::Monitor(Fetch fetch) : fetch_(std::move(fetch)), impl_(std::make_unique<Impl>()) {
+  if (!fetch_) fetch_ = [](const std::string& url, std::stop_token stop) {
+    Response response;
+    return get(url, stop, response);
+  };
+}
 Monitor::~Monitor() = default;
 
 std::vector<InferenceTelemetry> Monitor::sample(const InferenceConfig& cfg, std::stop_token stop) {

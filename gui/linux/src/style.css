@@ -21,6 +21,8 @@ window { font-feature-settings: "tnum"; }
 .recent { background-color: alpha(@accent_bg_color,0.13); font-weight: 600; }
 .compact { padding: 2px 6px; min-height: 21px; min-width: 18px; }
 .switcher { padding: 0 12px 4px; }
+.server-form { padding: 4px 22px 18px; }
+popover button.current { background-color: alpha(@accent_bg_color,0.15); font-weight: 600; }
 .gpu { color: #097969; }
 .cpu { color: #1a63cb; }
 .hot { color: #bf3641; }

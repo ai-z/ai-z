@@ -41,6 +41,8 @@ Use `./build/ai-z-gui --debug` for simulated dashboards. Running benchmarks stil
 
 The sidebar menu's **Appearance** section offers **System** (the default), **Light** and **Dark**. The GUI saves this preference in `gui-appearance` in the AI-Z config directory, independently of the terminal palette.
 
+In live mode, open **LLM** (6) or **Memory Map** (7) and choose **Connect to server**. Enter a trusted HTTP or HTTPS base URL without credentials, query or fragment. **Test** checks for supported telemetry without changing settings. **Save and Connect** checks the address, saves it in `gui-servers.json` and sets the single manual endpoint shared with the terminal in `config.ini`. Use the server menu to switch profiles, edit or forget an address, or disconnect. Local discovery and log monitoring remain available through **Configure** (V). The client reads telemetry only and sends no prompts.
+
 With `gtk4-broadwayd` installed, CTest registers `ai-z-linux-gui`. It runs `--ui-smoke` on a private display with temporary settings, exercises navigation and chart inspection, and leaves benchmarks idle. Set `AI_Z_GUI_CAPTURE_DIR` to an existing absolute directory for PNG captures. Check Rust changes with `cargo fmt --manifest-path gui/linux/Cargo.toml --check` and `cargo clippy --release --locked --manifest-path gui/linux/Cargo.toml --target-dir build/linux-cargo -- -D warnings`.
 
 ### Experimental Windows 11 desktop app

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "model.h"
+#include "connections.h"
 #include "agent.h"
 #include "bench/benchmark_metric.h"
 #include "metrics/inference.h"
@@ -69,6 +70,7 @@ class Engine {
   const bool debug;
   const std::filesystem::path directory = platform::configDirectory() / "views";
   Config cfg = Config::load();
+  Connections connections;
   TuiState state;
   int width = 1100;
   std::atomic<bool> dirty{true}, cancel{false};
@@ -182,6 +184,10 @@ class Engine {
       return;
     }
     message.clear();
+    if (key == "server" && isInferenceDashboard(s.screen)) {
+      auto [action, data] = split(arg);
+      return connections.command(action, data, s, cfg);
+    }
     if (auto it = navigation.find(key); it != navigation.end()) {
       if (s.editingSettings()) applyCommand(s, cfg, C::Back);
       if (key == "4" || key == "F4") s.customViews = loadCustomViews(directory);
@@ -295,7 +301,7 @@ class Engine {
   }
 
 public:
-  explicit Engine(bool demo) : debug(demo), workers(state, cfg, demo, [this] { dirty = true; }) {
+  explicit Engine(bool demo) : debug(demo), connections(demo), workers(state, cfg, demo, [this] { dirty = true; }) {
     state.customViews = loadCustomViews(directory);
     workers.start();
   }
@@ -307,14 +313,16 @@ public:
   }
 
   const char* update(std::string_view input) {
-    if (!dirty.exchange(false) && input.empty()) return nullptr;
+    if (!dirty.exchange(false) && input.empty() && !connections.ready()) return nullptr;
     Json model;
     {
       std::lock_guard lock(workers.mutex);
       expireGpu(state, SampleClock::now());
       finishWork();
       if (!input.empty()) command(input);
+      connections.finish(state, cfg);
       model = page(state, cfg, width);
+      if (isInferenceDashboard(state.screen)) model["connection"] = connections.model(cfg);
       if (((input == "up" || input == "down" || input == "next") && state.screen != Screen::Dmon) ||
           (state.screen == Screen::Hardware && (input == "left" || input == "right")))
         model["reveal"] = true;

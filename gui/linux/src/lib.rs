@@ -2,6 +2,7 @@
 mod appearance;
 mod model;
 mod plot;
+mod servers;
 mod smoke;
 mod widgets;
 
@@ -100,8 +101,24 @@ fn sidebar(
     side.add_css_class("sidebar");
     side.set_width_request(226);
     side.set_hexpand(false);
-    let bar = Container::new(Horizontal, 8);
+    let bar = Container::new(Horizontal, 6);
     bar.add_css_class("hbar");
+    let logo = gdk::Texture::from_bytes(&glib::Bytes::from_static(include_bytes!(
+        "../../../assets/logo.png"
+    )))
+    .expect("AI-Z application icon");
+    let image = gtk::Image::from_paintable(Some(&logo));
+    image.set_pixel_size(26);
+    bar.append(&image);
+    // A local build has no desktop file or installed icon theme yet.
+    window.connect_realize(move |w| {
+        if let Some(surface) = w
+            .surface()
+            .and_then(|s| s.dynamic_cast::<gdk::Toplevel>().ok())
+        {
+            surface.set_icon_list(std::slice::from_ref(&logo));
+        }
+    });
     bar.append(&text("AI-Z", "section"));
     bar.append(&text("Experimental", "dim subtle"));
     let spacer = Container::new(Horizontal, 0);
@@ -190,6 +207,7 @@ fn sidebar(
 
 struct View {
     nav: Vec<Button>,
+    servers: servers::Servers,
     title: Label,
     controls: Container,
     toolbar: Container,
@@ -312,6 +330,7 @@ impl View {
             controls.button(caption, "configure", "");
         }
         let mut toolbar = Children::new(&self.toolbar, tx);
+        self.servers.update(&mut toolbar, frame, &self.alert);
         let inline = page == "F2" && self.scroller.width() >= 520;
         let tools = if inline { &mut controls } else { &mut toolbar };
         if inline && !frame.status.is_empty() {
@@ -325,8 +344,12 @@ impl View {
             let l = tools.label(&frame.status, "dim", true);
             l.set_ellipsize(gtk::pango::EllipsizeMode::End);
         }
-        self.toolbar_scroll
-            .set_visible(!inline && (!frame.tools.is_empty() || !frame.status.is_empty()));
+        self.toolbar_scroll.set_visible(
+            !inline
+                && (frame.connection.is_some()
+                    || !frame.tools.is_empty()
+                    || !frame.status.is_empty()),
+        );
         let mut body = Children::new(&self.body, tx);
         body.node(&frame.root, self.scroller.width() < 690);
         if frame.reveal {
@@ -435,6 +458,7 @@ fn build(
     window.set_content(Some(&root));
     let view = Rc::new(View {
         nav,
+        servers: servers::Servers::new(&tx),
         title,
         controls,
         toolbar,
@@ -479,9 +503,14 @@ fn build(
         let Some(name) = key.name() else {
             return glib::Propagation::Proceed;
         };
-        if w.visible_dialog().is_some()
-            || GtkWindowExt::focus(&w)
-                .is_some_and(|f| f.ancestor(gtk::Popover::static_type()).is_some())
+        if let Some(dialog) = w.visible_dialog() {
+            if key == gdk::Key::Escape && v.servers.cancel_pending(&dialog) {
+                return glib::Propagation::Stop;
+            }
+            return glib::Propagation::Proceed;
+        }
+        if GtkWindowExt::focus(&w)
+            .is_some_and(|f| f.ancestor(gtk::Popover::static_type()).is_some())
         {
             return glib::Propagation::Proceed;
         }

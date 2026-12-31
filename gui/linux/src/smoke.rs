@@ -111,6 +111,22 @@ impl Test {
                 f.title == "H. Bars"
                     && contains(&f.root, |n| n.plot.as_ref().is_some_and(|p| p.bar))
             }
+            "6" | "7" => {
+                f.connection
+                    .as_ref()
+                    .is_some_and(|c| c.demo && c.profiles.is_empty())
+                    && f.server == "demo"
+                    && f.servers.len() == 1
+                    && contains(&f.root, |n| n.title == "KV cache" && n.plot.is_some())
+                    && if f.page == "6" {
+                        contains(&f.root, |n| n.title == "Generation" && n.plot.is_some())
+                            && contains(&f.root, |n| n.title == "Prefill" && n.plot.is_some())
+                    } else {
+                        contains(&f.root, |n| {
+                            n.title == "Model buffers" && !n.rows.is_empty()
+                        }) && contains(&f.root, |n| n.title == "Layer placement")
+                    }
+            }
             "F5" => contains(&f.root, |n| !n.links.is_empty()),
             "F2" => {
                 // CPU and System are present even on a machine without a GPU.

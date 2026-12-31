@@ -401,6 +401,14 @@ std::optional<ViewDefinition> activeCustomView(const TuiState& state, const Conf
   return configuredDashboard(state, cfg, nullptr);
 }
 
+void resetInference(TuiState& state) {
+  state.llmFrozen.reset();
+  state.llmScroll = 0;
+  state.latest.inference.clear();
+  state.serverMemory.clear();
+  state.customHistory.inference.clear();
+}
+
 void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
   state.promptNotice.reset();
   if (cmd == Command::Back || cmd == Command::Save) {
@@ -416,13 +424,7 @@ void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd) {
         state.preset = TimelinePreset::Saved;
         state.metricOffset = 0;
       }
-      if (cfg.inference != state.draft.inference) {
-        state.llmFrozen.reset();
-        state.llmScroll = 0;
-        state.latest.inference.clear();
-        state.serverMemory.clear();
-        state.customHistory.inference.clear();
-      }
+      if (cfg.inference != state.draft.inference) resetInference(state);
       cfg = std::move(state.draft);
     }
     state.settingsSaveFailed = false;

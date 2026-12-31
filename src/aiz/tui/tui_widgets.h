@@ -74,6 +74,7 @@ const ViewEntry* currentCustomEntry(const TuiState& state, const Config& cfg);
 bool isBarsView(const TuiState& state, const Config& cfg);
 std::wstring customPreviewTitle(const TuiState& state);
 std::optional<ViewDefinition> activeCustomView(const TuiState& state, const Config& cfg);
+void resetInference(TuiState& state);
 void handleSettingsCommand(TuiState& state, Config& cfg, Command cmd);
 void renderSettings(Frame& frame, const TuiState& state);
 void renderDashboard(Frame& frame, const TuiState& state, const Config& cfg);

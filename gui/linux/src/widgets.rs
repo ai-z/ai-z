@@ -163,7 +163,7 @@ impl<'a> Children<'a> {
         }
     }
 
-    fn hardware_fields(&mut self, node: &Node) {
+    fn properties(&mut self, node: &Node) {
         if node.fields.is_empty() {
             return;
         }
@@ -472,7 +472,10 @@ impl<'a> Children<'a> {
         if n.kind == "setting" {
             return self.setting(n);
         }
-        let card = matches!(n.kind.as_str(), "card" | "table" | "hardware");
+        let card = matches!(
+            n.kind.as_str(),
+            "card" | "table" | "hardware" | "properties"
+        );
         let row = n.kind == "row";
         let group = self.container(
             &n.kind,
@@ -499,9 +502,6 @@ impl<'a> Children<'a> {
         );
         let mut inner = Children::new(&group, self.tx);
         inner.headline(n);
-        if n.kind == "hardware" {
-            return inner.hardware_fields(n);
-        }
         if let Some(p) = &n.plot {
             let key = if p.inspect { "inspect" } else { "plot" };
             let area = inner.get(key, || plot::create(self.tx, p.inspect));
@@ -510,7 +510,11 @@ impl<'a> Children<'a> {
         if n.kind == "table" {
             inner.table(n);
         }
-        inner.fields(n);
+        if matches!(n.kind.as_str(), "hardware" | "properties") {
+            inner.properties(n);
+        } else {
+            inner.fields(n);
+        }
         for child in &n.children {
             inner.node(child, narrow);
         }

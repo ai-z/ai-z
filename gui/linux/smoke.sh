@@ -26,3 +26,5 @@ while [ ! -S "$work/broadway.sock" ]; do
 done
 "$1" --ui-smoke
 test ! -e "$XDG_CONFIG_HOME/ai-z/gui-appearance"
+test ! -e "$XDG_CONFIG_HOME/ai-z/gui-servers.json"
+test ! -e "$XDG_CONFIG_HOME/ai-z/config.ini"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "model.h"
 #include "dmon_columns.h"
+#include "metrics/inference.h"
 
 #include <algorithm>
 #include <cmath>
@@ -382,7 +383,7 @@ Json monitoring(Json& header, const TuiState& s, const Config& cfg, int width) {
 }
 
 namespace {
-void memoryDetails(Json& out, const ModelMemory& mem) {
+void memoryDetails(Json& out, Json& capacity, const ModelMemory& mem, int width) {
   using Kind = ModelMemory::Kind;
   if (!mem.models.empty()) {
     auto models = table("Model memory", {"Model", "Status", "VRAM / GPU", "Host weights", "Loads", "Unloads"});
@@ -393,6 +394,7 @@ void memoryDetails(Json& out, const ModelMemory& mem) {
     }
     add(out, std::move(models));
   }
+  auto details = group(width >= 1120 ? "row" : "column");
   if (!mem.buffers.empty()) {
     auto buffers = table("Model buffers", {"Backend", "Weights", "KV cache", "Compute", "Output"});
     for (const auto& [name, parts] : mem.buffers) {
@@ -401,10 +403,10 @@ void memoryDetails(Json& out, const ModelMemory& mem) {
         row.push_back(parts.contains(kind) ? number(parts.at(kind), "GiB", 3) : "—");
       buffers["rows"].push_back(std::move(row));
     }
-    add(out, std::move(buffers));
+    add(details, std::move(buffers));
   }
   if (mem.offloaded || !mem.layers.empty()) {
-    auto layers = group("card", "Layer placement");
+    auto layers = group("properties", "Layer placement");
     if (mem.offloaded) layers["detail"] = std::to_string(mem.offloaded->first) + " / " +
         std::to_string(mem.offloaded->second) + " offloaded";
     for (auto it = mem.layers.begin(); it != mem.layers.end();) {
@@ -413,126 +415,222 @@ void memoryDetails(Json& out, const ModelMemory& mem) {
       while (++it != mem.layers.end() && it->first == last + 1 && it->second == name) ++last;
       field(layers, name, std::to_string(start) + (start == last ? "" : "–" + std::to_string(last)));
     }
-    add(out, std::move(layers));
+    add(capacity, std::move(layers));
   }
   if (!mem.events.empty()) {
     static constexpr const char* labels[] = {"Weights", "KV cache", "Compute", "Output", "Loading", "Ready", "Unloaded"};
-    auto events = group("card", "Memory reports");
+    auto events = group("properties", "Memory reports");
     for (auto it = mem.events.rbegin(); it != mem.events.rend(); ++it)
       field(events, it->backend + "  " + labels[static_cast<int>(it->kind)], it->gib ? number(it->gib, "GiB", 3) : "");
-    add(out, std::move(events));
+    add(details, std::move(events));
   }
+  if (!details["children"].empty()) add(out, std::move(details));
+}
+
+Json cacheCard(const InferenceTelemetry& server, bool memory) {
+  auto cache = group("properties", "KV cache");
+  cache["detail"] = server.kvType;
+  if (server.kvPct) {
+    cache["value"] = number(server.kvPct, "%");
+    cache["color"] = "memory";
+    cache["plot"] = meter(server.kvPct, 100);
+  }
+  if (server.contextSize || server.contextUsed)
+    field(cache, "Context", number(server.contextUsed, {}, 0) + " / " + number(server.contextSize, {}, 0));
+  if (server.modelLimit) field(cache, "Context limit", number(server.modelLimit, "tokens", 0));
+  if (server.kvMaxGiB) field(cache, "Capacity per GPU", number(server.kvMaxGiB, "GiB"));
+  if (server.kvMaxTokens) field(cache, "Capacity", number(server.kvMaxTokens, "tokens", 0));
+  if (!memory) {
+    if (server.prefixHitPct) field(cache, "Prefix hits", number(server.prefixHitPct, "%"));
+    if (server.draftAcceptedPct) field(cache, "Draft accepted", number(server.draftAcceptedPct, "%"));
+  }
+  return cache;
+}
+
+void throughput(Json& out, const InferenceTelemetry& server, const CustomViewHistory& h,
+                const history::Window& window, const Config& cfg, int width) {
+  const auto rates = h.inference.find(server.id);
+  const auto series = rates == h.inference.end() ? nullptr : &rates->second;
+  auto charts = group(width >= 580 ? "row" : "column");
+  const auto rate = [&](std::string label, Value now, Value last, const DashboardSeries* history, const char* color) {
+    auto card = group("card", label);
+    card["value"] = number(now, "tok/s");
+    card["color"] = color;
+    if (last) card["detail"] = "Last   " + number(last, "tok/s");
+    if (history) {
+      card["plot"] = chart(window, cfg, *history, dashboardRateScale(history->maximumSeen));
+      card["plot"]["height"] = width >= 580 ? 90 : 56;
+    }
+    add(charts, std::move(card));
+  };
+  rate("Generation", server.generation, server.lastGeneration, series ? &series->generation : nullptr, "gen");
+  rate("Prefill", server.prompt, server.lastPrompt, series ? &series->prompt : nullptr, "read");
+  add(out, std::move(charts));
+
+  auto stats = group(width >= 690 ? "row" : "column");
+  auto cache = cacheCard(server, false);
+  if (cache.contains("plot") || cache.contains("fields")) add(stats, std::move(cache));
+  auto latency = group("properties", "Latency");
+  if (server.meanFirstMs) field(latency, "Mean first token", number(server.meanFirstMs, "ms"));
+  if (server.meanTokenMs) field(latency, "Mean inter-token", number(server.meanTokenMs, "ms"));
+  if (server.meanQueueMs) field(latency, "Mean queue wait", number(server.meanQueueMs, "ms"));
+  if (server.meanRequestMs) field(latency, "Mean request", number(server.meanRequestMs, "ms"));
+  if (server.ttftMs) field(latency, "Latest first token", number(server.ttftMs, "ms"));
+  if (latency.contains("fields")) add(stats, std::move(latency));
+  auto totals = group("properties", "Requests");
+  if (server.active || server.queued)
+    field(totals, "Active / queued", number(server.active, {}, 0) + " / " + number(server.queued, {}, 0));
+  if (server.requests) field(totals, "Completed", number(server.requests, {}, 0));
+  if (server.preemptions) field(totals, "Preemptions", number(server.preemptions, {}, 0));
+  if (server.promptTokens || server.outputTokens)
+    field(totals, "Tokens in / out", number(server.promptTokens, {}, 0) + " / " + number(server.outputTokens, {}, 0));
+  if (totals.contains("fields")) add(stats, std::move(totals));
+  if (!stats["children"].empty()) add(out, std::move(stats));
+}
+
+void localReadings(Json& out, const TuiState& s, const DashboardSample& data, const InferenceTelemetry* server,
+                   const history::Window& window, const Config& cfg, int width) {
+  const auto& live = data.latest;
+  const auto& h = data.customHistory;
+  const bool memory = s.screen == Screen::MemoryMap;
+  const auto pid = server ? server->pid : 0;
+  const auto it = pid ? data.serverMemory.find({pid, server->startTicks}) : data.serverMemory.end();
+  const auto* usage = it == data.serverMemory.end() ? nullptr : &it->second;
+  auto local = group("card", memory ? "Local RAM and VRAM" : "Local GPUs");
+  if (server && !pid && !server->address.empty()) local["detail"] = "This computer";
+  const int columns = std::clamp(width / (memory ? 335 : 470), 1, 3);
+  int count = 0;
+  const auto tile = [&](Json card) {
+    if (count++ % columns == 0) add(local, group("row"));
+    add(local["children"].back(), std::move(card));
+  };
+  const auto graph = [&](Json& card, const DashboardSeries* series, const char* tone) {
+    card["color"] = tone;
+    if (series) {
+      card["plot"] = chart(window, cfg, *series, 100);
+      card["plot"]["height"] = memory ? 32 : 42;
+    }
+  };
+  const auto memoryTile = [&](const std::string& title, Value used, Value total, Value process,
+                              const DashboardSeries* series, const char* tone) {
+    auto card = group("metric", title);
+    card["value"] = amount(used, total);
+    graph(card, series, tone);
+    auto amounts = group("metric");
+    if (used && total && *total >= *used)
+      amounts["detail"] = (pid ? "·   " : "") + number(*total - *used, "GiB free");
+    if (pid) amounts["title"] = "PID " + std::to_string(pid) + "   " + number(process, "GiB", 2);
+    add(card, std::move(amounts));
+    tile(std::move(card));
+  };
+  if (memory && live.ram)
+    memoryTile("RAM", live.ram->usedGiB, live.ram->totalGiB, usage ? Value(usage->ramGiB) : Value{}, &h.ram, "cpu");
+  for (std::size_t i = 0; i < live.gpus.size(); ++i) {
+    if (s.selectedGpu() && s.selectedGpu() != i) continue;
+    const auto& g = live.gpus[i];
+    auto name = "GPU " + std::to_string(i);
+    if (i < s.gpuDeviceNames.size()) name += "   " + s.gpuDeviceNames[i];
+    const auto* history = i < h.gpus.size() ? &h.gpus[i] : nullptr;
+    if (memory) {
+      Value used;
+      if (usage && usage->vramGiB.contains(i)) used = usage->vramGiB.at(i);
+      memoryTile(name, g.vramUsedGiB, g.vramTotalGiB, used, history ? &history->vram : nullptr, "gpu");
+      continue;
+    }
+    auto gpu = group("metric", name);
+    std::string detail;
+    if (g.watts) detail = number(g.watts, "W", 0);
+    if (g.tempC) detail += "   " + number(displayTemperature(*g.tempC, cfg), cfg.fahrenheit ? "°F" : "°C", 0);
+    if (g.gpuClockMHz) detail += "   " + number(g.gpuClockMHz, "MHz", 0);
+    gpu["detail"] = detail;
+    auto pair = group(width >= 455 ? "row" : "column");
+    const bool clients = !g.utilPct && g.clientBusyPct;
+    auto activity = group("metric", clients ? "Clients" : "Activity");
+    activity["value"] = number(clients ? g.clientBusyPct : g.utilPct, "%");
+    graph(activity, history ? &history->usage : nullptr, "gpu");
+    add(pair, std::move(activity));
+    auto vram = group("metric", "VRAM");
+    vram["value"] = amount(g.vramUsedGiB, g.vramTotalGiB);
+    graph(vram, history ? &history->vram : nullptr, "memory");
+    add(pair, std::move(vram));
+    add(gpu, std::move(pair));
+    tile(std::move(gpu));
+  }
+  if (count) add(out, std::move(local));
 }
 }  // namespace
 
 Json inferenceView(Json& header, const TuiState& s, const Config& cfg, int width) {
   const auto& data = s.llmFrozen ? *s.llmFrozen : static_cast<const DashboardSample&>(s);
-  const auto& live = data.latest;
-  const auto& h = data.customHistory;
-  const auto& servers = live.inference;
+  const auto& servers = data.latest.inference;
   const bool memory = s.screen == Screen::MemoryMap;
-  const history::Window window(h, cfg, std::clamp(width / 4, 100, 600));
+  const history::Window window(data.customHistory, cfg, std::clamp(width / 4, 100, 600));
   auto out = group();
-  if (servers.size() > 1) {
-    tool(header, "← Server", "left");
-    tool(header, "Server →", "right");
+  if (memory || !servers.empty()) {
+    tool(header, s.llmFrozen ? "Resume" : "Pause", "space");
+    header["status"] = "History   " + number(window.seconds, "s", 0);
   }
-  if (memory || !servers.empty()) tool(header, s.llmFrozen ? "Resume" : "Pause", "space");
   const InferenceTelemetry* selected = servers.empty() ? nullptr : &servers.front();
-  for (const auto& server : servers) if (server.id == s.llmServer) selected = &server;
-  const ServerMemoryUsage* pid = nullptr;
-  if (selected) {
-    const auto& server = *selected;
-    auto it = data.serverMemory.find({server.pid, server.startTicks});
-    if (it != data.serverMemory.end()) pid = &it->second;
-    auto title = group("card", server.engine);
-    title["detail"] = server.model;
-    title["value"] = server.pid ? "PID " + std::to_string(server.pid) : server.address;
-    add(out, std::move(title));
-    const auto rates = h.inference.find(server.id);
-    const auto series = rates == h.inference.end() ? nullptr : &rates->second;
-    const auto row = width > 740 ? "row" : "column";
-    if (!memory) {
-      auto throughput = group(row);
-      const auto rate = [&](std::string label, Value now, Value last, const DashboardSeries* history) {
-        auto card = group("card", label);
-        card["value"] = number(now, "tok/s");
-        card["color"] = "gen";
-        if (history) {
-          card["plot"] = chart(window, cfg, *history, dashboardRateScale(history->maximumSeen));
-          card["plot"]["height"] = 92;
-        }
-        field(card, "Last", number(last, "tok/s"));
-        add(throughput, std::move(card));
-      };
-      rate("Generation", server.generation, server.lastGeneration, series ? &series->generation : nullptr);
-      rate("Prefill", server.prompt, server.lastPrompt, series ? &series->prompt : nullptr);
-      add(out, std::move(throughput));
+  for (const auto& server : servers) {
+    if (server.id == s.llmServer) selected = &server;
+    if (!server.pid && !server.address.empty()) {
+      header["manual"] = server.id;
+      continue;
     }
-    auto stats = group(row);
-    auto cache = group("card", "KV cache");
-    cache["detail"] = server.kvType;
-    cache["value"] = number(server.kvPct, "%");
-    cache["color"] = "memory";
-    if (server.kvPct) cache["plot"] = meter(server.kvPct, 100);
-    if (server.contextSize) field(cache, "Context", number(server.contextUsed, {}, 0) + " / " + number(server.contextSize, {}, 0));
-    if (server.modelLimit) field(cache, "Context limit", number(server.modelLimit, "tokens", 0));
-    if (server.kvMaxGiB) field(cache, "KV capacity per GPU", number(server.kvMaxGiB, "GiB"));
-    if (server.kvMaxTokens) field(cache, "KV capacity", number(server.kvMaxTokens, "tokens", 0));
-    if (!memory) {
-      field(cache, "Prefix hits", number(server.prefixHitPct, "%"));
-      field(cache, "Draft accepted", number(server.draftAcceptedPct, "%"));
-    }
-    add(stats, std::move(cache));
-    if (!memory) {
-      auto latency = group("card", "Mean latency");
-      field(latency, "First token", number(server.meanFirstMs, "ms"));
-      field(latency, "Inter-token", number(server.meanTokenMs, "ms"));
-      field(latency, "Queue wait", number(server.meanQueueMs, "ms"));
-      field(latency, "Request", number(server.meanRequestMs, "ms"));
-      if (server.ttftMs) field(latency, "Latest first token", number(server.ttftMs, "ms"));
-      add(stats, std::move(latency));
-      auto totals = group("card", "Requests");
-      field(totals, "Active / queued", number(server.active, {}, 0) + " / " + number(server.queued, {}, 0));
-      field(totals, "Completed", number(server.requests, {}, 0));
-      field(totals, "Preemptions", number(server.preemptions, {}, 0));
-      field(totals, "Input / output tokens", number(server.promptTokens, {}, 0) + " / " + number(server.outputTokens, {}, 0));
-      add(stats, std::move(totals));
-    }
-    add(out, std::move(stats));
-  } else {
-    auto empty = group("card", cfg.inference.enabled ? "No inference server detected" : "Inference monitoring is disabled");
-    field(empty, "Start a local server or configure an inference endpoint.", "");
-    tool(empty, "Inference settings", "configure");
+    auto label = server.engine;
+    if (server.pid) label += " · PID " + std::to_string(server.pid);
+    else label += " · Log file";
+    header["servers"].push_back({label, server.id});
+  }
+  if (!selected) {
+    const bool waiting = cfg.inference.enabled && !cfg.inference.endpoint.empty() &&
+                         inference::validEndpoint(cfg.inference.endpoint);
+    auto empty = group("properties", !cfg.inference.enabled ? "Inference monitoring is disabled" :
+                       waiting ? "Connecting…" : "No inference server detected");
+    if (waiting) field(empty, "Endpoint", cfg.inference.endpoint);
+    else field(empty, "Telemetry", "Connect to a server or use Configure to set up local discovery and logs.");
     add(out, std::move(empty));
+  } else {
+    const auto& server = *selected;
+    header["server"] = server.id;
+    const bool offline = server.source == "unavailable";
+    const bool models = server.source.starts_with("models");
+    const bool logs = server.source == "file" || server.source == "journal";
+    auto title = group("properties", server.engine);
+    title["detail"] = server.model;
+    title["value"] = s.llmFrozen ? "Paused" : offline ? "Unavailable" : server.source == "simulated" ? "Simulated" :
+                     logs ? "Logs only" : models ? "Models only" : "Connected";
+    title["color"] = s.llmFrozen ? "gen" : offline ? "hot" : "gpu";
+    auto identity = server.pid ? "PID " + std::to_string(server.pid) : server.address;
+    if (server.pid && !server.address.empty()) identity += "   " + server.address;
+    if (!offline && server.source != "simulated") identity += (identity.empty() ? "" : "   ·   ") + server.source;
+    if (!identity.empty()) field(title, server.pid ? "Local server" : server.address.empty() ? "Source" : "Endpoint", identity);
+    if (offline) field(title, "Retrying", "No telemetry received. Check the server address and monitoring routes.");
+    if (models && !memory) field(title, "Ollama", "The model list is available. This endpoint does not report token rates.");
+    add(out, std::move(title));
+    if (!memory && !offline && !models) throughput(out, server, data.customHistory, window, cfg, width);
   }
-  auto local = group("card", memory ? "Local RAM and VRAM" : "Local GPUs");
-  const auto localRow = [&](std::string label, Value used, Value total, Value process,
-                            Value activity, const DashboardSeries* series, std::string tone) {
-    auto node = group("metric", label);
-    node["color"] = tone;
-    node["value"] = memory ? amount(used, total) : number(activity, "%");
-    if (memory && used && total && *total >= *used) node["detail"] = number(*total - *used, "GiB free");
-    if (memory && selected && selected->pid)
-      node["extra"] = "PID " + std::to_string(selected->pid) + "   " + number(process, "GiB");
-    if (!memory) node["detail"] = "VRAM   " + amount(used, total);
-    if (series) node["plot"] = chart(window, cfg, *series, 100);
-    add(local, std::move(node));
-  };
-  if (memory && live.ram)
-    localRow("RAM", live.ram->usedGiB, live.ram->totalGiB, pid ? Value(pid->ramGiB) : Value{}, {}, &h.ram, "cpu");
-  for (std::size_t i = 0; i < live.gpus.size(); ++i) {
-    if (s.selectedGpu() && s.selectedGpu() != i) continue;
-    const auto& g = live.gpus[i];
-    Value used;
-    if (pid && pid->vramGiB.contains(i)) used = pid->vramGiB.at(i);
-    auto name = "GPU " + std::to_string(i);
-    if (i < s.gpuDeviceNames.size()) name += "   " + s.gpuDeviceNames[i];
-    localRow(name, g.vramUsedGiB, g.vramTotalGiB, used, g.utilPct,
-             i < h.gpus.size() ? (memory ? &h.gpus[i].vram : &h.gpus[i].usage) : nullptr, "gpu");
+  localReadings(out, s, data, selected, window, cfg, width);
+  if (memory && selected) {
+    auto capacity = group(width >= 630 ? "row" : "column");
+    auto cache = cacheCard(*selected, true);
+    if (cache.contains("plot") || cache.contains("fields")) add(capacity, std::move(cache));
+    auto details = group();
+    memoryDetails(details, capacity, selected->memory, width);
+    if (selected->memory.empty() && selected->source != "unavailable") {
+      auto hint = group("properties", "Model memory");
+      if (selected->engine == "llama.cpp") {
+        field(hint, "Buffers", cfg.inference.logs ? "Select a llama.cpp log with buffer reports in Configure." :
+              "Enable log reading in Configure and select a llama.cpp log with buffer reports.");
+        field(hint, "Layers", "Run llama.cpp with --verbose to see layer placement.");
+      } else {
+        field(hint, "Allocations", "This server has not reported model or buffer sizes.");
+      }
+      add(capacity, std::move(hint));
+    }
+    if (!capacity["children"].empty()) add(out, std::move(capacity));
+    if (!details["children"].empty()) add(out, std::move(details));
   }
-  if (!local["children"].empty()) add(out, std::move(local));
-  if (memory && selected) memoryDetails(out, selected->memory);
   return out;
 }
 }  // namespace aiz::desktop

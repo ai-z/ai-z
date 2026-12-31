@@ -20,6 +20,10 @@ pub struct Page {
     pub gpus: Vec<String>,
     pub gpu: u32,
     pub preset: Option<u32>,
+    pub connection: Option<Connection>,
+    pub servers: Actions,
+    pub server: String,
+    pub manual: String,
     pub query: Option<String>,
     pub configure: bool,
     pub picker: bool,
@@ -109,4 +113,19 @@ pub fn worker(debug: bool, commands: Receiver<String>, pages: SyncSender<Result<
             break;
         }
     }
+}
+
+#[derive(Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Connection {
+    pub active: String,
+    pub profiles: std::collections::BTreeMap<String, String>,
+    pub demo: bool,
+    pub reply: Option<Reply>,
+}
+
+#[derive(Clone, Deserialize, PartialEq)]
+pub struct Reply {
+    pub status: String,
+    pub message: String,
 }
