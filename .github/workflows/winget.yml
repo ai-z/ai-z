@@ -1,0 +1,108 @@
+name: WinGet
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/winget.yml
+      - .github/workflows/release.yml
+      - packaging/winget/**
+      - packaging/winget.py
+      - packaging/test_winget.py
+      - packaging/release.py
+      - packaging/windows/ai-z.iss
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag (v0.5.1 or later)
+        required: true
+        type: string
+      publish:
+        description: Open a version update PR in microsoft/winget-pkgs
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      publish:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  manifest:
+    name: Verify installer and validate manifests
+    runs-on: windows-2025
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging
+      - name: Generate from the versioned Windows installer
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: python -B packaging/winget.py build >> $env:GITHUB_OUTPUT
+      - name: Validate with WinGet
+        run: |
+          if (!(Get-Command winget -ErrorAction SilentlyContinue) -or
+              [version]((winget --version).TrimStart('v')) -lt [version]'1.28') {
+            Install-Module Microsoft.WinGet.Client -Scope CurrentUser -Repository PSGallery -Force
+            Repair-WinGetPackageManager -Force -Latest
+          }
+          winget validate --manifest build/winget --disable-interactivity
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifests
+          path: build/winget/*.yaml
+          if-no-files-found: error
+
+  submit:
+    name: Submit validated manifests for review
+    needs: manifest
+    if: >-
+      github.repository == 'ai-z/ai-z' && inputs.publish &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+       ((github.event_name == 'push' || github.event_name == 'release') && github.ref == format('refs/tags/{0}', inputs.tag)))
+    environment: winget
+    runs-on: windows-2025
+    concurrency:
+      group: winget-submit-${{ needs.manifest.outputs.version }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging
+      - name: Check the catalog and pending updates
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: python -B packaging/winget.py check >> $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@v4
+        if: steps.lookup.outputs.already_submitted == 'false'
+        with:
+          name: winget-manifests
+          path: manifests
+      - name: Fetch and verify WinGet Create
+        if: steps.lookup.outputs.already_submitted == 'false'
+        run: |
+          Invoke-WebRequest https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe -OutFile wingetcreate.exe
+          if ((Get-FileHash wingetcreate.exe).Hash -ne '63d980ba79e97042395bd6eb5992c2db9e01e9e7a8a22958a95c288f27310413') {
+            throw 'WinGet Create SHA-256 mismatch'
+          }
+      - name: Open the WinGet pull request
+        if: steps.lookup.outputs.already_submitted == 'false'
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN }}
+          VERSION: ${{ needs.manifest.outputs.version }}
+        run: |
+          if (!$env:WINGET_CREATE_GITHUB_TOKEN) { throw 'Missing WINGET_CREATE_GITHUB_TOKEN' }
+          ./wingetcreate.exe submit --no-open --prtitle "New version: AI-Z.AI-Z version $env:VERSION" manifests

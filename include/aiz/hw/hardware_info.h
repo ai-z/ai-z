@@ -11,11 +11,17 @@ struct HardwareInfo {
   std::string cpuName;
   std::string cpuPhysicalCores;
   std::string cpuLogicalCores;
+  std::string cpuSockets;
+  std::string cpuNumaNodes;
+  std::string cpuProcessorGroups;
+  std::string cpuBaseClock;
+  std::string cpuVirtualization;
   std::string cpuCacheL1;
   std::string cpuCacheL2;
   std::string cpuCacheL3;
   std::string cpuInstructions;
   std::string ramSummary;
+  std::vector<std::string> ramDetails;
   std::string gpuName;
   std::string gpuDriver;
 

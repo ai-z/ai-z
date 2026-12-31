@@ -49,19 +49,15 @@ Requires glibc 2.34 or newer and the GCC 12 runtime libraries or newer. See [Lin
 
 ### Windows 11 x64
 
-The GUI and both terminal commands require Windows 11 x64 (build 22000 or later). For released builds, download the portable ZIP or installer from GitHub. To try the experimental GUI before its first release, download the ZIP artifact from a successful [Windows CI run](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml).
+AI-Z requires Windows 11 x64 (build 22000 or later). To install with WinGet, run
 
-[Latest GitHub Release](https://github.com/ai-z/ai-z/releases/latest)
+```powershell
+winget install --id AI-Z.AI-Z --exact --source winget
+```
 
-Direct downloads (always point at the latest release):
+WinGet can lag behind GitHub releases during review. For the latest version, download the [installer](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe) or [portable ZIP](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip). To try changes before release, use the ZIP artifact from a successful [Windows CI run](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml).
 
-- [Portable ZIP (x64)](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64.zip)
-- [Installer (x64)](https://github.com/ai-z/ai-z/releases/latest/download/ai-z-windows-x64-setup.exe)
-
-- Portable on Windows 11 x64: extract the entire ZIP and run `ai-z.exe` to open the **experimental GUI**. Its interface and features are still under development.
-- Installer: run `ai-z-windows-x64-setup.exe`
-
-In a Windows 11 terminal, the preview's `ai-z` opens the GUI and returns to the prompt. The two terminal commands use the same options and output as on Linux. From the extracted folder in PowerShell, run:
+Starting with 0.5.1, `ai-z` opens the **experimental GUI**. The two terminal commands use the same options and output as on Linux. For the portable version, extract the entire ZIP and run these commands in PowerShell from the extracted folder.
 
 ```powershell
 .\ai-z.exe dmon -c 2 -d 0.5 --csv

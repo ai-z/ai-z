@@ -32,10 +32,17 @@ internal sealed record Snapshot(long TimeMs, double? Cpu, double? UsedGiB, doubl
 internal sealed record Server(string Engine, string Address, string Model, string Source, double? Generation,
     double? Prompt, double? Ttft, double? Queued);
 
+internal sealed record HardwareField(string Name, string Value);
+internal sealed record HardwareComponent(string Name, HardwareField[] Fields);
+internal sealed record HardwareInventory(HardwareComponent Cpu, HardwareComponent System,
+    HardwareComponent[] Gpus, HardwareComponent[] Npus, HardwareComponent[] Networks,
+    HardwareComponent[] Disks, HardwareField[] Drivers);
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ProcessData[]))]
 [JsonSerializable(typeof(Server[]))]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(HardwareInventory))]
 [JsonSerializable(typeof(Snapshot))]
 internal partial class SnapshotJson : JsonSerializerContext { }
 
@@ -82,7 +89,7 @@ internal sealed class Telemetry : SafeHandleZeroOrMinusOneIsInvalid
     }
     internal ProcessData[] Processes() => Decode(aiz_processes(this), SnapshotJson.Default.ProcessDataArray);
     internal Server[] Inference(string endpoint) => Decode(aiz_inference(this, endpoint), SnapshotJson.Default.ServerArray);
-    internal static string[] Hardware() => Decode(aiz_hardware(), SnapshotJson.Default.StringArray);
+    internal static HardwareInventory Hardware() => Decode(aiz_hardware(), SnapshotJson.Default.HardwareInventory);
     protected override bool ReleaseHandle()
     {
         aiz_destroy(handle);
