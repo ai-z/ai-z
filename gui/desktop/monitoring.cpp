@@ -114,7 +114,9 @@ Json topProcesses(const TuiState& state, const ViewNode& node) {
   auto focus = state.screen == Screen::Overview ? state.selectedGpu() : std::nullopt;
   std::vector<const ProcessEntry*> rows;
   for (const auto& p : state.customGpuProcesses)
-    if (p.gpuIndex && (!focus || *p.gpuIndex == static_cast<int>(*focus))) rows.push_back(&p);
+    // Windows performance counters aggregate a PID across adapters.
+    if (p.gpuIndex ? (!focus || *p.gpuIndex == static_cast<int>(*focus))
+                   : (!focus && (p.gpuUtilPct || p.vramUsedGiB))) rows.push_back(&p);
   const auto end = rows.begin() + std::min<std::size_t>(limit, rows.size());
   std::partial_sort(rows.begin(), end, rows.end(), [](auto a, auto b) {
     if (a->gpuUtilPct != b->gpuUtilPct) return a->gpuUtilPct > b->gpuUtilPct;
@@ -123,7 +125,7 @@ Json topProcesses(const TuiState& state, const ViewNode& node) {
   });
   for (auto it = rows.begin(); it != end; ++it) {
     const auto& p = **it;
-    out["rows"].push_back({std::to_string(*p.gpuIndex), std::to_string(p.pid), number(p.gpuUtilPct),
+    out["rows"].push_back({p.gpuIndex ? std::to_string(*p.gpuIndex) : "All", std::to_string(p.pid), number(p.gpuUtilPct),
                            p.vramUsedGiB ? number(*p.vramUsedGiB * 1024, {}, 0) : "—", p.name});
   }
   if (rows.empty()) out["detail"] = "No GPU processes reported";

@@ -19,6 +19,7 @@ __declspec(dllexport) uint32_t aiz_latest(AizEngine* engine, uint64_t* generatio
                                          char* buffer, uint32_t capacity);
 // Independent background callers may read different pages concurrently. The
 // caller releases each returned, null-terminated UTF-8 string with aiz_free.
+__declspec(dllexport) char* aiz_dashboard(AizEngine* engine, const char* screen, int width, const char* command);
 __declspec(dllexport) char* aiz_processes(AizEngine* engine);
 __declspec(dllexport) uint32_t aiz_end_task(uint32_t pid, uint64_t creation);
 __declspec(dllexport) char* aiz_hardware(void);

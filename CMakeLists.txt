@@ -290,8 +290,8 @@ elseif (AI_Z_PLATFORM_WINDOWS)
   target_link_libraries(aiz-core PUBLIC dxgi pdh setupapi iphlpapi psapi advapi32 shell32 ole32 oleaut32 wbemuuid)
 endif()
 
-if (AI_Z_BUILD_CLI OR AI_Z_BUILD_LINUX_GUI)
-  # Shared by the CLI, Linux desktop app and native tests. Keep the terminal
+if (AI_Z_BUILD_CLI OR AI_Z_BUILD_LINUX_GUI OR AI_Z_BUILD_WIN_GUI)
+  # Shared by the CLI, desktop apps and native tests. Keep the terminal
   # lifecycle and FTXUI out of this library.
   add_library(aiz-cli-common STATIC
     src/aiz/dmon.cpp
@@ -421,7 +421,7 @@ if (AI_Z_BUILD_WIN_GUI OR AI_Z_BUILD_LINUX_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLAT
 endif()
 
 # Dashboard resources are also exercised by the native tests.
-if (AI_Z_BUILD_LINUX_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
+if (AI_Z_BUILD_WIN_GUI OR AI_Z_BUILD_LINUX_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TESTING)))
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/aiz/tui/system-overview.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/examples/views/dmon.json")
@@ -469,6 +469,14 @@ if (AI_Z_BUILD_LINUX_GUI OR (AI_Z_BUILD_CLI AND (AI_Z_PLATFORM_LINUX OR BUILD_TE
       target_link_libraries(ai-z PRIVATE aiz-dashboard)
     endif()
   endif()
+endif()
+
+if (AI_Z_BUILD_LINUX_GUI OR AI_Z_BUILD_WIN_GUI)
+  # Keep the dashboard model and saved connection handling identical on both
+  # desktops. Neither UI toolkit is required to build or test this library.
+  add_library(aiz-desktop STATIC gui/desktop/connections.cpp gui/desktop/pages.cpp gui/desktop/monitoring.cpp)
+  target_include_directories(aiz-desktop PUBLIC gui/desktop src/aiz)
+  target_link_libraries(aiz-desktop PUBLIC aiz-dashboard nlohmann_json::nlohmann_json)
 endif()
 
 if (AI_Z_BUILD_CLI)
@@ -680,7 +688,7 @@ function(aiz_warnings target)
     endif()
   endif()
 endfunction()
-foreach(target IN ITEMS aiz-core aiz-sdk ai-z-probe aiz-custom-view aiz-inference aiz-cli-common aiz-dashboard ai-z)
+foreach(target IN ITEMS aiz-core aiz-sdk ai-z-probe aiz-custom-view aiz-inference aiz-cli-common aiz-dashboard aiz-desktop ai-z)
   if (TARGET ${target})
     aiz_warnings(${target})
   endif()
