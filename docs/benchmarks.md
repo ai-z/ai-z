@@ -15,6 +15,10 @@ The page opens on **Basic tests**. Use **↑/↓** in the left pane to choose a 
 | Basic tests | The original arithmetic, GEMM, VRAM, host-transfer and CPU tests. |
 | Inference shapes | Synthetic decode, prefill, layer placement, quantized matrix-vector multiplication and KV attention on ROCm, oneAPI and OpenCL GPUs. ONNX Runtime adds four CPU projection tests. |
 | Memory scaling | OpenCL GPU uploads and downloads at 4 KiB, 1 MiB and 64 MiB. Single-threaded CPU copies at 32 KiB, 1 MiB and 32 MiB per buffer count bytes read and written. |
+| Projections | FFN and attention projections with four weight formats and five row counts. |
+| Streaming | Upload size, host allocation, double buffering and pipelined CPU/GPU layers. |
+| KV attention | Multi-head, grouped-query and multi-query attention with FP16 caches. |
+| Decoder blocks | Two synthetic decoder profiles with three weight placement policies each. |
 
 ## Compare resident and streamed weights
 
@@ -49,6 +53,34 @@ Each test passes one vector through three distinct 4096 × 4096 FP32 matrices. *
 - **KV attention** runs one query on a single 64-wide head at 4K, 16K, 32K and 128K tokens (1K = 1024). Timing covers scaled dot products, softmax and the weighted sum of values. Effective GB/s counts the resident FP32 keys and values once per query, or 2, 8, 16 and 64 MiB respectively.
 
 After one warmup, the GPU tests above report the median of five passes timed on the host through GPU completion. Setup, initial resident uploads, readback and checks are outside timing. AI-Z checks both edges of every tile on sampled rows, all layer and GEMV outputs and every attention feature against CPU calculations. The smaller 1024 × 2048 GPU projections use device timestamps with resident inputs. CPU-only projections time ONNX Runtime calls at both matrix sizes.
+
+## Tune synthetic LLM workloads
+
+These four GPU suites use ROCm HIP, Intel Level Zero or OpenCL. Run them separately. The CLI prints the full sweeps below the table. Use **2** in the dashboard to save the details as HTML. Weights and caches come from deterministic inputs. No model download is needed.
+
+AI-Z warms up once, then reports median host time through GPU completion. Setup, output resets and CPU checks are outside the timer. Spread is the range divided by the median. Each configuration runs five times, except that single-row projections and resident decode attention through 16K use 101 samples and also report the nearest-rank p95.
+
+### Projection shapes and formats
+
+Run `ai-z benchmark --category projections`. Compare FFN expansion (4096 → 11008), contraction (11008 → 4096), query (4096 → 4096) and combined key/value (4096 → 2048). The table shows GFLOPS for one row. Check M = 1, 8, 32, 128 and 512 in the details to see how reusing weights changes throughput.
+
+FP16 and BF16 describe weight storage. The [GGML block layouts](https://github.com/ggml-org/llama.cpp/blob/master/ggml/src/ggml-common.h) use 34 bytes per 32 weights for Q8_0 and 144 bytes per 256 for Q4_K. The kernels unpack weights as they run. Activations and sums use FP32. Only multiply-adds contribute to the rate, at two FLOPs each.
+
+FLOP/B uses the stored weights plus input and output bytes once. Each row measures a 64 MiB device copy (read plus write), FP32 FMA throughput and single-group launch time. The longest predicted time gives a rough memory, compute or latency limit. Cache effects can push effective bandwidth above 100% of the copy reference.
+
+### Uploads and split execution
+
+Run `ai-z benchmark --category streaming`. Each pass uploads 128 MiB of FP32 weights for a 4096 × 8192 projection with 1 or 128 rows. Compare pageable and pinned buffers at 1, 2, 4, 8, 16, 32 and 64 MiB per chunk. OpenCL requests mapped host storage and the driver controls physical pinning. AI-Z reserves two 64 MiB slots. Serial runs use one, double-buffered runs alternate between them. The fastest median determines the table rate for each row.
+
+Upload-only and compute-only runs isolate each stage. Compute repeats the first chunk. Concurrent time measures overlapping host calls, including driver waits. Estimated overlap divides the time saved over serial by the shorter isolated time. Noise and scheduling can put it outside 0–100%. Effective upload bandwidth uses the faster end-to-end time at that size, relative to the fastest upload-only rate for that row. This measures practical host-to-device throughput. It cannot establish DMA concurrency or physical PCIe saturation.
+
+Split rows compare 1, 2, 4 and 8 CPU threads. Four independent sequences each pass through a 4096 × 4096 CPU layer, a 16 KiB upload and a matching GPU layer. Compare serial time with the pipeline across sequences. CPU GB/s counts 64 MiB of logical weight reads per sequence, including any cache hits.
+
+### KV cache and decoder profiles
+
+Run `ai-z benchmark --category attention`. Each query uses 32 heads of width 128 with 32, 8 or 1 KV heads (MHA, GQA or MQA). Compare GQA decode from 4K to 128K tokens, batch 4, permuted 128-token pages and host KV in 2 MiB uploads. The 128K cache needs 512 MiB each on host and GPU. Causal prefill tests 128 and 512 rows. GB/s counts visible FP16 keys and values once per query, including only the causal prefix for prefill.
+
+Run `ai-z benchmark --category blocks` to time a decode step through RMSNorm, QKV projection, GQA, output projection, a SwiGLU FFN and both residual connections. The 1K profile uses 1024 hidden features, 2816 FFN features, 8/2 Q/KV heads and 1024 cached tokens. The 2K profile uses 2048, 5504, 16/4 and 4096 respectively. Compare resident FP16 weights with streaming the FFN or all matrices through one slot. The historical KV cache stays resident. Timing includes uploads. GFLOPS counts projection and attention products. Details give logical weight plus KV bandwidth, ms/block and synthetic blocks/s. Measure model tokens/s separately.
 
 ## Run a single test
 
