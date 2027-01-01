@@ -20,7 +20,7 @@ int runBenchmark(int argc, char** argv) {
     const std::string_view arg = argv[i];
     if (arg == "-h" || arg == "--help") {
       std::cout << usage << "Run an available suite (default: basic).\n"
-                           "Inference tests weight offload, CPU/GPU splits, quantized GEMV and KV attention.\n"
+                           "Inference tests prefill, weight offload, CPU/GPU splits, quantized GEMV and KV attention.\n"
                            "Memory compares copy sizes.\n"
                            "Progress goes to stderr and the results table to stdout.\n"
                            "Exit status is 1 if a benchmark fails. Unavailable tests are skipped.\n";

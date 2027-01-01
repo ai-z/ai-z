@@ -149,7 +149,7 @@
   <data name="BenchInference.Content" xml:space="preserve"><value>Inference shapes</value></data>
   <data name="BenchMemoryScaling.Content" xml:space="preserve"><value>Memory scaling</value></data>
   <data name="BasicWorkload" xml:space="preserve"><value>GPU arithmetic, matrix multiplication, memory bandwidth and host transfers.</value></data>
-  <data name="InferenceWorkload" xml:space="preserve"><value>Compare weight streaming, CPU/GPU splits, INT4/INT8 GEMV and KV attention on OpenCL GPUs. ONNX Runtime provides CPU projection tests.</value></data>
+  <data name="InferenceWorkload" xml:space="preserve"><value>Compare weight streaming, CPU/GPU splits, INT4/INT8 GEMV and KV attention on oneAPI or OpenCL GPUs. ONNX Runtime provides CPU projection tests.</value></data>
   <data name="MemoryWorkload" xml:space="preserve"><value>GPU upload and download at 4 KiB, 1 MiB and 64 MiB. CPU copies at 32 KiB, 1 MiB and 32 MiB.</value></data>
   <data name="Custom" xml:space="preserve"><value>Custom</value></data>
   <data name="MemoryMap" xml:space="preserve"><value>Memory Map</value></data>

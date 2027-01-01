@@ -13,7 +13,7 @@ The page opens on **Basic tests**. Use **↑/↓** in the left pane to choose a 
 | Category | Workloads |
 | --- | --- |
 | Basic tests | The original arithmetic, GEMM, VRAM, host-transfer and CPU tests. |
-| Inference shapes | Synthetic decode, prefill, layer placement, quantized matrix-vector multiplication and KV attention on OpenCL GPUs. ONNX Runtime adds four CPU projection tests. |
+| Inference shapes | Synthetic decode, prefill, layer placement, quantized matrix-vector multiplication and KV attention on ROCm, oneAPI and OpenCL GPUs. ONNX Runtime adds four CPU projection tests. |
 | Memory scaling | OpenCL GPU uploads and downloads at 4 KiB, 1 MiB and 64 MiB. Single-threaded CPU copies at 32 KiB, 1 MiB and 32 MiB per buffer count bytes read and written. |
 
 ## Compare resident and streamed weights
@@ -31,7 +31,13 @@ Run `ai-z benchmark --category inference` without loading a model. Press **D** i
 | 0% | 0 | 64 MiB | 8 MiB |
 | Overlap | 0 | 64 MiB | 16 MiB |
 
-Compare **0% kept** with **overlap**. The first uploads each tile from pageable host memory and computes it before reusing the buffer. The second alternates two 8 MiB slots so the next upload can run during computation. Separate queues and events allow overlap. The driver and hardware determine whether it speeds up the pass. Weight streaming requires separate GPU memory.
+Compare **0% kept** with **overlap**. The first uploads each tile from host memory and computes it before reusing the buffer. The second alternates two 8 MiB slots so the next upload can run during computation. Separate queues and events allow overlap. The driver and hardware determine whether it speeds up the pass. Weight streaming requires separate GPU memory.
+
+### Compare GPU backends
+
+On Linux, the **ROCm** column uses HIP kernels for decode, quantized GEMV and attention, and rocBLAS for prefill. The **oneAPI** column uses Intel Level Zero with SIMD16 reductions and eight-row tiles for FP32 prefill. Both use pinned host memory for streamed weights. HIP overlaps uploads on a separate stream. Level Zero uses a dedicated copy engine for overlap when available. The **OpenCL** column uses pageable host memory and serves as a portable baseline. Compare residency levels within one column to isolate transfer costs.
+
+The three **FP16 prefill** rows use AMD rocBLAS or Intel XMX with FP16 inputs and FP32 accumulation. Each pass applies a 32 MiB matrix of 4096 × 4096 weights to 128 rows. **100%** keeps them resident, **0%** streams eight 4 MiB tiles through one slot and **dbl** alternates two slots. Compare these rows separately from FP32 because both the arithmetic and the transfer size change.
 
 ### Layer placement
 

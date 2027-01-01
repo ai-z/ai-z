@@ -22,7 +22,7 @@ cmake --build build --parallel 4 --config Release
 ```
 
 - `AI_Z_ENABLE_AMD_SMI` は互換性のある `amd_smi/amdsmi.h` を探します。実行時にはメジャーバージョンの一致する `libamd_smi.so` を読み込みます。
-- `AI_Z_ENABLE_HIP` はビルド環境に ROCm 開発ヘッダーがなくても **ROCm** 列を追加します。ホスト転送には `libamdhip64.so`、算術と VRAM にはさらに対応する `libhiprtc.so` が必要です。GEMM は HIP ランタイムのディレクトリの `librocblas.so` を使い、HIPRTC は不要です。
+- `AI_Z_ENABLE_HIP` はビルド環境に ROCm 開発ヘッダーがなくても **ROCm** 列を追加します。ホスト転送には `libamdhip64.so`、算術、VRAM、デコード、層の配置、量子化 GEMV、アテンションにはさらに対応する `libhiprtc.so` が必要です。GEMM とプリフィルは HIP ランタイムのディレクトリの `librocblas.so` を使い、HIPRTC は不要です。
 
 ROCm なしでも起動できます。HIP ローダーは絶対パスの `ROCM_PATH`、システムのライブラリ検索パス、`/opt/rocm/lib` を確認します。ベンチマーク、Linux の監視、プロセス集計に AMD SMI ヘッダーは必須ではありません。
 
