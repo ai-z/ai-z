@@ -90,7 +90,7 @@ internal sealed record BenchmarkReport(DateTime? Generated, IReadOnlyList<Benchm
         string notes = m.Status == "measured" && detailsAt >= 0 ? m.Summary[(detailsAt + 1)..] : "";
         return new BenchmarkMeasurement(m.Metric, backend, m.Summary, notes, m.Status == "measured",
             m.Rate, m.Unit, key) { Tx = m.Tx, Emulated = m.Emulated, ReportFamily = m.Family,
-                                   Category = m.Category is "inference" or "memory" ? m.Category : "basic" };
+                                   Category = m.Category is "inference" or "memory" or "projections" or "streaming" or "attention" or "blocks" ? m.Category : "basic" };
     }
 
     private static string DeviceLabel(string label) => Regex.Replace(label.Trim(), @"^(GPU|CPU|NPU)(\d+) - ", "$1 $2 · ");

@@ -37,3 +37,10 @@ if (NOT "${status}" STREQUAL "1" OR NOT table MATCHES "Decode 100% kept" OR NOT 
     OR table MATCHES "streamed|layers|FP16" OR NOT progress MATCHES "CPU ONNX Prefill 100% kept: [^\n]*fixture session error")
   message(FATAL_ERROR "Inference category did not isolate CPU projections\n${table}\n${progress}")
 endif()
+foreach(category projections streaming attention blocks)
+  execute_process(COMMAND "${CLI}" benchmark --category "${category}" RESULT_VARIABLE status
+    OUTPUT_VARIABLE table ERROR_VARIABLE progress TIMEOUT 120)
+  if (NOT "${status}" STREQUAL "0" OR table MATCHES "CPU|Host to GPU" OR progress MATCHES "ONNX")
+    message(FATAL_ERROR "${category} failed to isolate GPU tests\n${table}\n${progress}")
+  endif()
+endforeach()

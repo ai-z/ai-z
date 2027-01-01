@@ -23,6 +23,7 @@ def modules():
             yield f"gemm_{precision}_{size}", (root / "tools/intel_matrix.cl").read_text(), \
                 f"-D{precision.upper()} -DSG={size}", target
     yield "inference", literal("native_inference_kernel.h", "GPU"), "", "bmg"
+    yield "llm", literal("llm_kernels.h", "GPU"), "", "bmg"
 
 
 def compile_module(path, name, source, options, target):

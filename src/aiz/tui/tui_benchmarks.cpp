@@ -21,6 +21,10 @@ std::wstring categoryName(BenchCategory category) {
     case BenchCategory::Basic: return label(MsgId::BenchBasic);
     case BenchCategory::Inference: return label(MsgId::BenchInference);
     case BenchCategory::Memory: return label(MsgId::BenchMemoryScaling);
+    case BenchCategory::Projections: return label(MsgId::BenchProjections);
+    case BenchCategory::Streaming: return label(MsgId::BenchStreaming);
+    case BenchCategory::Attention: return label(MsgId::BenchAttention);
+    case BenchCategory::Blocks: return label(MsgId::BenchBlocks);
   }
   return {};
 }
@@ -522,6 +526,19 @@ std::wstring benchmarkResultsText(const BenchmarkView& view, int columns) {
       while (text.back() == L' ') text.pop_back();
     }
     text += L'\n';
+  }
+  // Sweeps have more than one data point per cell. Keep the whole series
+  // visible in CLI output, including redirected reports.
+  if (bench::advanced(view.category)) {
+    for (const auto& device : view.devices) {
+      if (device.category != view.category) continue;
+      for (const auto& test : device.tests) {
+        if (!test.result || !test.result->ok) continue;
+        text += L"\n" + wideText(device.label + " " + test.title) + L"\n";
+        std::istringstream summary(test.result->summary);
+        for (std::string line; std::getline(summary, line);) text += L"  " + wideText(line) + L"\n";
+      }
+    }
   }
   text += L"\n " + view.notice;
   if (table.emulated) text += L"   * " + label(MsgId::BenchEmulated);

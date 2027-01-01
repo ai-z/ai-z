@@ -20,7 +20,7 @@ internal sealed class BenchmarkSession(string directory, string executable)
     private string CategoryDirectory(string category) => category switch
     {
         "basic" => directory,
-        "inference" or "memory" => Path.Combine(directory, category),
+        "inference" or "memory" or "projections" or "streaming" or "attention" or "blocks" => Path.Combine(directory, category),
         _ => throw new ArgumentOutOfRangeException(nameof(category))
     };
 

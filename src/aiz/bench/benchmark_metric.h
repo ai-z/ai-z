@@ -6,13 +6,18 @@
 
 namespace aiz::bench {
 
-inline constexpr std::array categories{BenchCategory::Basic, BenchCategory::Inference, BenchCategory::Memory};
+inline constexpr std::array categories{BenchCategory::Basic, BenchCategory::Inference, BenchCategory::Memory,
+    BenchCategory::Projections, BenchCategory::Streaming, BenchCategory::Attention, BenchCategory::Blocks};
 
 constexpr std::string_view categoryKey(BenchCategory category) {
   switch (category) {
     case BenchCategory::Basic: return "basic";
     case BenchCategory::Inference: return "inference";
     case BenchCategory::Memory: return "memory";
+    case BenchCategory::Projections: return "projections";
+    case BenchCategory::Streaming: return "streaming";
+    case BenchCategory::Attention: return "attention";
+    case BenchCategory::Blocks: return "blocks";
   }
   return {};
 }
@@ -20,6 +25,11 @@ constexpr std::string_view categoryKey(BenchCategory category) {
 constexpr std::optional<BenchCategory> parseCategory(std::string_view key) {
   for (auto category : categories) if (categoryKey(category) == key) return category;
   return {};
+}
+
+constexpr bool advanced(BenchCategory category) {
+  return category == BenchCategory::Projections || category == BenchCategory::Streaming ||
+         category == BenchCategory::Attention || category == BenchCategory::Blocks;
 }
 
 enum class Rate { Bytes, FloatingPoint, Integer };
@@ -87,6 +97,47 @@ constexpr Metric describe(BenchMetric metric) {
     case BenchMetric::Attention16K: return inferenceMetric("KV attention 16K", "KV 16K", Rate::Bytes);
     case BenchMetric::Attention32K: return inferenceMetric("KV attention 32K", "KV 32K", Rate::Bytes);
     case BenchMetric::Attention128K: return inferenceMetric("KV attention 128K", "KV 128K", Rate::Bytes);
+    case BenchMetric::FfnUpHalf: return {"FFN up FP16", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "FFN up F16"};
+    case BenchMetric::FfnUpBfloat: return {"FFN up BF16", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "FFN up BF"};
+    case BenchMetric::FfnUpQ8: return {"FFN up Q8_0", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "FFN up Q8"};
+    case BenchMetric::FfnUpQ4: return {"FFN up Q4_K", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "FFN up Q4"};
+    case BenchMetric::FfnDownHalf: return {"FFN down FP16", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "FFN down F16"};
+    case BenchMetric::FfnDownBfloat: return {"FFN down BF16", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "FFN down BF"};
+    case BenchMetric::FfnDownQ8: return {"FFN down Q8_0", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "FFN down Q8"};
+    case BenchMetric::FfnDownQ4: return {"FFN down Q4_K", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "FFN down Q4"};
+    case BenchMetric::QueryHalf: return {"Query FP16", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "Query F16"};
+    case BenchMetric::QueryBfloat: return {"Query BF16", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "Query BF"};
+    case BenchMetric::QueryQ8: return {"Query Q8_0", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "Query Q8"};
+    case BenchMetric::QueryQ4: return {"Query Q4_K", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "Query Q4"};
+    case BenchMetric::KeyValueHalf: return {"KV FP16", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "KV F16"};
+    case BenchMetric::KeyValueBfloat: return {"KV BF16", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "KV BF"};
+    case BenchMetric::KeyValueQ8: return {"KV Q8_0", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "KV Q8"};
+    case BenchMetric::KeyValueQ4: return {"KV Q4_K", Rate::FloatingPoint, Transfer::None, BenchCategory::Projections, 0, "KV Q4"};
+    case BenchMetric::TuneDecode: return {"Decode pageable", Rate::FloatingPoint, Transfer::None, BenchCategory::Streaming, 0, "Dec page"};
+    case BenchMetric::TuneDecodePinned: return {"Decode pinned", Rate::FloatingPoint, Transfer::None, BenchCategory::Streaming, 0, "Dec pin"};
+    case BenchMetric::TunePrefill: return {"Prefill pageable", Rate::FloatingPoint, Transfer::None, BenchCategory::Streaming, 0, "Pre page"};
+    case BenchMetric::TunePrefillPinned: return {"Prefill pinned", Rate::FloatingPoint, Transfer::None, BenchCategory::Streaming, 0, "Pre pin"};
+    case BenchMetric::Split1: return {"Split 1 thread", Rate::FloatingPoint, Transfer::None, BenchCategory::Streaming, 0, "Split 1"};
+    case BenchMetric::Split2: return {"Split 2 threads", Rate::FloatingPoint, Transfer::None, BenchCategory::Streaming, 0, "Split 2"};
+    case BenchMetric::Split4: return {"Split 4 threads", Rate::FloatingPoint, Transfer::None, BenchCategory::Streaming, 0, "Split 4"};
+    case BenchMetric::Split8: return {"Split 8 threads", Rate::FloatingPoint, Transfer::None, BenchCategory::Streaming, 0, "Split 8"};
+    case BenchMetric::Mha: return {"MHA 4K", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "MHA 4K"};
+    case BenchMetric::Mqa: return {"MQA 4K", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "MQA 4K"};
+    case BenchMetric::Gqa: return {"GQA 4K", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "GQA 4K"};
+    case BenchMetric::Gqa16: return {"GQA 16K", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "GQA 16K"};
+    case BenchMetric::Gqa32: return {"GQA 32K", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "GQA 32K"};
+    case BenchMetric::Gqa128: return {"GQA 128K", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "GQA 128K"};
+    case BenchMetric::GqaBatch: return {"GQA 4K batch 4", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "GQA B4"};
+    case BenchMetric::GqaPaged: return {"GQA 4K paged", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "GQA page"};
+    case BenchMetric::GqaOffload: return {"GQA 4K host KV", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "GQA host"};
+    case BenchMetric::GqaCausal: return {"GQA prefill 128", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "Causal128"};
+    case BenchMetric::GqaCausal512: return {"GQA prefill 512", Rate::Bytes, Transfer::None, BenchCategory::Attention, 0, "Causal512"};
+    case BenchMetric::SmallLocal: return {"1K resident", Rate::FloatingPoint, Transfer::None, BenchCategory::Blocks, 0, "1K local"};
+    case BenchMetric::SmallFfn: return {"1K stream FFN", Rate::FloatingPoint, Transfer::None, BenchCategory::Blocks, 0, "1K FFN"};
+    case BenchMetric::SmallStream: return {"1K stream all", Rate::FloatingPoint, Transfer::None, BenchCategory::Blocks, 0, "1K all"};
+    case BenchMetric::MediumLocal: return {"2K resident", Rate::FloatingPoint, Transfer::None, BenchCategory::Blocks, 0, "2K local"};
+    case BenchMetric::MediumFfn: return {"2K stream FFN", Rate::FloatingPoint, Transfer::None, BenchCategory::Blocks, 0, "2K FFN"};
+    case BenchMetric::MediumStream: return {"2K stream all", Rate::FloatingPoint, Transfer::None, BenchCategory::Blocks, 0, "2K all"};
     case BenchMetric::Transfer4KiB: return {"4 KiB", Rate::Bytes, Transfer::Bidirectional, BenchCategory::Memory, 4u << 10};
     case BenchMetric::Transfer1MiB: return {"1 MiB", Rate::Bytes, Transfer::Bidirectional, BenchCategory::Memory, 1u << 20};
     case BenchMetric::Transfer64MiB: return {"64 MiB", Rate::Bytes, Transfer::Bidirectional, BenchCategory::Memory, 64u << 20};

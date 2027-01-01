@@ -250,6 +250,10 @@
           <ListViewItem x:Uid="BenchBasic" Tag="basic" Content="Basic tests"/>
           <ListViewItem x:Uid="BenchInference" Tag="inference" Content="Inference shapes"/>
           <ListViewItem x:Uid="BenchMemoryScaling" Tag="memory" Content="Memory scaling"/>
+          <ListViewItem x:Uid="BenchProjections" Tag="projections" Content="Projections"/>
+          <ListViewItem x:Uid="BenchStreaming" Tag="streaming" Content="Streaming"/>
+          <ListViewItem x:Uid="BenchAttention" Tag="attention" Content="KV attention"/>
+          <ListViewItem x:Uid="BenchBlocks" Tag="blocks" Content="Decoder blocks"/>
         </ListView>
       </StackPanel>
       <Grid Grid.Column="1" RowSpacing="12">

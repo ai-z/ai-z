@@ -167,7 +167,12 @@ public sealed partial class MainWindow
         benchmarkCategory = category;
         BenchCategories.SelectedItem = BenchCategories.Items.OfType<ListViewItem>().First(item => (string)item.Tag == category);
         BenchmarkWorkload.Text = Strings.Get(category switch {
-            "inference" => "InferenceWorkload", "memory" => "MemoryWorkload", _ => "BasicWorkload" });
+            "inference" => "InferenceWorkload", "memory" => "MemoryWorkload",
+            "projections" => "ProjectionsWorkload",
+            "streaming" => "StreamingWorkload",
+            "attention" => "AttentionWorkload",
+            "blocks" => "BlocksWorkload",
+            _ => "BasicWorkload" });
     }
 
     private void ChooseBenchmarkCategory(object sender, SelectionChangedEventArgs args)

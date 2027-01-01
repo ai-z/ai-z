@@ -13,7 +13,7 @@
 namespace aiz::cli {
 
 int runBenchmark(int argc, char** argv) {
-  constexpr std::string_view usage = "Usage: ai-z benchmark [--lang TAG] [--category basic|inference|memory]\n";
+  constexpr std::string_view usage = "Usage: ai-z benchmark [--lang TAG] [--category basic|inference|memory|projections|streaming|attention|blocks]\n";
   std::string_view language;
   BenchCategory category = BenchCategory::Basic;
   for (int i = 0; i < argc; ++i) {
@@ -21,6 +21,8 @@ int runBenchmark(int argc, char** argv) {
     if (arg == "-h" || arg == "--help") {
       std::cout << usage << "Run an available suite (default: basic).\n"
                            "Inference tests prefill, weight offload, CPU/GPU splits, quantized GEMV and KV attention.\n"
+                           "Projections sweeps shapes and formats. Streaming tunes uploads and CPU/GPU splits.\n"
+                           "Attention compares KV caches. Blocks tests complete decoder layers.\n"
                            "Memory compares copy sizes.\n"
                            "Progress goes to stderr and the results table to stdout.\n"
                            "Exit status is 1 if a benchmark fails. Unavailable tests are skipped.\n";

@@ -47,6 +47,8 @@ struct Api {
   decltype(&::clReleaseKernel) clReleaseKernel = nullptr;
   decltype(&::clSetKernelArg) clSetKernelArg = nullptr;
   decltype(&::clEnqueueNDRangeKernel) clEnqueueNDRangeKernel = nullptr;
+  decltype(&::clEnqueueMapBuffer) clEnqueueMapBuffer = nullptr;
+  decltype(&::clEnqueueUnmapMemObject) clEnqueueUnmapMemObject = nullptr;
   decltype(&::clFlush) clFlush = nullptr;
 };
 

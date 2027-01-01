@@ -17,7 +17,11 @@ Use the AI-Z executable supplied by the user, or `ai-z` on PATH. Run it on the m
 
 ## Run benchmarks
 
-Run `ai-z benchmark` for the basic suite. The Linux `ai-z --benchmark` shortcut also runs the basic suite. Use `ai-z benchmark --category inference` for synthetic decode, prefill, weight streaming, CPU/GPU splits, INT4/INT8 GEMV and KV attention, or `ai-z benchmark --category memory` for copy throughput by buffer size. Compare streamed and resident weights within one backend. ROCm and oneAPI use pinned uploads and add separate FP16 prefill rows. OpenCL uses pageable uploads. Keep stderr visible for progress and capture stdout for the results table. Use `ai-z --bench-report` for a basic-suite HTML report. Benchmarks generate load that can interfere with an existing workload.
+Run `ai-z benchmark` for the basic suite. The Linux `ai-z --benchmark` shortcut also runs the basic suite. Use `ai-z benchmark --category inference` for synthetic decode, prefill, weight streaming, CPU/GPU splits, INT4/INT8 GEMV and KV attention, or `ai-z benchmark --category memory` for copy throughput by buffer size. Compare streamed and resident weights within one backend. ROCm and oneAPI use pinned uploads and add separate FP16 prefill rows. The inference suite uses pageable uploads on OpenCL.
+
+Use `ai-z benchmark --category projections` to compare weights and row counts, `ai-z benchmark --category streaming` for chunk sizes, host buffers and CPU thread counts, `ai-z benchmark --category attention` for grouped heads and FP16 KV caches, and `ai-z benchmark --category blocks` for synthetic decoder blocks with different weight placement. These GPU suites print the full sweeps below the table. Report block times as synthetic measurements and keep them separate from model token rates.
+
+Keep stderr visible for progress and capture stdout for the results table. Use `ai-z --bench-report` for a basic-suite HTML report. Benchmarks generate load that can interfere with an existing workload.
 
 ## Create or edit a dashboard
 

@@ -5,6 +5,10 @@
 #include "gpu_devices.h"
 #include "gpu_memory.h"
 #include "gpu_memory_kernel.h"
+#include "llm_suites.h"
+#include <map>
+#include <stdexcept>
+#include "llm_kernels.h"
 #include "opencl_compute.h"
 
 #include <CL/cl.h>
@@ -123,6 +127,68 @@ std::uint64_t bufferLimit(const Api& cl, cl_device_id dev) {
   return bytes;
 }
 
+struct OpenClSuites final : bench::llm::Device {
+  bench::OpenClResources& r;
+  const Api& cl;
+  std::vector<cl_mem> memory;
+  std::map<std::string, cl_kernel> functions;
+  cl_mem host{};
+  void* mapped{};
+
+  static void check(cl_int e) {
+    if (e) throw std::runtime_error("OpenCL suite: " + bench::clErrToString(e));
+  }
+  OpenClSuites(bench::OpenClResources& res, cl_device_id dev) : r(res), cl(res.cl) {
+    cl_int e{};
+    r.transfer = bench::profilingQueue(cl, r.context, dev, e);
+    check(e);
+  }
+  ~OpenClSuites() override {
+    if (mapped) {
+      cl.clEnqueueUnmapMemObject(r.transfer, host, mapped, 0, nullptr, nullptr);
+      cl.clFinish(r.transfer);
+    }
+    if (host) cl.clReleaseMemObject(host);
+    for (auto& entry : functions) if (entry.second) cl.clReleaseKernel(entry.second);
+    for (auto ptr : memory) if (ptr) cl.clReleaseMemObject(ptr);
+  }
+  void* allocate(std::size_t bytes) override {
+    cl_int e{};
+    memory.push_back(nullptr);
+    memory.back() = cl.clCreateBuffer(r.context, CL_MEM_READ_WRITE, bytes, nullptr, &e);
+    check(e);
+    return memory.back();
+  }
+  void* pin(std::size_t bytes) override {
+    cl_int e{};
+    host = cl.clCreateBuffer(r.context, CL_MEM_READ_WRITE | CL_MEM_ALLOC_HOST_PTR, bytes, nullptr, &e);
+    check(e);
+    mapped = cl.clEnqueueMapBuffer(r.transfer, host, CL_TRUE, CL_MAP_WRITE | CL_MAP_READ, 0, bytes,
+                                   0, nullptr, nullptr, &e);
+    check(e);
+    return mapped;
+  }
+  void upload(void* dst, const void* src, std::size_t bytes) override {
+    check(cl.clEnqueueWriteBuffer(r.transfer, static_cast<cl_mem>(dst), CL_TRUE, 0, bytes, src, 0, nullptr, nullptr));
+  }
+  void read(void* dst, void* src, std::size_t bytes) override {
+    check(cl.clEnqueueReadBuffer(r.queue, static_cast<cl_mem>(src), CL_TRUE, 0, bytes, dst, 0, nullptr, nullptr));
+  }
+  void launch(const char* name, unsigned groups, std::initializer_list<bench::llm::Arg> args) override {
+    auto& fn = functions[name];
+    cl_int e{};
+    if (!fn) {
+      fn = cl.clCreateKernel(r.program, name, &e);
+      check(e);
+    }
+    unsigned i = 0;
+    for (const auto& arg : args) check(cl.clSetKernelArg(fn, i++, arg.size(), arg.data()));
+    const std::size_t local = 128, global = groups * local;
+    check(cl.clEnqueueNDRangeKernel(r.queue, fn, 1, nullptr, &global, &local, 0, nullptr, nullptr));
+    check(cl.clFinish(r.queue));
+  }
+};
+
 class OpenClCompute final : public IBenchmark {
   unsigned int index_;
   BenchMetric metric_;
@@ -148,6 +214,16 @@ class OpenClCompute final : public IBenchmark {
     if (vram::isMemory(metric_) && bufferLimit(cl, dev) < vram::minimumBytes) {
       err = "OpenCL buffer limit below 128 MiB";
       return nullptr;
+    }
+    if (bench::advanced(bench::describe(metric_).category)) {
+      std::size_t group{};
+      if (cl.clGetDeviceInfo(dev, CL_DEVICE_MAX_WORK_GROUP_SIZE, sizeof(group), &group, nullptr) || group < 128) {
+        err = "LLM suites require 128 work-items per group";
+        return nullptr;
+      }
+      err = bench::llm::unavailable(metric_, bench::openClDevices().discreteGlobalMemory(index_) != 0,
+                                    bufferLimit(cl, dev), cl.clEnqueueMapBuffer && cl.clEnqueueUnmapMemObject);
+      if (!err.empty()) return nullptr;
     }
     if (bench::describe(metric_).category == BenchCategory::Inference) {
       err = bench::inferenceUnavailable(cl, index_, bufferLimit(cl, dev), metric_);
@@ -187,15 +263,16 @@ public:
 
     const bool memory = vram::isMemory(metric_);
     const bool inference = bench::describe(metric_).category == BenchCategory::Inference;
-    const char* src = inference ? bench::inferenceSource(metric_) : memory ? vram::kernel : source;
+    const bool suites = bench::advanced(bench::describe(metric_).category);
+    const char* src = suites ? bench::llm::kernels : inference ? bench::inferenceSource(metric_) : memory ? vram::kernel : source;
     res.program = cl.clCreateProgramWithSource(res.context, 1, &src, nullptr, &e);
     if (!res.program || e != CL_SUCCESS) return {false, "clCreateProgramWithSource: " + bench::clErrToString(e)};
     // Relaxed math allowed the compiler to collapse the old constant FP32 loop.
-    std::string options = memory || inference ? "" : std::string("-D") + bench::metricName(metric_);
+    std::string options = memory || inference || suites ? "" : std::string("-D") + bench::metricName(metric_);
     if (halfEmu) options += " -DEMULATE";
     // Reduce loop control and register moves on Intel without changing
     // the recurrence, its iteration count or the half-rounding fallback.
-    const bool unroll = !memory && !inference && !bench::integer(metric_) && !halfEmu &&
+    const bool unroll = !suites && !memory && !inference && !bench::integer(metric_) && !halfEmu &&
                         bench::openClDevices().identities[index_].vendor == GpuVendor::Intel;
     bool dot8 = metric_ == BenchMetric::Int8 && supportsDot8(cl, dev);
     if (dot8 || unroll) {
@@ -214,6 +291,14 @@ public:
       return {false, "clBuildProgram: " + bench::clErrToString(e) + " " + log.c_str()};
     }
 
+    if (suites) {
+      try {
+        OpenClSuites device(res, dev);
+        return bench::llm::run(device, metric_);
+      } catch (const std::runtime_error& error) {
+        return {false, error.what()};
+      }
+    }
     res.kernel = cl.clCreateKernel(res.program, inference ? "infer" : memory ? "bandwidth" : "compute", &e);
     if (!res.kernel || e != CL_SUCCESS) return {false, "clCreateKernel: " + bench::clErrToString(e)};
     if (inference) return bench::runOpenClInference(res, dev, metric_);

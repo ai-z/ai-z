@@ -149,6 +149,14 @@
   <data name="BenchInference.Content" xml:space="preserve"><value>Inference shapes</value></data>
   <data name="BenchMemoryScaling.Content" xml:space="preserve"><value>Memory scaling</value></data>
   <data name="BasicWorkload" xml:space="preserve"><value>GPU arithmetic, matrix multiplication, memory bandwidth and host transfers.</value></data>
+  <data name="BenchProjections.Content" xml:space="preserve"><value>Projections</value></data>
+  <data name="ProjectionsWorkload" xml:space="preserve"><value>Compare FFN and attention projections from 1 to 512 rows. The table shows single-row throughput.</value></data>
+  <data name="BenchStreaming.Content" xml:space="preserve"><value>Streaming</value></data>
+  <data name="StreamingWorkload" xml:space="preserve"><value>Find the fastest tested chunk size and compare split execution across CPU thread counts.</value></data>
+  <data name="BenchAttention.Content" xml:space="preserve"><value>KV attention</value></data>
+  <data name="AttentionWorkload" xml:space="preserve"><value>Compare FP16 MHA, GQA and MQA caches, paging, offload and causal prefill.</value></data>
+  <data name="BenchBlocks.Content" xml:space="preserve"><value>Decoder blocks</value></data>
+  <data name="BlocksWorkload" xml:space="preserve"><value>Measure one synthetic decoder block with resident or streamed weights.</value></data>
   <data name="InferenceWorkload" xml:space="preserve"><value>Compare weight streaming, CPU/GPU splits, INT4/INT8 GEMV and KV attention on oneAPI or OpenCL GPUs. ONNX Runtime provides CPU projection tests.</value></data>
   <data name="MemoryWorkload" xml:space="preserve"><value>GPU upload and download at 4 KiB, 1 MiB and 64 MiB. CPU copies at 32 KiB, 1 MiB and 32 MiB.</value></data>
   <data name="Custom" xml:space="preserve"><value>Custom</value></data>

@@ -3,6 +3,9 @@
 #include "gpu_memory.h"
 #include "gpu_matrix.h"
 #include "level_zero_spv.h"
+#include "llm_suites.h"
+#include <map>
+#include <stdexcept>
 #include "native_inference.h"
 #include "transfer_check.h"
 
@@ -209,6 +212,7 @@ void check(ze_result_t status, const char* operation) {
 
 using Code = std::span<const std::uint32_t>;
 Code moduleFor(const Device& device, BenchMetric metric) {
+  if (bench::advanced(bench::describe(metric).category)) return spv::llm;
   if (bench::fp16Prefill(metric)) metric = BenchMetric::GemmFp16;
   if (bench::inference(metric)) return spv::inference;
   switch (metric) {
@@ -303,6 +307,7 @@ struct Run {
       nativeDot = false;
       loadModule(spv::int8);
     }
+    if (bench::advanced(bench::describe(metric).category)) return;
     auto entry = zeInfo<ze_kernel_desc_t>(ZE_STRUCTURE_TYPE_KERNEL_DESC);
     entry.pKernelName = matrix::isGemm(metric) ? "gemm" : vram::isMemory(metric) ? "bandwidth" : "compute";
     if (bench::inference(metric)) {
@@ -618,6 +623,52 @@ struct Run {
   }
 };
 
+struct LevelZeroSuites final : bench::llm::Device {
+  Run& r;
+  std::vector<void*> memory;
+  std::map<std::string, ze_kernel_handle_t> functions;
+  ze_command_list_handle_t copies{};
+
+  explicit LevelZeroSuites(Run& run) : r(run) {
+    auto queue = zeInfo<ze_command_queue_desc_t>(ZE_STRUCTURE_TYPE_COMMAND_QUEUE_DESC);
+    queue.ordinal = r.device.copy;
+    queue.mode = ZE_COMMAND_QUEUE_MODE_SYNCHRONOUS;
+    check(r.api.CommandListCreateImmediate(r.context, r.device.handle, &queue, &copies), "upload queue");
+  }
+  ~LevelZeroSuites() override {
+    r.api.CommandListDestroy(copies);
+    for (auto& entry : functions) if (entry.second) r.api.KernelDestroy(entry.second);
+    for (auto ptr : memory) if (ptr) r.api.MemFree(r.context, ptr);
+  }
+  void* allocate(std::size_t bytes) override {
+    memory.push_back(nullptr);
+    r.alloc(memory.back(), bytes);
+    return memory.back();
+  }
+  void* pin(std::size_t bytes) override {
+    r.pin(bytes);
+    return r.buffers.pinned;
+  }
+  void upload(void* dst, const void* src, std::size_t bytes) override {
+    check(r.api.CommandListAppendMemoryCopy(copies, dst, src, bytes, nullptr, 0, nullptr), "upload");
+  }
+  void read(void* dst, void* src, std::size_t bytes) override { r.copy(dst, src, bytes); }
+  void launch(const char* name, unsigned groups, std::initializer_list<bench::llm::Arg> args) override {
+    auto& fn = functions[name];
+    if (!fn) {
+      auto desc = zeInfo<ze_kernel_desc_t>(ZE_STRUCTURE_TYPE_KERNEL_DESC);
+      desc.pKernelName = name;
+      check(r.api.KernelCreate(r.module, &desc, &fn), "kernel");
+      check(r.api.KernelSetGroupSize(fn, 128, 1, 1), "group size");
+    }
+    unsigned i = 0;
+    for (const auto& arg : args)
+      check(r.api.KernelSetArgumentValue(fn, i++, arg.size(), arg.data()), "argument");
+    const ze_group_count_t grid{groups, 1, 1};
+    check(r.api.CommandListAppendLaunchKernel(r.list, fn, &grid, nullptr, 0, nullptr), "dispatch");
+  }
+};
+
 class LevelZeroBenchmark final : public IBenchmark {
   const Api& api;
   const Device* device;
@@ -643,6 +694,11 @@ public:
     }
     if (device->compute == bench::noGpu || !p.timerResolution || !p.kernelTimestampValidBits ||
         p.kernelTimestampValidBits > 64) return "Compute queue or GPU timestamps unavailable";
+    if (bench::advanced(bench::describe(metric).category)) {
+      const auto reason = bench::llm::unavailable(metric, !(p.flags & ZE_DEVICE_PROPERTY_FLAG_INTEGRATED),
+                                                 p.maxMemAllocSize, true);
+      if (!reason.empty()) return reason;
+    }
     if (bench::inference(metric)) {
       if (bench::fp16Prefill(metric)) {
         if (!device->matrixWidth || !device->fp16) return "Intel FP16 matrix instructions unavailable";
@@ -668,6 +724,10 @@ public:
     try {
       Run run{api, *device};
       run.init(metric);
+      if (bench::advanced(bench::describe(metric).category)) {
+        LevelZeroSuites suites(run);
+        return bench::llm::run(suites, metric);
+      }
       if (bench::inference(metric)) return bench::nativeInference(run, metric);
       if (metric == BenchMetric::Pcie) return run.pcie();
       if (vram::isMemory(metric)) return run.memory(metric);
