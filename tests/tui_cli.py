@@ -1,4 +1,4 @@
-"""Exercise idle redraws, shutdown and pending benchmarks in an actual terminal."""
+"""Exercise themes, idle redraws, shutdown and pending benchmarks in an actual terminal."""
 import fcntl
 import os
 from pathlib import Path
@@ -20,7 +20,9 @@ def exercise(tmp, mode):
     (config / "config.ini").write_text(f"refreshMs={refresh}\nlanguage=en\n")
     env = {**os.environ, "XDG_CONFIG_HOME": str(tmp), "TERM": "xterm-256color"}
     env.pop("AI_Z_TUI_SMOKE_MS", None)
-    if mode == "idle":
+    if mode == "theme":
+        env["COLORTERM"] = "truecolor"
+    elif mode == "idle":
         env["AI_Z_TUI_SMOKE_MS"] = "1500"
     elif mode == "pending":
         # Make the hardware probe wait for a UI response. A synchronous
@@ -55,6 +57,24 @@ echo linux-test
             try:
                 started = time.monotonic()
                 wait_for(lambda: b"\x1b[?1049h" in output and time.monotonic() - started > 0.5, 8)
+                if mode == "theme":
+                    # A config without a theme starts in Tokyo Night before any input.
+                    wait_for(lambda: b"48;2;26;27;38" in output and b"38;2;192;202;245" in output, 2)
+                    os.write(main, b"c\t")  # Appearance
+                    wait_for(lambda: b"Tokyo Night" in output, 2)
+                    for name, background in (
+                        ("Catppuccin Mocha", b"48;2;30;30;46"),
+                        ("Gruvbox Dark", b"48;2;40;40;40"),
+                        ("Nord", b"48;2;46;52;64"),
+                        ("Dracula", b"48;2;40;42;54"),
+                        ("Rosé Pine Dawn", b"48;2;250;244;237"),
+                    ):
+                        output.clear()
+                        os.write(main, b" ")
+                        wait_for(lambda: name.encode() in output and background in output, 2)
+                    assert b"38;2;87;82;121" in output  # Dawn uses dark text
+                    os.write(main, b"s")
+                    wait_for(lambda: "colorTheme=rose-pine-dawn" in (config / "config.ini").read_text(), 2)
                 if mode == "idle":
                     # Redraw and exit without a single keystroke. Each poll
                     # contributes one timestamp shared by all its GPU rows.
@@ -80,6 +100,6 @@ echo linux-test
         os.close(slave)
 
 
-for scenario in ("quit", "pending", "idle"):
+for scenario in ("quit", "pending", "idle", "theme"):
     with tempfile.TemporaryDirectory() as directory:
         exercise(Path(directory), scenario)

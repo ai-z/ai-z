@@ -2,6 +2,7 @@
 
 #include <aiz/platform/config_paths.h>
 
+#include "color_themes.h"
 #include "../platform/atomic_file.h"
 
 #include <algorithm>
@@ -58,6 +59,18 @@ static const char* timelineAggToString(TimelineAgg v) {
     default:
       return "max";
   }
+}
+
+static ColorTheme parseColorTheme(std::string v, ColorTheme fallback) {
+  for (char& c : v) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (c == ' ') c = '-';
+  }
+  if (v == "tokyonight") return ColorTheme::TokyoNight;
+  if (v == "rosé-pine-dawn") return ColorTheme::RosePineDawn;
+  for (const auto& choice : kColorThemes)
+    if (v == choice.key) return choice.theme;
+  return fallback;
 }
 
 static MetricNameColor parseMetricNameColor(std::string v, MetricNameColor fallback) {
@@ -208,7 +221,7 @@ Config Config::load() {
     else if (key == "peakWindowSec") cfg.peakWindowSec = parseUnsigned(val, cfg.peakWindowSec);
     else if (key == "timelineAgg") cfg.timelineAgg = parseTimelineAgg(val, cfg.timelineAgg);
     else if (key == "timelineGraphStyle") cfg.timelineGraphStyle = parseTimelineGraphStyle(val, cfg.timelineGraphStyle);
-    else if (key == "colorTheme") cfg.colorTheme = val == "colorful" ? ColorTheme::Colorful : ColorTheme::Classic;
+    else if (key == "colorTheme") cfg.colorTheme = parseColorTheme(val, cfg.colorTheme);
     else if (key == "metricNameColor") cfg.metricNameColor = parseMetricNameColor(val, cfg.metricNameColor);
     else if (key == "llmEnabled") cfg.inference.enabled = parseBool(val, cfg.inference.enabled);
     else if (key == "llmDiscover") cfg.inference.discover = parseBool(val, cfg.inference.discover);
@@ -266,7 +279,7 @@ void Config::write(std::ostream& out) const {
   out << "peakWindowSec=" << peakWindowSec << "\n";
   out << "timelineAgg=" << timelineAggToString(timelineAgg) << "\n";
   out << "timelineGraphStyle=" << timelineGraphStyleToString(timelineGraphStyle) << "\n";
-  out << "colorTheme=" << (colorTheme == ColorTheme::Colorful ? "colorful" : "classic") << "\n";
+  out << "colorTheme=" << kColorThemes[colorThemeIndex(colorTheme)].key << "\n";
   out << "metricNameColor=" << metricNameColorToString(metricNameColor) << "\n";
   out << "llmEnabled=" << inference.enabled << "\n";
   out << "llmDiscover=" << inference.discover << "\n";

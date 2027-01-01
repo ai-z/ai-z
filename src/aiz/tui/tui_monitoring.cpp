@@ -147,7 +147,7 @@ static void drawCpuMeters(Frame& out, int top, const TuiState& state, const Conf
     const int barX = x + layout.labelWidth + 2;
     if (left && cpu.busyPct) drawText(out, barX, y, std::wstring(barWidth, L'·'), Style::Muted);
     drawText(out, barX, y, std::wstring(filled, left ? L'▆' : L'|'),
-             cfg.colorTheme == ColorTheme::Colorful ? Style::Cpu : Style::Hot);
+             cfg.colorTheme == ColorTheme::Classic ? Style::Hot : Style::Cpu);
     drawText(out, barX + barWidth, y, wideText(rightAlign(value, 4) + "]"), Style::Default);
   }
 

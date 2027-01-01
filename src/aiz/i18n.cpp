@@ -48,6 +48,12 @@ constexpr std::wstring_view en(MsgId id) {
     case MsgId::SettingsColorTheme: return L"Color theme";
     case MsgId::ThemeClassic: return L"Classic";
     case MsgId::ThemeColorful: return L"Colorful";
+    case MsgId::ThemeTokyoNight: return L"Tokyo Night";
+    case MsgId::ThemeCatppuccinMocha: return L"Catppuccin Mocha";
+    case MsgId::ThemeGruvboxDark: return L"Gruvbox Dark";
+    case MsgId::ThemeNord: return L"Nord";
+    case MsgId::ThemeDracula: return L"Dracula";
+    case MsgId::ThemeRosePineDawn: return L"Rosé Pine Dawn";
     case MsgId::SettingsLanguage: return L"Language";
     case MsgId::SettingsAuto: return L"Automatic";
     case MsgId::SettingsTemperature: return L"Temperature";
@@ -404,6 +410,12 @@ constexpr std::wstring_view zhCN(MsgId id) {
     case MsgId::SettingsColorTheme: return L"配色主题";
     case MsgId::ThemeClassic: return L"经典";
     case MsgId::ThemeColorful: return L"多彩";
+    case MsgId::ThemeTokyoNight: return L"东京之夜";
+    case MsgId::ThemeCatppuccinMocha: return L"Catppuccin 摩卡";
+    case MsgId::ThemeGruvboxDark: return L"Gruvbox 深色";
+    case MsgId::ThemeNord: return L"Nord";
+    case MsgId::ThemeDracula: return L"Dracula";
+    case MsgId::ThemeRosePineDawn: return L"Rosé Pine 晨曦";
     case MsgId::SettingsLanguage: return L"语言";
     case MsgId::SettingsAuto: return L"自动";
     case MsgId::SettingsTemperature: return L"温度";

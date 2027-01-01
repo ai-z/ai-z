@@ -9,6 +9,7 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #if defined(AI_Z_PLATFORM_LINUX)
 #include <csignal>
@@ -53,8 +54,34 @@ TEST_CASE("Config::load returns defaults when no config exists") {
   REQUIRE(cfg.showVramBars == true);
   REQUIRE(cfg.refreshMs == 500);
   REQUIRE(cfg.timelineSamples == 120);
+  REQUIRE(cfg.colorTheme == aiz::ColorTheme::TokyoNight);
   REQUIRE(!cfg.intelEuProfiling);
   REQUIRE(cfg.timelineAgg == aiz::TimelineAgg::Max);
+}
+
+TEST_CASE("Terminal theme keys round trip and unknown names keep the default") {
+  const auto temp = makeTempDir();
+  setEnvVar("XDG_CONFIG_HOME", temp.string());
+  fs::create_directories(temp / "ai-z");
+  const auto path = temp / "ai-z/config.ini";
+  using Theme = aiz::ColorTheme;
+  const std::pair<const char*, Theme> themes[] = {
+      {"tokyo-night", Theme::TokyoNight}, {"catppuccin-mocha", Theme::CatppuccinMocha},
+      {"gruvbox-dark", Theme::GruvboxDark}, {"nord", Theme::Nord}, {"dracula", Theme::Dracula},
+      {"rose-pine-dawn", Theme::RosePineDawn}, {"classic", Theme::Classic}, {"colorful", Theme::Colorful},
+  };
+  for (const auto& [key, theme] : themes) {
+    const std::string line = std::string("colorTheme=") + key + '\n';
+    std::ofstream(path) << line;
+    const auto cfg = aiz::Config::load();
+    REQUIRE(cfg.colorTheme == theme);
+    std::ostringstream saved;
+    cfg.write(saved);
+    REQUIRE(saved.str().find(line) != std::string::npos);
+  }
+  std::ofstream(path) << "colorTheme=unknown\n";
+  REQUIRE(aiz::Config::load().colorTheme == Theme::TokyoNight);
+  fs::remove_all(temp);
 }
 
 TEST_CASE("Intel EU profiling survives saved config and unrelated invalid display values") {

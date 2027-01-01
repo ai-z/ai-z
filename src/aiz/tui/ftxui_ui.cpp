@@ -161,6 +161,87 @@ struct FtxuiStyle {
   bool bold = false;
 };
 
+struct Palette {
+  ColorTheme theme;
+  ftxui::Color background, text, muted, track, footer, active;
+  ftxui::Color section, hot, warning;
+  ftxui::Color cpu, gpu, memory, thermal, incoming, outgoing;
+};
+
+// Construct colors once, after FTXUI has detected the terminal's color depth.
+static const Palette* paletteFor(ColorTheme theme) {
+  using namespace ftxui;
+  static const Palette palettes[] = {
+      {.theme = ColorTheme::TokyoNight,
+       .background = 0x1a1b26_rgb, .text = 0xc0caf5_rgb, .muted = 0xa9b1d6_rgb,
+       .track = 0x565f89_rgb, .footer = 0x3b4261_rgb, .active = 0x7aa2f7_rgb,
+       .section = 0x7dcfff_rgb, .hot = 0xe0af68_rgb, .warning = 0xf7768e_rgb,
+       .cpu = 0x7aa2f7_rgb, .gpu = 0x9ece6a_rgb, .memory = 0xbb9af7_rgb,
+       .thermal = 0xff9e64_rgb, .incoming = 0x73daca_rgb, .outgoing = 0xf7768e_rgb},
+      {.theme = ColorTheme::CatppuccinMocha,
+       .background = 0x1e1e2e_rgb, .text = 0xcdd6f4_rgb, .muted = 0xa6adc8_rgb,
+       .track = 0x585b70_rgb, .footer = 0x45475a_rgb, .active = 0x89b4fa_rgb,
+       .section = 0x89dceb_rgb, .hot = 0xf9e2af_rgb, .warning = 0xf38ba8_rgb,
+       .cpu = 0x89b4fa_rgb, .gpu = 0xa6e3a1_rgb, .memory = 0xcba6f7_rgb,
+       .thermal = 0xfab387_rgb, .incoming = 0x94e2d5_rgb, .outgoing = 0xf5c2e7_rgb},
+      {.theme = ColorTheme::GruvboxDark,
+       .background = 0x282828_rgb, .text = 0xebdbb2_rgb, .muted = 0xbdae93_rgb,
+       .track = 0x665c54_rgb, .footer = 0x504945_rgb, .active = 0xfabd2f_rgb,
+       .section = 0x83a598_rgb, .hot = 0xfabd2f_rgb, .warning = 0xfb4934_rgb,
+       .cpu = 0x83a598_rgb, .gpu = 0xb8bb26_rgb, .memory = 0xd3869b_rgb,
+       .thermal = 0xfe8019_rgb, .incoming = 0x8ec07c_rgb, .outgoing = 0xfe8019_rgb},
+      {.theme = ColorTheme::Nord,
+       .background = 0x2e3440_rgb, .text = 0xeceff4_rgb, .muted = 0xd8dee9_rgb,
+       .track = 0x5e81ac_rgb, .footer = 0x4c566a_rgb, .active = 0x88c0d0_rgb,
+       .section = 0x81a1c1_rgb, .hot = 0xebcb8b_rgb, .warning = 0xbf616a_rgb,
+       .cpu = 0x88c0d0_rgb, .gpu = 0xa3be8c_rgb, .memory = 0xb48ead_rgb,
+       .thermal = 0xd08770_rgb, .incoming = 0x8fbcbb_rgb, .outgoing = 0xd08770_rgb},
+      {.theme = ColorTheme::Dracula,
+       .background = 0x282a36_rgb, .text = 0xf8f8f2_rgb, .muted = 0xbfc6e0_rgb,
+       .track = 0x6272a4_rgb, .footer = 0x44475a_rgb, .active = 0xff79c6_rgb,
+       .section = 0x8be9fd_rgb, .hot = 0xf1fa8c_rgb, .warning = 0xff5555_rgb,
+       .cpu = 0x8be9fd_rgb, .gpu = 0x50fa7b_rgb, .memory = 0xbd93f9_rgb,
+       .thermal = 0xffb86c_rgb, .incoming = 0x8be9fd_rgb, .outgoing = 0xff79c6_rgb},
+      // Use deeper accents on Dawn's light background for small terminal glyphs.
+      {.theme = ColorTheme::RosePineDawn,
+       .background = 0xfaf4ed_rgb, .text = 0x575279_rgb, .muted = 0x6e6a86_rgb,
+       .track = 0x9893a5_rgb, .footer = 0xdfdad9_rgb, .active = 0x286983_rgb,
+       .section = 0x286983_rgb, .hot = 0x935914_rgb, .warning = 0xa64462_rgb,
+       .cpu = 0x34619a_rgb, .gpu = 0x276e61_rgb, .memory = 0x795e94_rgb,
+       .thermal = 0xa75530_rgb, .incoming = 0x286983_rgb, .outgoing = 0xa34d6c_rgb},
+  };
+  for (const auto& p : palettes)
+    if (p.theme == theme) return &p;
+  return nullptr;  // Classic and Colorful keep the user's terminal background.
+}
+
+static FtxuiStyle paletteStyle(Style style, const Palette& p) {
+  switch (style) {
+    case Style::Default: return {.fg = p.text};
+    case Style::Header: return {.fg = p.memory, .bold = true};
+    case Style::FooterKey:
+    case Style::Hot: return {.fg = p.hot, .bold = true};
+    case Style::FooterBlock: return {.fg = p.text, .bg = p.footer};
+    case Style::FooterHot: return {.fg = p.hot, .bg = p.footer, .bold = true};
+    case Style::FooterActive: return {.fg = p.background, .bg = p.active, .bold = true};
+    case Style::PromptButton: return {.fg = p.background, .bg = p.incoming, .bold = true};
+    case Style::Link:
+    case Style::Section: return {.fg = p.section};
+    case Style::Gpu:
+    case Style::Value: return {.fg = p.gpu};
+    case Style::Cpu: return {.fg = p.cpu};
+    case Style::Memory: return {.fg = p.memory};
+    case Style::Thermal: return {.fg = p.thermal};
+    case Style::Incoming: return {.fg = p.incoming};
+    case Style::Outgoing: return {.fg = p.outgoing};
+    case Style::Inference: return {.fg = p.hot};
+    case Style::Track: return {.fg = p.track};
+    case Style::Muted: return {.fg = p.muted};
+    case Style::Warning: return {.fg = p.warning, .bold = true};
+  }
+  return {.fg = p.text};
+}
+
 static FtxuiStyle styleToFtxuiStyle(Style style, ColorTheme theme) {
   using namespace ftxui;
 
@@ -227,6 +308,7 @@ static FtxuiStyle styleToFtxuiStyle(Style style, ColorTheme theme) {
 static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme, ftxui::Box& promptButton) {
   using namespace ftxui;
   promptButton = Box{.x_max = -1};
+  const auto* palette = paletteFor(theme);
   
   std::vector<Element> lines;
   lines.reserve(static_cast<std::size_t>(frame.height));
@@ -284,7 +366,7 @@ static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme, ftxui
       }
       
       Element elem = text(utf8);
-      const FtxuiStyle style = styleToFtxuiStyle(currentStyle, theme);
+      const auto style = palette ? paletteStyle(currentStyle, *palette) : styleToFtxuiStyle(currentStyle, theme);
       if (style.fg) elem = elem | color(*style.fg);
       if (style.bg) elem = elem | bgcolor(*style.bg);
       if (style.bold) elem = elem | bold;
@@ -297,7 +379,9 @@ static ftxui::Element frameToElement(const Frame& frame, ColorTheme theme, ftxui
     lines.push_back(hbox(std::move(lineElements)));
   }
   
-  return vbox(std::move(lines));
+  auto screen = vbox(std::move(lines));
+  if (palette) screen = screen | bgcolor(palette->background);
+  return screen;
 }
 
 // Map FTXUI events to our Command enum

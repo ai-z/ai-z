@@ -81,7 +81,13 @@ Press `F4` or `C` for app settings, including sampling, metric colors, temperatu
 
 To collect [Intel EU percentages](../gpus/intel.md#enable-eu-profiling), enable **Intel EU profiling** under **F4 → Sampling**, press **S** and restart AI-Z.
 
-Under **Appearance**, select **Color theme** and press Space to preview **Colorful**. CPU graphs turn blue, GPU graphs green and memory graphs purple. Incoming and outgoing traffic use teal and pink. Press `S` to keep the theme across views or `Esc` to cancel. **Classic** is the default.
+## Choose a terminal theme
+
+Press `F4`, then Tab to jump to **Appearance → Color theme**. Press Space or the left and right arrows to preview each theme. Press `S` to save it across views or `Esc` to cancel.
+
+**Tokyo Night** is the default. AI-Z keeps any theme you previously saved. For other dark palettes, try **Catppuccin Mocha**, **Gruvbox Dark**, **Nord** or **Dracula**. **Rosé Pine Dawn** has a light background. **Classic** and **Colorful** use your terminal's background.
+
+[![H. Bars with the same simulated GPU readings in six terminal themes](../../screenshots/terminal-themes.png)](../../screenshots/terminal-themes.png)
 
 ## Use a coding assistant
 

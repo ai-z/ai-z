@@ -1,5 +1,6 @@
 #include "dashboard_model.h"
 #include "tui_widgets.h"
+#include "../config/color_themes.h"
 #include "../dmon_columns.h"
 
 #include <aiz/i18n.h>
@@ -58,9 +59,12 @@ void appRows(Rows& rows, const Config& cfg, const TuiState& state) {
   rows.push_back({sample, label(MsgId::SettingsIntelEuProfiling), toggle(cfg.intelEuProfiling),
     [](Config& c, int) { c.intelEuProfiling = !c.intelEuProfiling; }});
 #endif
-  rows.push_back({display, label(MsgId::SettingsColorTheme),
-    label(cfg.colorTheme == ColorTheme::Colorful ? MsgId::ThemeColorful : MsgId::ThemeClassic),
-    [](Config& c, int d) { c.colorTheme = cycle(c.colorTheme, d, {ColorTheme::Classic, ColorTheme::Colorful}); }});
+  const auto theme = colorThemeIndex(cfg.colorTheme);
+  rows.push_back({display, label(MsgId::SettingsColorTheme), label(kColorThemes[theme].label),
+    [theme](Config& c, int d) {
+      const auto step = d < 0 ? kColorThemes.size() - 1 : 1;
+      c.colorTheme = kColorThemes[(theme + step) % kColorThemes.size()].theme;
+    }});
   const wchar_t* colors[] = {L"Cyan", L"White", L"Green", L"Yellow"};
   rows.push_back({display, label(MsgId::ConfigReadonlyMetricNameColor), colors[static_cast<int>(cfg.metricNameColor)],
     [](Config& c, int d) {
