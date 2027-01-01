@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "test_framework.h"
 #include "connections.h"
+#include "winbridge/dashboard.h"
 #include <cstdlib>
 #include <thread>
 
@@ -107,3 +108,29 @@ TEST_CASE("Invalid, cancelled and simulated server requests never activate a con
   REQUIRE(!std::filesystem::exists(home.path / "ai-z"));
 }
 }  // namespace
+
+TEST_CASE("Windows dashboards follow adapter identity, snapshots and view commands") {
+  TempConfig home;
+  desktop::WindowsDashboard dashboard;
+  TelemetrySnapshot sample;
+  sample.cpu = Sample{37.5, "%", "CPU"};
+  sample.gpus.resize(2);
+  sample.gpus[0].utilPct = 80;
+  dashboard.publish(sample, {"a", "b"}, {"First", "Second"}, 500);
+  auto overview = dashboard.read("Overview", 1120, "");
+  REQUIRE(overview["tick"] == 1);
+  REQUIRE(overview["gpus"].size() == 2);
+  REQUIRE(overview.dump().find("37.5") != std::string::npos);
+  REQUIRE(dashboard.read("Overview", 450, "device 2")["gpu"] == 2);
+  dashboard.publish(sample, {"b", "a"}, {"Second", "First"}, 500);
+  REQUIRE(dashboard.read("Overview", 450, "")["gpu"] == 0);
+  auto memory = dashboard.read("MemoryMap", 1120, "space");
+  REQUIRE(memory["tools"][0][0] == "Resume");
+  REQUIRE(dashboard.read("MemoryMap", 1120, "space")["tools"][0][0] == "Pause");
+  REQUIRE(dashboard.read("Inference", 600, "")["connection"]["active"] == "");
+  auto picker = dashboard.read("Custom", 900, "");
+  REQUIRE(picker["picker"] == true);
+  REQUIRE(!picker["root"]["children"].empty());
+  REQUIRE(!dashboard.read("Custom", 900, "choose 0").contains("picker"));
+  REQUIRE(dashboard.read("Custom", 900, "menu")["picker"] == true);
+}

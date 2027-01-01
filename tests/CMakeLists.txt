@@ -136,10 +136,8 @@ endfunction()
 
 aiz_test_backend(ai-z-tests)
 if (AI_Z_BUILD_LINUX_GUI)
-  add_executable(ai-z-test-linux-connections
-    test_linux_connections.cpp ../gui/linux/native/connections.cpp)
-  target_include_directories(ai-z-test-linux-connections PRIVATE ../src/aiz ../gui/linux/native)
-  target_link_libraries(ai-z-test-linux-connections PRIVATE aiz-dashboard nlohmann_json::nlohmann_json)
+  add_executable(ai-z-test-linux-connections test_linux_connections.cpp ../src/aiz/winbridge/dashboard.cpp)
+  target_link_libraries(ai-z-test-linux-connections PRIVATE aiz-desktop)
   aiz_test_backend(ai-z-test-linux-connections)
   add_test(NAME ai-z-linux-connections COMMAND ai-z-test-linux-connections)
 endif()

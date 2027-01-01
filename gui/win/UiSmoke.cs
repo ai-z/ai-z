@@ -27,7 +27,21 @@ public sealed partial class MainWindow
             while (readingProcesses) await Task.Delay(50);
             await ProcessesPage.ExerciseTable();
             Nav.SelectedItem = NavOverview;
-            if (overviewButtons.Count != latest.Devices.Length) throw new InvalidOperationException("Missing overview device");
+            await CheckDashboard("1", "OVERVIEW");
+            Nav.SelectedItem = NavCustom;
+            await CheckDashboard("4", "CUSTOM");
+            if (frame?.Picker != true) throw new InvalidOperationException("Custom picker missing");
+            Nav.SelectedItem = NavInference;
+            await CheckDashboard("6", "LLM");
+            if (frame?.Connection == null) throw new InvalidOperationException("Missing server menu");
+            Nav.SelectedItem = NavMemoryMap;
+            await CheckDashboard("7", "MEMORY_MAP");
+            if ((await ReadDashboard("space"))?.Tools[0][0] != "Resume")
+                throw new InvalidOperationException("Memory Map did not pause");
+            await ReadDashboard("space");
+            Nav.SelectedItem = NavHelp;
+            if (HelpContent.Children.Count == 0) throw new InvalidOperationException("Missing help");
+            Nav.SelectedItem = NavOverview;
             var actual = latest;
             var adapter = new Gpu("smoke-adapter", "Test adapter", 0, null, null, null, null,
                 null, null, null, null, null, null, null)
@@ -42,7 +56,7 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException("Timeline sensor histories were not collected");
             Adapters.SelectedIndex = deviceIds.Length - 1;
             ApplySnapshot(actual);
-            if (overviewButtons.ContainsKey(adapter.Id) || history.ContainsKey(adapter.Id) ||
+            if (history.ContainsKey(adapter.Id) ||
                 deviceIds.Contains(adapter.Id) || Adapters.SelectedIndex != (deviceIds.Length == 0 ? -1 : 0))
                 throw new InvalidOperationException("Removed adapter remained in the view");
             Nav.SelectedItem = NavTimelines;
@@ -67,7 +81,7 @@ public sealed partial class MainWindow
             if (!string.IsNullOrWhiteSpace(dmonScreenshot)) await CaptureWindow(dmonScreenshot);
             if (DmonPage.RowCount == 0 || DmonPage.ColumnCount < 5)
                 throw new InvalidOperationException($"DMON table unavailable: rows={DmonPage.RowCount}, columns={DmonPage.ColumnCount}, native metrics={latest.Devices.FirstOrDefault()?.Metrics.Length}");
-            DmonPage.ExerciseControls();
+            await DmonPage.ExerciseControls(adapter);
             ApplySnapshot(beforeDmon);
             Nav.SelectedItem = NavHardware;
             while (readingHardware && timeout.Elapsed.TotalSeconds < 45) await Task.Delay(100);
@@ -76,7 +90,7 @@ public sealed partial class MainWindow
             string? hardwareScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_HARDWARE_SCREENSHOT");
             if (!string.IsNullOrWhiteSpace(hardwareScreenshot)) await CaptureWindow(hardwareScreenshot);
             int originalTheme = ThemeChoices.SelectedIndex;
-            Nav.SelectedItem = Nav.SettingsItem;
+            Nav.SelectedItem = NavSettings;
             if (activePage != "Settings") throw new InvalidOperationException("Settings navigation failed");
             ThemeChoices.SelectedIndex = 1;
             await Task.Delay(100);
@@ -89,7 +103,8 @@ public sealed partial class MainWindow
             string? settingsScreenshot = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_SETTINGS_SCREENSHOT");
             if (!string.IsNullOrWhiteSpace(settingsScreenshot)) await CaptureWindow(settingsScreenshot);
             ThemeChoices.SelectedIndex = originalTheme;
-            Nav.SelectedItem = NavPerformance;
+            Nav.SelectedItem = NavOverview;
+            ShowPage("Performance");
             if (latest.Devices.Length != 0)
             {
                 var point = new PointSample(latest.TimeMs, 0, 2.5, null, 500);
@@ -147,21 +162,32 @@ public sealed partial class MainWindow
         }
         finally { Close(); }
     }
+    private async Task CheckDashboard(string page, string name)
+    {
+        var current = await ReadDashboard();
+        if (current?.Page != page || current.Root.Children.Length == 0 || DashboardBody.Children.Count == 0)
+            throw new InvalidOperationException($"Dashboard {name} unavailable: {DashboardNotice.Text}");
+        var path = Environment.GetEnvironmentVariable($"AI_Z_GUI_TEST_{name}_SCREENSHOT");
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            await Task.Delay(250);
+            await CaptureWindow(path);
+        }
+    }
+
     private async Task CheckLiveEndpoint()
     {
         string? address = Environment.GetEnvironmentVariable("AI_Z_GUI_TEST_ENDPOINT");
-        if (string.IsNullOrWhiteSpace(address)) return;
-        Nav.SelectedItem = NavInference;
-        Endpoint.Text = address;
-        Connect(this, new RoutedEventArgs());
+        if (string.IsNullOrWhiteSpace(address) || engine is not { } current) return;
+        // The smoke endpoint must never overwrite a user's saved connection.
         var since = Stopwatch.StartNew();
         while (since.Elapsed < TimeSpan.FromSeconds(30))
         {
-            if (Servers.Text.Contains("tok/s") && Servers.Text.Contains("llama.cpp") &&
-                System.Text.RegularExpressions.Regex.IsMatch(Servers.Text, @"[1-9][0-9.,]* tok/s")) return;
-            await Task.Delay(200);
+            var rows = await Task.Run(() => current.Inference(address));
+            if (rows.Any(s => s.Engine == "llama.cpp" && (s.Generation > 0 || s.Prompt > 0))) return;
+            await Task.Delay(1000);
         }
-        throw new InvalidOperationException($"No live model rate: {Servers.Text}");
+        throw new InvalidOperationException("No live model rate");
     }
 
     private async Task CaptureWindow(string path)
@@ -208,7 +234,7 @@ public sealed partial class TimelineView
 
 public sealed partial class DmonView
 {
-    internal void ExerciseControls()
+    internal async Task ExerciseControls(Gpu adapter)
     {
         SelectAllGroups(this, new RoutedEventArgs());
         if (selectedGroups.Count != GroupOrder.Length || columns.Length == 0)
@@ -217,6 +243,36 @@ public sealed partial class DmonView
         if (!paused) throw new InvalidOperationException("DMON did not pause");
         TogglePause(this, new RoutedEventArgs());
         if (paused) throw new InvalidOperationException("DMON did not resume");
+
+        var sample = latest! with { TimeMs = latest!.TimeMs + 1, Devices = [adapter] };
+        AddSample(sample);
+        var header = Header.ItemsSource;
+        var measured = rows[^1];
+        var missing = sample with { Devices = [adapter with { Metrics = [] }] };
+        AddSample(missing with { TimeMs = sample.TimeMs + 1 });
+        if (Rows.ItemContainerTransitions.Count != 0 || !ReferenceEquals(Header.ItemsSource, header) ||
+            !ReferenceEquals(rows[^2], measured) || rows[^1].Cells.Skip(2).Any(cell => cell.Text != "-") ||
+            measured.Sample.Latest != Visibility.Collapsed || rows[^1].Sample.Latest != Visibility.Visible)
+            throw new InvalidOperationException("DMON replaced its history or animated rows during a missing reading");
+
+        for (int i = 2; i <= 205; i++) AddSample(sample with { TimeMs = sample.TimeMs + i });
+        await Task.Delay(250);
+        if (rows.Count != 200 || !rows[^1].Cells.Any(cell => cell.Text == "42") ||
+            Rows.ItemsPanelRoot is not ItemsStackPanel panel || panel.LastVisibleIndex != rows.Count - 1)
+            throw new InvalidOperationException("DMON lost the latest sample while scrolling through a full history");
+
+        TableViewport.Width = 300;
+        TableViewport.UpdateLayout();
+        TableViewport.ChangeView(48, null, null, true);
+        await Task.Delay(150);
+        var heading = (FrameworkElement)Header.ContainerFromIndex(0);
+        var row = (FrameworkElement)Rows.ContainerFromIndex(rows.Count - 1);
+        double Left(FrameworkElement element) =>
+            element.TransformToVisual(TableViewport).TransformPoint(new Windows.Foundation.Point()).X;
+        if (TableViewport.HorizontalOffset < 1 || Math.Abs(Left(heading) - Left(row)) > 1 ||
+            Math.Abs(Left(heading) + TableViewport.HorizontalOffset) > 1)
+            throw new InvalidOperationException("DMON headings and samples scrolled out of alignment");
+        TableViewport.ClearValue(WidthProperty);
     }
 }
 
@@ -282,6 +338,16 @@ public sealed partial class ProcessView
         synthetic[420] = synthetic[420] with { Created = ulong.MaxValue };
         Update(synthetic);
         if (List.SelectedItem != null) throw new InvalidOperationException("Selection followed a reused PID");
+        synthetic[0] = synthetic[0] with { GpuMemory = 1.25 };
+        GpuOnly.IsChecked = true;
+        Update(synthetic);
+        if (visible.Count != 1 || visible[0].Pid != 1) throw new InvalidOperationException("GPU process filter failed");
+        TogglePause(this, new RoutedEventArgs());
+        Update([]);
+        if (visible.Count != 1) throw new InvalidOperationException("Process list did not pause");
+        TogglePause(this, new RoutedEventArgs());
+        GpuOnly.IsChecked = false;
+        Update([]);
     }
 }
 

@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "dashboard.h"
 #include "../dmon_columns.h"
 #include "../platform/windows/process_sampler.h"
 #include "../metrics/inference.h"
@@ -121,6 +122,7 @@ struct AizEngine {
   aiz::platform::WindowsProcessSampler processes;
   aiz::inference::Monitor inference;
   std::mutex processMutex, inferenceMutex;
+  aiz::desktop::WindowsDashboard dashboard;
   std::thread worker;
 
   AizEngine() : worker([this] { run(); }) {}
@@ -156,7 +158,7 @@ struct AizEngine {
         }
         const auto start = steady_clock::now();
         try {
-          publish(collect(gpus, cpu, cores, disk, network));
+          publish(collect(gpus, cpu, cores, disk, network, cadence));
         } catch (const std::exception& error) {
           publish({{"error", error.what()}, {"devices", json::array()}});
         } catch (...) {
@@ -172,29 +174,49 @@ struct AizEngine {
     }
   }
 
-  static json collect(aiz::platform::DesktopGpuSampler& gpus, aiz::CpuUsageCollector& cpu,
+  json collect(aiz::platform::DesktopGpuSampler& gpus, aiz::CpuUsageCollector& cpu,
                       aiz::CpuCoreUsageCollector& cores, aiz::DiskBandwidthCollector& disk,
-                      aiz::NetworkBandwidthCollector& network) {
+                      aiz::NetworkBandwidthCollector& network, milliseconds cadence) {
+    aiz::TelemetrySnapshot live;
+    std::vector<std::string> ids, names;
     json sample = {{"devices", json::array()}, {"cores", json::array()}};
-    if (const auto value = cpu.sample()) sample["cpu"] = value->value;
-    for (const auto& core : cores.sample()) {
+    live.cpu = cpu.sample();
+    if (live.cpu) sample["cpu"] = live.cpu->value;
+    live.cpuCores = cores.sample();
+    for (const auto& core : live.cpuCores) {
       json c = {{"group", core.group}, {"index", core.index}};
       put(c, "busy", core.busyPct);
       sample["cores"].push_back(std::move(c));
     }
-    if (const auto ram = aiz::readRamUsage()) {
+    live.ram = aiz::readRamUsage();
+    if (const auto& ram = live.ram) {
       sample["usedGiB"] = ram->usedGiB;
       sample["totalGiB"] = ram->totalGiB;
     }
     const auto diskRates = disk.sampleBoth();
+    live.diskRead = diskRates.input;
+    live.diskWrite = diskRates.output;
     if (diskRates.input) sample["diskRead"] = diskRates.input->value;
     if (diskRates.output) sample["diskWrite"] = diskRates.output->value;
     const auto networkRates = network.sampleBoth();
+    live.netRx = networkRates.input;
+    live.netTx = networkRates.output;
     if (networkRates.input) sample["netRx"] = networkRates.input->value;
     if (networkRates.output) sample["netTx"] = networkRates.output->value;
     for (const auto& reading : gpus.sample()) {
       json d = {{"id", reading.id}, {"name", reading.name}};
+      ids.push_back(reading.id);
+      names.push_back(reading.name);
+      live.gpus.emplace_back();
       if (const auto& gpu = reading.sensors) {
+        live.gpus.back() = *gpu;
+        auto add = [](auto& total, auto value) {
+          if (!value) return;
+          if (!total) total = aiz::Sample{0, "MB/s", "PCIe"};
+          total->value += *value;
+        };
+        add(live.pcieRx, gpu->pcieRxMBps);
+        add(live.pcieTx, gpu->pcieTxMBps);
         put(d, "util", gpu->utilPct);
         put(d, "smActive", gpu->smActivePct);
         put(d, "temperature", gpu->tempC);
@@ -222,6 +244,7 @@ struct AizEngine {
       put(d, "shared", reading.sharedGiB);
       sample["devices"].push_back(std::move(d));
     }
+    dashboard.publish(std::move(live), std::move(ids), std::move(names), static_cast<unsigned>(cadence.count()));
     return sample;
   }
 };
@@ -270,13 +293,20 @@ uint32_t aiz_end_task(uint32_t pid, uint64_t creation) {
 char* aiz_hardware() {
   return jsonResult([] { return hardwareInventory(aiz::HardwareInfo::probe()); });
 }
+char* aiz_dashboard(AizEngine* engine, const char* screen, int width, const char* command) {
+  if (!engine || !screen || !command) return nullptr;
+  return jsonResult([&] { return engine->dashboard.read(screen, width, command); });
+}
 char* aiz_processes(AizEngine* engine) {
   if (!engine) return nullptr;
   return jsonResult([&] {
     std::lock_guard lock(engine->processMutex);
     json rows = json::array();
+    std::vector<aiz::ProcessEntry> entries;
     for (const auto& reading : engine->processes.sample()) {
       const auto& p = reading.process;
+      entries.push_back({static_cast<int>(p.pid), p.name, {}, reading.cpu.value_or(0), p.workingSet.value_or(0),
+                         reading.gpu, reading.gpuMemoryGiB, {}, {}, p.created.value_or(0)});
       json row = {{"pid", p.pid}, {"name", p.name}, {"path", p.path}};
       put(row, "created", p.created);
       put(row, "workingSet", p.workingSet);
@@ -287,6 +317,7 @@ char* aiz_processes(AizEngine* engine) {
       put(row, "write", reading.writeBytesPerSecond);
       rows.push_back(std::move(row));
     }
+    engine->dashboard.processes(std::move(entries));
     return rows;
   });
 }

@@ -12,9 +12,9 @@ public sealed partial class TimelineView : UserControl
         internal DeviceHistory(string name)
         {
             Name = name;
-            Usage = new TimelineSeries(Strings.Get("GpuUsage"), Color.FromArgb(255, 100, 210, 255));
-            Sm = new TimelineSeries(Strings.Get("SmActivity"), Color.FromArgb(255, 197, 138, 249));
-            Pcie = new TimelineSeries(Strings.Get("PcieActivity"), Color.FromArgb(255, 255, 100, 130));
+            Usage = new TimelineSeries(Strings.Get("GpuUsage"), "gpu");
+            Sm = new TimelineSeries(Strings.Get("SmActivity"), "read");
+            Pcie = new TimelineSeries(Strings.Get("PcieActivity"), "hot");
         }
         internal string Name { get; }
         internal TimelineSeries Usage { get; }
@@ -35,14 +35,14 @@ public sealed partial class TimelineView : UserControl
 
     private readonly Dictionary<string, DeviceHistory> devices = new();
     private readonly List<CardBinding> bindings = [];
-    private readonly TimelineSeries cpu = new(Strings.Get("CpuUsage"), Color.FromArgb(255, 100, 210, 255));
-    private readonly TimelineSeries hottest = new(Strings.Get("HottestCore"), Color.FromArgb(255, 255, 100, 130));
-    private readonly TimelineSeries ram = new("RAM", Color.FromArgb(255, 157, 234, 118));
+    private readonly TimelineSeries cpu = new(Strings.Get("CpuUsage"), "cpu");
+    private readonly TimelineSeries hottest = new(Strings.Get("HottestCore"), "hot");
+    private readonly TimelineSeries ram = new("RAM", "memory");
     private readonly Dictionary<(uint Group, uint Index), TimelineSeries> coreSeries = [];
-    private readonly TimelineSeries diskRead = new(Strings.Get("DiskRead"), Color.FromArgb(255, 157, 234, 118));
-    private readonly TimelineSeries diskWrite = new(Strings.Get("DiskWrite"), Color.FromArgb(255, 255, 190, 100));
-    private readonly TimelineSeries netRx = new(Strings.Get("NetRx"), Color.FromArgb(255, 100, 210, 255));
-    private readonly TimelineSeries netTx = new(Strings.Get("NetTx"), Color.FromArgb(255, 197, 138, 249));
+    private readonly TimelineSeries diskRead = new(Strings.Get("DiskRead"), "read");
+    private readonly TimelineSeries diskWrite = new(Strings.Get("DiskWrite"), "write");
+    private readonly TimelineSeries netRx = new(Strings.Get("NetRx"), "read");
+    private readonly TimelineSeries netTx = new(Strings.Get("NetTx"), "write");
     private Snapshot? latest;
     private string[] deviceIds = [];
     private readonly HashSet<char> selectedGroups = [];
@@ -216,7 +216,7 @@ public sealed partial class TimelineView : UserControl
         _ => 60
     };
 
-    private void TogglePause(object sender, RoutedEventArgs args)
+    internal void TogglePause(object sender, RoutedEventArgs args)
     {
         paused = !paused;
         PauseButton.Content = Strings.Get(paused ? "Resume" : "Pause");
@@ -262,9 +262,9 @@ public sealed partial class TimelineView : UserControl
     {
         bool percent = unit == "%";
         var row = new Grid { ColumnSpacing = 18 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(205) });
         row.ColumnDefinitions.Add(new ColumnDefinition());
-        var metrics = new StackPanel { Spacing = 12 };
+        var metrics = new StackPanel { Spacing = 6 };
         metrics.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap,
             Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var subtitle = new TextBlock
@@ -272,7 +272,7 @@ public sealed partial class TimelineView : UserControl
             TextWrapping = TextWrapping.Wrap,
             FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
             FontSize = 12,
-            LineHeight = 22,
+            LineHeight = 18,
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
         };
         metrics.Children.Add(subtitle);

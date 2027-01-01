@@ -8,13 +8,21 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#if defined(AI_Z_PLATFORM_WINDOWS)
+#include "platform/windows/utf8.h"
+#else
 #include <codecvt>
+#endif
 #include <locale>
 
 namespace aiz::desktop {
 
 std::string utf8(std::wstring_view text) {
+#if defined(AI_Z_PLATFORM_WINDOWS)
+  return platform::wideToUtf8(text);
+#else
   return std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.to_bytes(text.data(), text.data() + text.size());
+#endif
 }
 
 std::string number(Value v, std::string_view unit, int precision) {

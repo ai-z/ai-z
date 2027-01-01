@@ -13,6 +13,8 @@ internal sealed record TimelinePoint(long TimeMs, double? Value);
 internal sealed class TimelineSeries
 {
     internal TimelineSeries(string name, Color color) { Name = name; Color = color; }
+    internal TimelineSeries(string name, string tone) { Name = name; Tone = tone; }
+    internal string? Tone { get; }
     internal string Name { get; }
     internal Color Color { get; }
     internal List<TimelinePoint> Points { get; } = [];
@@ -42,7 +44,7 @@ public sealed partial class TimelineChart : UserControl
             Legend.Visibility = Visibility.Collapsed;
             StartTime.Visibility = Visibility.Collapsed;
             ScaleText.Visibility = Visibility.Collapsed;
-            Canvas.Height = value ? 104 : 154;
+            Canvas.Height = value ? 62 : 154;
         }
     }
 
@@ -53,6 +55,9 @@ public sealed partial class TimelineChart : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(Canvas, Strings.Get("ChartKeys"));
     }
 
+    private Color SeriesColor(TimelineSeries item) => item.Tone == null ? item.Color :
+        DashboardView.MetricColor(item.Tone, ActualTheme == ElementTheme.Dark);
+
     internal void SetSeries(IEnumerable<TimelineSeries> values)
     {
         series = values.Where(value => value.HasValues).ToArray();
@@ -62,7 +67,7 @@ public sealed partial class TimelineChart : UserControl
             Legend.Children.Add(new TextBlock
             {
                 Text = $"{item.Name}  {Format(LastValue(item), Unit)}",
-                Foreground = new SolidColorBrush(item.Color)
+                Foreground = new SolidColorBrush(SeriesColor(item))
             });
         }
         Redraw();
@@ -152,6 +157,7 @@ public sealed partial class TimelineChart : UserControl
         long start = end - windowSeconds * 1000L;
         foreach (var item in series)
         {
+            Color color = SeriesColor(item);
             TimelinePoint? previous = null;
             float lastX = 0, lastY = 0;
             foreach (var point in item.Points)
@@ -160,8 +166,8 @@ public sealed partial class TimelineChart : UserControl
                 float x = width * (1 - (float)(end - point.TimeMs) / (windowSeconds * 1000f));
                 float y = height * (1 - (float)Math.Clamp(value / maximum, 0, 1));
                 if (previous is { } prior && point.TimeMs - prior.TimeMs <= 3000)
-                    ds.DrawLine(lastX, lastY, x, y, item.Color, 2);
-                else ds.FillCircle(x, y, 1.5f, item.Color);
+                    ds.DrawLine(lastX, lastY, x, y, color, 2);
+                else ds.FillCircle(x, y, 1.5f, color);
                 lastX = x;
                 lastY = y;
                 previous = point;

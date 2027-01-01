@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Text;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
@@ -7,21 +8,67 @@ using Microsoft.Windows.Storage.Pickers;
 
 namespace Aiz.Gui;
 
-internal sealed record DmonCell(string Text, double Width);
-internal sealed record DmonRowModel(string Time, string Gpu, DmonCell[] Cells);
+internal sealed class DmonColumn(string name, string unit, double minimumWidth, Style cellStyle,
+    TextAlignment alignment = TextAlignment.Right) : INotifyPropertyChanged
+{
+    public string Name => name;
+    public string Unit => unit;
+    public Visibility UnitVisibility => unit.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Style CellStyle => cellStyle;
+    public TextAlignment Alignment => alignment;
+    public double MinimumWidth { get; } = minimumWidth;
+    public double Width { get; private set; } = minimumWidth;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    internal void Resize(double width)
+    {
+        if (width == Width) return;
+        Width = width;
+        PropertyChanged?.Invoke(this, new(nameof(Width)));
+    }
+}
+
+internal sealed class DmonSampleBand(bool alternate) : INotifyPropertyChanged
+{
+    internal bool Alternate => alternate;
+    public Visibility Band => alternate ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility Latest { get; private set; } = Visibility.Visible;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    internal void MarkHistorical()
+    {
+        Latest = Visibility.Collapsed;
+        PropertyChanged?.Invoke(this, new(nameof(Latest)));
+    }
+}
+
+internal sealed record DmonCell(string Text, DmonColumn Column);
+internal sealed record DmonRowModel(DmonSampleBand Sample, DmonCell[] Cells);
 
 public sealed partial class DmonView : UserControl
 {
-    private sealed record MetricColumn(string Name, string Unit, double Width);
+    private readonly record struct MetricColumn(string Group, string Name, string Unit)
+    {
+        public double MinimumWidth => Math.Max(54, Math.Max(Name.Length, Unit.Length) * 8 + 16);
+        public string Read(Gpu gpu)
+        {
+            foreach (var metric in gpu.Metrics)
+                if (metric.Group == Group && metric.Name == Name && metric.Unit == Unit && metric.Available)
+                    return metric.Value;
+            return "-";
+        }
+    }
 
     private static readonly char[] GroupOrder = "pucmtevfbrlahxiq".ToCharArray();
     private readonly List<Snapshot> samples = [];
     private readonly ObservableCollection<DmonRowModel> rows = [];
+    private readonly Dictionary<string, HashSet<MetricColumn>> reportedColumns = [];
     private readonly HashSet<char> selectedGroups = ['p', 'u', 'c'];
     private MetricColumn[] columns = [];
+    private DmonColumn[] tableColumns = [];
+    private DmonSampleBand? newestBand;
     private Snapshot? latest;
     private string[] deviceIds = [];
-    private string schemaKey = "";
+    private int renderedDevice = int.MinValue;
+    private bool columnsChanged = true;
     private long lastRendered;
     private bool changingDevices, changingGroups, paused;
 
@@ -35,7 +82,8 @@ public sealed partial class DmonView : UserControl
     {
         InitializeComponent();
         Rows.ItemsSource = rows;
-        MetricsButton.Content = string.Format(Strings.Get("MetricGroups"), string.Join("", GroupOrder.Where(selectedGroups.Contains)));
+        UpdateDeviceItems();
+        UpdateGroupLabel();
     }
 
     internal void AddSample(Snapshot sample)
@@ -46,8 +94,18 @@ public sealed partial class DmonView : UserControl
         var ids = sample.Devices.Select(gpu => gpu.Id).ToArray();
         if (!ids.SequenceEqual(deviceIds))
         {
+            foreach (var removed in deviceIds.Except(ids)) reportedColumns.Remove(removed);
             deviceIds = ids;
             UpdateDeviceItems();
+            columnsChanged = true;
+        }
+        foreach (var gpu in sample.Devices)
+        {
+            if (!reportedColumns.TryGetValue(gpu.Id, out var reported))
+                reportedColumns[gpu.Id] = reported = [];
+            foreach (var metric in gpu.Metrics)
+                if (metric.Available && metric.Group.Length == 1 && reported.Add(new(metric.Group, metric.Name, metric.Unit)))
+                    columnsChanged = true;
         }
         if (Visibility == Visibility.Visible && !paused) RefreshTable();
     }
@@ -77,6 +135,7 @@ public sealed partial class DmonView : UserControl
         if (changingGroups || sender is not ToggleMenuFlyoutItem item || item.Tag is not string group || group.Length != 1) return;
         if (item.IsChecked) selectedGroups.Add(group[0]);
         else selectedGroups.Remove(group[0]);
+        columnsChanged = true;
         UpdateGroupLabel();
         RefreshTable();
     }
@@ -86,6 +145,7 @@ public sealed partial class DmonView : UserControl
         changingGroups = true;
         selectedGroups.Clear();
         selectedGroups.UnionWith(GroupOrder);
+        columnsChanged = true;
         foreach (var item in GroupMenu.Items.OfType<ToggleMenuFlyoutItem>()) item.IsChecked = true;
         changingGroups = false;
         UpdateGroupLabel();
@@ -93,9 +153,9 @@ public sealed partial class DmonView : UserControl
     }
 
     private void UpdateGroupLabel() => MetricsButton.Content = selectedGroups.Count == GroupOrder.Length
-        ? Strings.Get("AllMetrics") : string.Format(Strings.Get("MetricGroups"), string.Join("", GroupOrder.Where(selectedGroups.Contains)));
+        ? Strings.Get("AllMetrics") : string.Format(Strings.Get("MetricGroups"), selectedGroups.Count);
 
-    private void TogglePause(object sender, RoutedEventArgs args)
+    internal void TogglePause(object sender, RoutedEventArgs args)
     {
         paused = !paused;
         PauseButton.Content = Strings.Get(paused ? "Resume" : "Pause");
@@ -103,37 +163,24 @@ public sealed partial class DmonView : UserControl
         UpdateStatus();
     }
 
-    private MetricColumn[] BuildColumns()
-    {
-        if (latest is null) return [];
-        var result = new List<MetricColumn>();
-        var seen = new HashSet<string>();
-        for (int index = 0; index < latest.Devices.Length; index++)
-        {
-            if (!IncludeDevice(index)) continue;
-            foreach (var metric in latest.Devices[index].Metrics)
-            {
-                if (metric.Group.Length != 1 || !selectedGroups.Contains(metric.Group[0]) || !metric.Available) continue;
-                if (!seen.Add($"{metric.Group}:{metric.Name}:{metric.Unit}")) continue;
-                double width = Math.Clamp(Math.Max(metric.Name.Length, metric.Unit.Length + 2) * 7 + 20, 64, 156);
-                result.Add(new MetricColumn(metric.Name, metric.Unit, width));
-            }
-        }
-        return result.ToArray();
-    }
-
     private void RefreshTable()
     {
         if (latest is null || Rows is null) return;
-        columns = BuildColumns();
-        string nextSchema = $"{SelectedDevice}:{string.Join("", GroupOrder.Where(selectedGroups.Contains))}:" +
-            string.Join("|", columns.Select(column => $"{column.Name}:{column.Unit}"));
-        if (schemaKey != nextSchema)
+        if (columnsChanged || renderedDevice != SelectedDevice)
         {
-            schemaKey = nextSchema;
-            BuildHeader();
-            rows.Clear();
-            lastRendered = 0;
+            var next = deviceIds.Where((id, index) => IncludeDevice(index))
+                .SelectMany(id => reportedColumns[id])
+                .Where(column => selectedGroups.Contains(column.Group[0])).Distinct().ToArray();
+            if (renderedDevice != SelectedDevice || !columns.SequenceEqual(next))
+            {
+                renderedDevice = SelectedDevice;
+                columns = next;
+                BuildHeader();
+                rows.Clear();
+                newestBand = null;
+                lastRendered = 0;
+            }
+            columnsChanged = false;
         }
         RenderRows(samples.Where(sample => sample.TimeMs > lastRendered));
         UpdateDeviceSummary();
@@ -142,49 +189,65 @@ public sealed partial class DmonView : UserControl
 
     private void BuildHeader()
     {
-        Header.Children.Clear();
-        Header.Children.Add(HeaderCell("time\nHH:MM:SS.mmm", 104));
-        Header.Children.Add(HeaderCell("gpu\nIdx", 46));
-        foreach (var column in columns)
-            Header.Children.Add(HeaderCell($"{column.Name}\n{column.Unit}", column.Width));
+        Style CellStyle(string key) => (Style)Resources[key];
+        tableColumns = [
+            new(Strings.Get("DmonTime"), "", 116, CellStyle("TimeCell"), TextAlignment.Left),
+            new(Strings.Get("GPU"), "", 46, CellStyle("NumberCell")),
+            ..columns.Select(column => new DmonColumn(column.Name, column.Unit == "-" ? "" : column.Unit,
+                column.MinimumWidth, CellStyle(column.Name switch {
+                    "util" => "UtilCell", "rxpci" => "RxCell", "txpci" => "TxCell", _ => "NumberCell"
+                })))];
+        FitColumns(TableViewport.ActualWidth);
+        Header.ItemsSource = tableColumns;
     }
 
-    private static TextBlock HeaderCell(string text, double width) => new()
+    private void ResizeTable(object sender, SizeChangedEventArgs args) => FitColumns(args.NewSize.Width);
+
+    private void FitColumns(double viewportWidth)
     {
-        Text = text,
-        Width = width,
-        FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
-        Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"]
-    };
+        if (tableColumns.Length <= 2) return;
+        double extra = Math.Max(0, viewportWidth - tableColumns.Sum(column => column.MinimumWidth));
+        int count = tableColumns.Length - 2;
+        for (int i = 0; i < count; i++)
+        {
+            var column = tableColumns[i + 2];
+            column.Resize(column.MinimumWidth + Math.Floor(extra * (i + 1) / count) - Math.Floor(extra * i / count));
+        }
+    }
 
     private void RenderRows(IEnumerable<Snapshot> pending)
     {
         foreach (var sample in pending)
         {
+            DmonSampleBand? band = null;
+            string time = DateTimeOffset.FromUnixTimeMilliseconds(sample.TimeMs).ToLocalTime().ToString("HH:mm:ss.fff");
             for (int index = 0; index < sample.Devices.Length; index++)
             {
                 if (!IncludeDevice(index)) continue;
                 var gpu = sample.Devices[index];
-                var cells = columns.Select(column =>
+                if (band == null)
                 {
-                    var metric = gpu.Metrics.FirstOrDefault(item => item.Name == column.Name && item.Unit == column.Unit);
-                    return new DmonCell(metric?.Value ?? "-", column.Width);
-                }).ToArray();
-                rows.Add(new DmonRowModel(DateTimeOffset.FromUnixTimeMilliseconds(sample.TimeMs).ToLocalTime()
-                    .ToString("HH:mm:ss.fff"), index.ToString(), cells));
+                    newestBand?.MarkHistorical();
+                    band = new DmonSampleBand(newestBand is { Alternate: false });
+                    newestBand = band;
+                }
+                rows.Add(new DmonRowModel(band, [
+                    new(time, tableColumns[0]), new(index.ToString(), tableColumns[1]),
+                    ..columns.Select((column, i) => new DmonCell(column.Read(gpu), tableColumns[i + 2]))]));
                 if (rows.Count > 200) rows.RemoveAt(0);
             }
             lastRendered = Math.Max(lastRendered, sample.TimeMs);
         }
-        if (rows.Count != 0) Rows.ScrollIntoView(rows[^1], ScrollIntoViewAlignment.Leading);
     }
 
     private void UpdateDeviceSummary()
     {
         if (latest is null) { DeviceSummary.Text = Strings.Get("Detecting"); return; }
-        DeviceSummary.Text = string.Join("\n", latest.Devices.Select((gpu, index) => (gpu, index))
-            .Where(item => IncludeDevice(item.index)).Select(item =>
-                $"GPU {item.index} = {item.gpu.Name} ({item.gpu.MemoryTotal?.ToString("0.#") ?? "—"} GiB)"));
+        var names = latest.Devices.Select((gpu, index) => (gpu, index)).Where(item => IncludeDevice(item.index))
+            .Select(item => $"GPU {item.index} · {item.gpu.Name}" +
+                (item.gpu.MemoryTotal is double memory ? $" ({memory:0.#} GiB)" : ""));
+        string summary = latest.Devices.Length == 0 ? Strings.Get("NoAdapters") : string.Join("\u2003\u2003", names);
+        if (DeviceSummary.Text != summary) DeviceSummary.Text = summary;
     }
 
     private void UpdateStatus()
@@ -215,8 +278,7 @@ public sealed partial class DmonView : UserControl
                 {
                     if (!IncludeDevice(index)) continue;
                     var gpu = sample.Devices[index];
-                    var values = columns.Select(column => gpu.Metrics.FirstOrDefault(item =>
-                        item.Name == column.Name && item.Unit == column.Unit)?.Value ?? "-");
+                    var values = columns.Select(column => column.Read(gpu));
                     lines.Add(CsvRow([
                         DateTimeOffset.FromUnixTimeMilliseconds(sample.TimeMs).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff"),
                         index.ToString(), ..values

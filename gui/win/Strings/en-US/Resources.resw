@@ -25,33 +25,30 @@
   <data name="Details" xml:space="preserve"><value>Details</value></data>
   <data name="IOread" xml:space="preserve"><value>I/O read</value></data>
   <data name="IOwrite" xml:space="preserve"><value>I/O write</value></data>
-  <data name="Inference" xml:space="preserve"><value>Inference</value></data>
+  <data name="Inference" xml:space="preserve"><value>LLM</value></data>
   <data name="InvalidReport" xml:space="preserve"><value>Choose an AI-Z HTML benchmark report.</value></data>
   <data name="Label60secondsago.Text" xml:space="preserve"><value>60 seconds ago</value></data>
   <data name="LabelAdapters.Header" xml:space="preserve"><value>Graphics adapter</value></data>
   <data name="LabelBoardpower.Text" xml:space="preserve"><value>Board power</value></data>
   <data name="LabelCPU.Text" xml:space="preserve"><value>CPU</value></data>
   <data name="LabelComputecopy.Text" xml:space="preserve"><value>Compute / copy</value></data>
-  <data name="LabelConnectButton.Content" xml:space="preserve"><value>Connect</value></data>
   <data name="LabelCoreclock.Text" xml:space="preserve"><value>Core clock</value></data>
   <data name="LabelDedicatedGPUmemory.Text" xml:space="preserve"><value>Dedicated GPU memory</value></data>
   <data name="LabelEndTask.Content" xml:space="preserve"><value>End task</value></data>
-  <data name="LabelEndpoint.Header" xml:space="preserve"><value>Inference endpoint</value></data>
   <data name="LabelFast200ms.Content" xml:space="preserve"><value>Fast · 200 ms</value></data>
   <data name="LabelGPUmemory.Text" xml:space="preserve"><value>GPU memory</value></data>
   <data name="LabelGPUutilization.Text" xml:space="preserve"><value>GPU utilization</value></data>
   <data name="LabelMemory.Text" xml:space="preserve"><value>Memory</value></data>
-  <data name="LabelNavBenchmarks.Content" xml:space="preserve"><value>Benchmarks</value></data>
-  <data name="LabelNavHardware.Content" xml:space="preserve"><value>Hardware</value></data>
-  <data name="LabelNavInference.Content" xml:space="preserve"><value>Inference</value></data>
-  <data name="LabelNavOverview.Content" xml:space="preserve"><value>Overview</value></data>
-  <data name="LabelNavPerformance.Content" xml:space="preserve"><value>Performance</value></data>
-  <data name="LabelNavProcesses.Content" xml:space="preserve"><value>Processes</value></data>
+  <data name="LabelNavBenchmarks.Text" xml:space="preserve"><value>Benchmarks</value></data>
+  <data name="LabelNavHardware.Text" xml:space="preserve"><value>Hardware</value></data>
+  <data name="LabelNavInference.Text" xml:space="preserve"><value>LLM</value></data>
+  <data name="LabelNavOverview.Text" xml:space="preserve"><value>System Overview</value></data>
+  <data name="LabelNavPerformance.Content" xml:space="preserve"><value>GPU details</value></data>
+  <data name="LabelNavProcesses.Text" xml:space="preserve"><value>Processes</value></data>
   <data name="LabelNormal500ms.Content" xml:space="preserve"><value>Normal · 500 ms</value></data>
   <data name="LabelNow.Text" xml:space="preserve"><value>Now</value></data>
   <data name="LabelOpenReport.Content" xml:space="preserve"><value>Open benchmark report…</value></data>
   <data name="LabelPCIereceivesend.Text" xml:space="preserve"><value>PCIe receive / send</value></data>
-  <data name="LabelPageTitle.Text" xml:space="preserve"><value>Performance</value></data>
   <data name="LabelRefreshHardware.Text" xml:space="preserve"><value>Refresh hardware</value></data>
   <data name="LabelHardwareSubtitle.Text" xml:space="preserve"><value>Component inventory and driver details</value></data>
   <data name="LabelSearch.PlaceholderText" xml:space="preserve"><value>Filter by name or PID</value></data>
@@ -65,9 +62,9 @@
   <data name="NoAdapters" xml:space="preserve"><value>No graphics adapters detected.</value></data>
   <data name="NoEndpoint" xml:space="preserve"><value>No inference server is reporting metrics. Enter an endpoint or configure one in AI-Z settings.</value></data>
   <data name="Now" xml:space="preserve"><value>Now</value></data>
-  <data name="Overview" xml:space="preserve"><value>Overview</value></data>
+  <data name="Overview" xml:space="preserve"><value>System Overview</value></data>
   <data name="PID" xml:space="preserve"><value>PID</value></data>
-  <data name="Performance" xml:space="preserve"><value>Performance</value></data>
+  <data name="Performance" xml:space="preserve"><value>GPU details</value></data>
   <data name="Processes" xml:space="preserve"><value>Processes</value></data>
   <data name="ProcessesCount" xml:space="preserve"><value>{0} of {1} processes</value></data>
   <data name="Prompt" xml:space="preserve"><value>Prompt</value></data>
@@ -82,7 +79,7 @@
   <data name="RunBenchmarks" xml:space="preserve"><value>Run benchmarks</value></data>
   <data name="RunStopped" xml:space="preserve"><value>Benchmark run stopped</value></data>
   <data name="SavedReport" xml:space="preserve"><value>Saved report</value></data>
-  <data name="Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Settings" xml:space="preserve"><value>Config</value></data>
   <data name="LabelAppearance.Text" xml:space="preserve"><value>Appearance</value></data>
   <data name="LabelAppearanceHelp.Text" xml:space="preserve"><value>Choose how AI-Z looks on this device.</value></data>
   <data name="LabelTheme.Header" xml:space="preserve"><value>Theme</value></data>
@@ -119,8 +116,8 @@
   <data name="Emulated" xml:space="preserve"><value>emulated</value></data>
   <data name="Timelines" xml:space="preserve"><value>Timelines</value></data>
   <data name="Dmon" xml:space="preserve"><value>DMON</value></data>
-  <data name="LabelNavTimelines.Content" xml:space="preserve"><value>Timelines</value></data>
-  <data name="LabelNavDmon.Content" xml:space="preserve"><value>DMON</value></data>
+  <data name="LabelNavTimelines.Text" xml:space="preserve"><value>Timelines</value></data>
+  <data name="LabelNavDmon.Text" xml:space="preserve"><value>DMON</value></data>
   <data name="AllGpus" xml:space="preserve"><value>All GPUs</value></data>
   <data name="GpuUsage" xml:space="preserve"><value>Usage</value></data>
   <data name="SmActivity" xml:space="preserve"><value>SM</value></data>
@@ -138,7 +135,8 @@
   <data name="Pause" xml:space="preserve"><value>Pause</value></data>
   <data name="Resume" xml:space="preserve"><value>Resume</value></data>
   <data name="PausedSampling" xml:space="preserve"><value>Display paused · sampling continues</value></data>
-  <data name="MetricGroups" xml:space="preserve"><value>Metrics: {0}</value></data>
+  <data name="MetricGroups" xml:space="preserve"><value>Metric groups ({0})</value></data>
+  <data name="DmonTime" xml:space="preserve"><value>Time</value></data>
   <data name="AllMetrics" xml:space="preserve"><value>All metrics</value></data>
   <data name="ExportFailed" xml:space="preserve"><value>Could not export the CSV file.</value></data>
   <data name="Label30Seconds.Content" xml:space="preserve"><value>30 seconds</value></data>
@@ -153,4 +151,36 @@
   <data name="BasicWorkload" xml:space="preserve"><value>GPU arithmetic, matrix multiplication, memory bandwidth and host transfers.</value></data>
   <data name="InferenceWorkload" xml:space="preserve"><value>FP32 projections for 1 and 128 token rows on OpenCL GPUs and ONNX Runtime CPUs.</value></data>
   <data name="MemoryWorkload" xml:space="preserve"><value>GPU upload and download at 4 KiB, 1 MiB and 64 MiB. CPU copies at 32 KiB, 1 MiB and 32 MiB.</value></data>
+  <data name="Custom" xml:space="preserve"><value>Custom</value></data>
+  <data name="MemoryMap" xml:space="preserve"><value>Memory Map</value></data>
+  <data name="Help" xml:space="preserve"><value>Help</value></data>
+  <data name="Quit" xml:space="preserve"><value>Quit</value></data>
+  <data name="ServerMenu" xml:space="preserve"><value>Connect to server</value></data>
+  <data name="Test" xml:space="preserve"><value>Test</value></data>
+  <data name="SaveConnect" xml:space="preserve"><value>Save and Connect</value></data>
+  <data name="Disconnect" xml:space="preserve"><value>Disconnect</value></data>
+  <data name="Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Forget" xml:space="preserve"><value>Forget</value></data>
+  <data name="ServerName" xml:space="preserve"><value>Name (optional)</value></data>
+  <data name="Configure" xml:space="preserve"><value>Configure</value></data>
+  <data name="Save" xml:space="preserve"><value>Save</value></data>
+  <data name="LogFile" xml:space="preserve"><value>Local server log file</value></data>
+  <data name="GenCounter" xml:space="preserve"><value>Generation counter</value></data>
+  <data name="PromptCounter" xml:space="preserve"><value>Prompt counter</value></data>
+  <data name="ImportView" xml:space="preserve"><value>Import view</value></data>
+  <data name="Location" xml:space="preserve"><value>Local JSON path or HTTPS URL</value></data>
+  <data name="AddServer" xml:space="preserve"><value>Add server</value></data>
+  <data name="SourceMenu" xml:space="preserve"><value>Telemetry source</value></data>
+  <data name="DashboardHelp" xml:space="preserve"><value>Use the number and function keys shown in the sidebar. Press 5 to cycle custom views. Select a card title with an arrow to open its page.</value></data>
+  <data name="ServerHelp" xml:space="preserve"><value>In LLM or Memory Map, add a trusted server. Test checks telemetry without saving. Save and Connect remembers the address. Space pauses or resumes these pages. Use Configure to read a local llama.cpp log for model and buffer sizes.</value></data>
+  <data name="ViewHelp" xml:space="preserve"><value>Open a bundled view or import a dashboard from a local JSON file or HTTPS address. Press F4 to choose the system, light or dark theme.</value></data>
+  <data name="LabelNavCustom.Text" xml:space="preserve"><value>Custom</value></data>
+  <data name="LabelNavMemoryMap.Text" xml:space="preserve"><value>Memory Map</value></data>
+  <data name="LabelNavSettings.Text" xml:space="preserve"><value>Config</value></data>
+  <data name="LabelNavHelp.Text" xml:space="preserve"><value>Help</value></data>
+  <data name="LabelNavQuit.Text" xml:space="preserve"><value>Quit</value></data>
+  <data name="AppearanceLight.Text" xml:space="preserve"><value>Light</value></data>
+  <data name="AppearanceDark.Text" xml:space="preserve"><value>Dark</value></data>
+  <data name="AppearanceSystem.Text" xml:space="preserve"><value>Use system setting</value></data>
+  <data name="LabelGpuOnly.Content" xml:space="preserve"><value>GPU only</value></data>
 </root>

@@ -52,6 +52,15 @@ internal static class Program
                 }
                 Thread.Sleep(50);
             }
+            foreach (var (screen, id) in new[] { ("Overview", "1"), ("Custom", "4"), ("Inference", "6"), ("MemoryMap", "7") })
+            {
+                var frame = engine.Dashboard(screen, 1100);
+                if (frame.Page != id || frame.Root.Children.Length == 0) return 5;
+                // Optional keys are omitted by the native page model.
+                if (frame.Title == null || frame.Gpus == null || frame.Tools == null ||
+                    frame.Root.Fields == null || frame.Root.Tools == null || frame.Root.Rows == null) return 7;
+            }
+            if (engine.Dashboard("MemoryMap", 420, "space").Tools[0][0] != "Resume") return 6;
             var first = engine.Processes().Single(p => p.Pid == Environment.ProcessId);
             Thread.Sleep(200);
             var second = engine.Processes().Single(p => p.Pid == Environment.ProcessId);

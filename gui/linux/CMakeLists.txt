@@ -18,10 +18,9 @@ add_custom_command(OUTPUT "${rust_lib}"
   DEPENDS Cargo.toml Cargo.lock ${rust_sources} "${PROJECT_SOURCE_DIR}/assets/logo.png"
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   VERBATIM)
-add_executable(ai-z-gui native/engine.cpp native/connections.cpp native/pages.cpp native/monitoring.cpp "${rust_lib}")
+add_executable(ai-z-gui native/engine.cpp "${rust_lib}")
 set_target_properties(ai-z-gui PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-target_include_directories(ai-z-gui PRIVATE "${PROJECT_SOURCE_DIR}/src/aiz")
-target_link_libraries(ai-z-gui PRIVATE "${rust_lib}" aiz-dashboard nlohmann_json::nlohmann_json ${GTK_LINK_LIBRARIES})
+target_link_libraries(ai-z-gui PRIVATE "${rust_lib}" aiz-desktop ${GTK_LINK_LIBRARIES})
 add_dependencies(ai-z-gui ai-z-probe)
 aiz_warnings(ai-z-gui)
 install(TARGETS ai-z-gui RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
