@@ -11,7 +11,7 @@ Debian source packages. The workflow targets Ubuntu 22.04 (Jammy), 24.04
   tag exercises the source archive without signing, pushing a tag or uploading.
 - Pushing a stable `vX.Y.Z` tag signs, checks and uploads all three packages.
 - For an existing tag, open **Actions → Upload to Launchpad PPA → Run workflow**.
-  Select `master`, enter the tag and choose **series**. The default is `all`.
+  Select `main`, enter the tag and choose **series**. The default is `all`.
   To add Ubuntu 26.04 to `v0.5.0`, choose `resolute` so the published Jammy
   and Noble packages are skipped. Leave **publish** unchecked for a dry run.
   Check it to submit the selected packages.
@@ -52,7 +52,7 @@ upload. Start with a fresh build for another test.
 ## GitHub configuration
 
 Use the `launchpad` GitHub Actions environment. Restrict deployment to the
-`master` branch and release tags matching `v[0-9]*.[0-9]*.[0-9]*`. The workflow
+`main` branch and release tags matching `v[0-9]*.[0-9]*.[0-9]*`. The workflow
 also checks for a stable `vX.Y.Z` tag. Keep the following secrets in this
 environment.
 

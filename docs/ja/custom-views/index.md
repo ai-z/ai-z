@@ -287,4 +287,4 @@ sudo ./build/ai-z --view examples/views/dmon.json
 
 [DMON の例](../../../examples/views/dmon.json)をダウンロードすると、グループを変更したり、ウィジェットを追加したりできます。System Overview は引き続き `1` で開きます。
 
-ダウンロードしたプリセットと同じ場所に [JSON スキーマ](../../../examples/views/view.schema.json)を置くとエディターで検証できます。LLM に下書きを依頼する際は、スキーマと [AI-Z カスタムビュースキル](https://github.com/ai-z/ai-z/blob/master/.github/skills/ai-z-custom-views/SKILL.md)を渡してください。
+ダウンロードしたプリセットと同じ場所に [JSON スキーマ](../../../examples/views/view.schema.json)を置くとエディターで検証できます。LLM に下書きを依頼する際は、スキーマと [AI-Z カスタムビュースキル](https://github.com/ai-z/ai-z/blob/main/.github/skills/ai-z-custom-views/SKILL.md)を渡してください。

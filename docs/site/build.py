@@ -287,6 +287,12 @@ def render_docs(output, template, versions, locales, lang, base, latest):
         if item["fallback"]:
             continue
         page = editions[lang]
+        # Archived overviews describe the version menu on the current site.
+        if page["path"] == prefix + "index.md" and "`master`" in page["raw"]:
+            for code in page["body"].select("p > code"):
+                if code.string == "master":
+                    code.string = "main"
+            page["raw"] = page["raw"].replace("`master`", "`main`")
         prepare(page, routes, search)
         if page["path"] == prefix + "index.md":
             page["intro"] = page["body"].p.extract()
@@ -303,6 +309,21 @@ def render_docs(output, template, versions, locales, lang, base, latest):
         llms.append(f'- [{page["title"]}]({ORIGIN}{page["path"]})')
     write(output, llms_path, "\n".join(llms) + "\n")
     write(output, prefix + "search.json", json.dumps(search, ensure_ascii=False))
+
+
+def preserve_master_links(output, guides):
+    # Static Pages hosting needs a redirect per guide and real files for downloads.
+    shutil.copytree(output / "main", output / "master", dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("index.html"))
+    for editions in guides.values():
+        for page in editions.values():
+            url = page["url"]
+            write(output, "/master" + url.removeprefix("/main") + "index.html",
+                  '<!doctype html><meta charset="utf-8"><title>AI-Z</title>'
+                  f'<link rel="canonical" href="{ORIGIN}{url}">'
+                  f'<script>location.replace("{url}" + location.search + location.hash)</script>'
+                  f'<noscript><meta http-equiv="refresh" content="0;url={url}"></noscript>'
+                  f'<a href="{url}">AI-Z</a>')
 
 
 def copy_guide_assets(source, output):
@@ -329,7 +350,7 @@ def build(output, release=None, check=False, *, archives=None):
     latest = next(iter(archives or {}), None)
     sources = {"": ROOT}
     if latest:
-        sources = {"": archives[latest], "/master": ROOT,
+        sources = {"": archives[latest], "/main": ROOT,
                    **{"/" + tag: source for tag, source in archives.items()}}
     env = Environment(loader=FileSystemLoader(SITE), autoescape=True, trim_blocks=True,
                       lstrip_blocks=True, undefined=StrictUndefined)
@@ -338,7 +359,7 @@ def build(output, release=None, check=False, *, archives=None):
     versions = {base: read_guides(source, locales, base) for base, source in sources.items()}
     if check:
         # Historical releases may have only some translations or none at all.
-        current = versions[""] if release else versions.get("/master", versions[""])
+        current = versions[""] if release else versions.get("/main", versions[""])
         check_translations(current, locales, release or ROOT)
 
     shutil.copytree(SITE / "static", output / "assets/docs", dirs_exist_ok=True)
@@ -352,6 +373,8 @@ def build(output, release=None, check=False, *, archives=None):
             if any(lang in editions for editions in guides.values()):
                 render_docs(output, template, versions, locales, lang, base, latest)
         urls.extend(page["url"] for editions in guides.values() for page in editions.values())
+    if "/main" in versions:
+        preserve_master_links(output, versions["/main"])
     if versions[""]["index.md"]["en"]["path"] == "/docs/index.md":
         homepage = env.get_template("landing.html").render(
             origin=ORIGIN, version=latest or "Development", t=locales["en"], lang="en",

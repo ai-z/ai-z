@@ -51,7 +51,7 @@ Keep the GPU sampler alive for the lifetime of the metrics object. On Windows cr
 | `list_benchmarks`, `benchmark`, `BenchmarkInfo`, `BenchmarkResult` | `listBenchmarks`, `benchmark`, `BenchmarkInfo`, `BenchmarkResult` |
 | `__version__` | `AIZ_VERSION` |
 
-Names in the C++ column belong to `aiz`, except the version macro. Both APIs expose `Sample`, `RamUsage`, `GpuVendor`, `GpuTelemetry`, `LinuxGpuDevice`, `LinuxGpuTelemetry`, `NvmlTelemetry` and `HardwareInfo`. Use the [Python field and unit reference](python-api.md) for JSON keys. The [shared field definitions](https://github.com/ai-z/ai-z/blob/master/src/aiz/sdk/record_fields.h) map those keys to native members and derived readings. In a process row, `cpu` contains the identity, CPU and RAM fields, and `gpus` holds the device readings.
+Names in the C++ column belong to `aiz`, except the version macro. Both APIs expose `Sample`, `RamUsage`, `GpuVendor`, `GpuTelemetry`, `LinuxGpuDevice`, `LinuxGpuTelemetry`, `NvmlTelemetry` and `HardwareInfo`. Use the [Python field and unit reference](python-api.md) for JSON keys. The [shared field definitions](https://github.com/ai-z/ai-z/blob/main/src/aiz/sdk/record_fields.h) map those keys to native members and derived readings. In a process row, `cpu` contains the identity, CPU and RAM fields, and `gpus` holds the device readings.
 
 Pass response bodies from one server to `InferenceSampler::sample(metrics, slots, timestamp)`. Omit the timestamp for live input. Replay timestamps must increase. Invalid input combinations throw `std::invalid_argument`. `toJson(record)` converts an existing record. `metricsSnapshotJson()` takes a new sample on the current thread.
 

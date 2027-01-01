@@ -51,7 +51,7 @@ GPU サンプラーは metrics オブジェクトを使い終わるまで保持�
 | `list_benchmarks`, `benchmark`, `BenchmarkInfo`, `BenchmarkResult` | `listBenchmarks`, `benchmark`, `BenchmarkInfo`, `BenchmarkResult` |
 | `__version__` | `AIZ_VERSION` |
 
-バージョンマクロを除き、C++ 列の名前は `aiz` 名前空間に属します。両 API で `Sample`、`RamUsage`、`GpuVendor`、`GpuTelemetry`、`LinuxGpuDevice`、`LinuxGpuTelemetry`、`NvmlTelemetry`、`HardwareInfo` を使用できます。JSON のキーと単位は [Python API リファレンス](python-api.md)、ネイティブメンバーや計算値との対応は[共通フィールド定義](https://github.com/ai-z/ai-z/blob/master/src/aiz/sdk/record_fields.h)にあります。プロセスの識別情報、CPU とメモリの値は `cpu` に、デバイスごとの値は `gpus` に格納されます。
+バージョンマクロを除き、C++ 列の名前は `aiz` 名前空間に属します。両 API で `Sample`、`RamUsage`、`GpuVendor`、`GpuTelemetry`、`LinuxGpuDevice`、`LinuxGpuTelemetry`、`NvmlTelemetry`、`HardwareInfo` を使用できます。JSON のキーと単位は [Python API リファレンス](python-api.md)、ネイティブメンバーや計算値との対応は[共通フィールド定義](https://github.com/ai-z/ai-z/blob/main/src/aiz/sdk/record_fields.h)にあります。プロセスの識別情報、CPU とメモリの値は `cpu` に、デバイスごとの値は `gpus` に格納されます。
 
 同一サーバーのレスポンス本文を `InferenceSampler::sample(metrics, slots, timestamp)` に渡します。ライブ計測ではタイムスタンプを省略できます。再生用のタイムスタンプは単調増加である必要があります。入力の組み合わせが不正な場合は `std::invalid_argument` が送出されます。`toJson(record)` は既存のレコードを変換し、`metricsSnapshotJson()` は現在のスレッドで新しく計測します。
 

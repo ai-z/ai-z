@@ -98,7 +98,7 @@ jobs:
     env:
       PPA_SERIES: ${{ inputs.series || 'all' }}
     steps:
-      # Manual runs from master can package older tags with the current workflow.
+      # Manual runs from main can package older tags with the current workflow.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

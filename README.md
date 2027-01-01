@@ -1,8 +1,8 @@
 # <img src="assets/logo.png" alt="AI-Z Logo" width="32" align="absmiddle"> AI-Z
 
-[![CI](https://github.com/ai-z/ai-z/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ai-z/ai-z/actions/workflows/ci.yml)
-[![CI (Linux)](https://github.com/ai-z/ai-z/actions/workflows/ci-linux.yml/badge.svg?branch=master)](https://github.com/ai-z/ai-z/actions/workflows/ci-linux.yml)
-[![CI (Windows)](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml/badge.svg?branch=master)](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml)
+[![CI](https://github.com/ai-z/ai-z/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ai-z/ai-z/actions/workflows/ci.yml)
+[![CI (Linux)](https://github.com/ai-z/ai-z/actions/workflows/ci-linux.yml/badge.svg?branch=main)](https://github.com/ai-z/ai-z/actions/workflows/ci-linux.yml)
+[![CI (Windows)](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml/badge.svg?branch=main)](https://github.com/ai-z/ai-z/actions/workflows/ci-windows.yml)
 
 AI-Z monitors CPU, NPU and GPU performance in real time and runs AI benchmarks. It offers a Linux terminal dashboard and experimental desktop apps for Linux and Windows 11. Supports AMD/Intel/NVIDIA. Provides many metrics all in one app to provide a holistic view including PCIE bandwidth, GPU Memory Controller usage, hottest core utilization, disk, network. Benchmarks CUDA, Vulkan, OpenCL and ONNX
 

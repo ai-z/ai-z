@@ -287,4 +287,4 @@ AI-Z reads these counters without a separate service or `xpu-smi`. If access is 
 
 Download the [DMON example](../../examples/views/dmon.json) to edit the groups or add other widgets. System Overview stays on key `1`.
 
-Keep the [JSON schema](../../examples/views/view.schema.json) next to a downloaded preset to get editor validation. If you use an LLM to draft a view, give it the schema and the [AI-Z custom-view skill](https://github.com/ai-z/ai-z/blob/master/.github/skills/ai-z-custom-views/SKILL.md).
+Keep the [JSON schema](../../examples/views/view.schema.json) next to a downloaded preset to get editor validation. If you use an LLM to draft a view, give it the schema and the [AI-Z custom-view skill](https://github.com/ai-z/ai-z/blob/main/.github/skills/ai-z-custom-views/SKILL.md).

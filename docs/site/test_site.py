@@ -68,6 +68,8 @@ class DocumentationTests(unittest.TestCase):
         (source / "docs/ja/cli.md").unlink()
         (source / "docs/ja/amd-linux.md").unlink()
         (source / "docs/zh-CN/python.md").unlink()
+        overview = source / "docs/index.md"
+        overview.write_text(overview.read_text(encoding="utf-8").replace("`main`", "`master`"), encoding="utf-8")
         with (source / "docs/python.md").open("a", encoding="utf-8") as guide:
             guide.write("\nA new section of the English guide.\n")
         with (source / "docs/installation.md").open("a", encoding="utf-8") as guide:
@@ -92,12 +94,20 @@ class DocumentationTests(unittest.TestCase):
 
         self.assertIn("A new section", self.read("/docs/python.md"))
         self.assertIn("A new section", self.read("/v1.0/docs/python.md"))
-        self.assertNotIn("A new section", self.read("/master/docs/python.md"))
-        self.assertEqual(self.read("/docs/installation.md"), self.read("/master/docs/installation.md"))
+        self.assertNotIn("A new section", self.read("/main/docs/python.md"))
+        self.assertEqual(self.read("/docs/installation.md"), self.read("/main/docs/installation.md"))
         self.assertIn("Original installation guide", self.read("/v1.0/docs/installation.md"))
         self.assertEqual(self.read("dists/stable/main/binary-amd64/Packages"), "Package: ai-z\nVersion: 1.0\n")
+        self.assertIn("`main`", self.read("/docs/index.md"))
+        self.assertNotIn("master", self.page("/docs/").get_text())
+        for path in ("/docs/", "/docs/ja/custom-views/", "/docs/zh-CN/gpus/intel/"):
+            redirect = self.page("/master" + path)
+            self.assertEqual(redirect.select_one('meta[http-equiv="refresh"]')["content"], "0;url=/main" + path)
+            self.assertEqual(redirect.a["href"], "/main" + path)
+        for path in ("/llms.txt", "/docs/ja/custom-views/index.md", "/examples/views/view.schema.json"):
+            self.assertEqual(self.read("/master" + path), self.read("/main" + path))
 
-        for base in ("", "/master", "/v1.0"):
+        for base in ("", "/main", "/v1.0"):
             with self.subTest(base=base):
                 prefix = base + "/docs/ja/"
                 guide = prefix + "custom-views/"

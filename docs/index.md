@@ -4,7 +4,7 @@ On Windows 11 x64, `ai-z` opens the **experimental GUI**. On Windows, `ai-z dmon
 
 ## Quick start
 
-On Linux, run `ai-z --version` to check your installed version. The docs open on the latest release. Use the version menu at the top of the page to select a specific release or `master` for the latest changes.
+On Linux, run `ai-z --version` to check your installed version. The docs open on the latest release. Use the version menu at the top of the page to select a specific release or `main` for the latest changes.
 
 [Install AI-Z](installation.md) and run `ai-z` in a terminal to see your machine. On Linux, to explore the dashboards without a running model, use the built-in demo.
 

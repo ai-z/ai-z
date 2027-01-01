@@ -76,4 +76,4 @@ Level Zero は SIMD8 または SIMD16 のサブグループ行列命令を使い
 
 ## ソースコード {#source-code}
 
-[GPU 負荷の定義](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_compute.h)、[行列テスト計画](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_matrix.h)、[VRAM テスト計画](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_memory.h)、[CPU ベンチマーク](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/onnxruntime_bench.cpp)に定数、計算式、合格条件があります。手法が変わることがあるためレポートとともに AI-Z のバージョンを記録してください。
+[GPU 負荷の定義](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/gpu_compute.h)、[行列テスト計画](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/gpu_matrix.h)、[VRAM テスト計画](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/gpu_memory.h)、[CPU ベンチマーク](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/onnxruntime_bench.cpp)に定数、計算式、合格条件があります。手法が変わることがあるためレポートとともに AI-Z のバージョンを記録してください。

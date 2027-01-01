@@ -287,4 +287,4 @@ sudo ./build/ai-z --view examples/views/dmon.json
 
 下载 [DMON 示例](../../../examples/views/dmon.json)，修改指标组或添加其他组件。按 `1` 仍可打开 System Overview。
 
-将 [JSON 架构文件](../../../examples/views/view.schema.json)与下载的预设放在同一目录，可在编辑器中进行验证。请大模型起草视图时，提供该架构文件和 [AI-Z 自定义视图技能](https://github.com/ai-z/ai-z/blob/master/.github/skills/ai-z-custom-views/SKILL.md)。
+将 [JSON 架构文件](../../../examples/views/view.schema.json)与下载的预设放在同一目录，可在编辑器中进行验证。请大模型起草视图时，提供该架构文件和 [AI-Z 自定义视图技能](https://github.com/ai-z/ai-z/blob/main/.github/skills/ai-z-custom-views/SKILL.md)。

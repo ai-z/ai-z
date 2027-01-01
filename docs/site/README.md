@@ -13,15 +13,17 @@ Open the [homepage](http://127.0.0.1:8080/) or [documentation](http://127.0.0.1:
 
 ## Choosing a version
 
-The version menu in the header switches between **Latest**, **master** and specific releases. The URL records the selection, so readers can share a link to a fixed version or follow the latest release.
+The version menu in the header switches between **Latest**, **main** and specific releases. The URL records the selection, so readers can share a link to a fixed version or follow the latest release.
 
 | URL | Content |
 | --- | --- |
 | [`/docs/`](http://127.0.0.1:8080/docs/) | Latest release, with current installation instructions |
-| [`/master/docs/`](http://127.0.0.1:8080/master/docs/) | Development guides from the website checkout, including local edits |
+| [`/main/docs/`](http://127.0.0.1:8080/main/docs/) | Development guides from the website checkout, including local edits |
 | [`/v0.5.0/docs/`](http://127.0.0.1:8080/v0.5.0/docs/) | Guides from the `v0.5.0` tag, including its original installation instructions |
 
 Switching versions keeps the current page, language and visible section when available. The menu marks English fallbacks with **(EN)** and missing guides with **Overview**. A missing section opens the top of the guide. Search, screenshots, preset downloads, Markdown and `llms.txt` stay within the selected version.
+
+Older `/master/docs/` bookmarks redirect to the same guide under `/main/docs/`. The site keeps downloads available at their original paths.
 
 Local builds read stable `vX.Y.Z` tags from Git, newest version first. Run `git fetch --tags` if the tags are missing. For a smaller preview, pass `--releases v0.5.0 v0.4.0` to choose the default and the other releases in order. With no tags or with `--development`, the working tree appears at `/docs/` without a version menu.
 
@@ -35,7 +37,7 @@ Local builds read stable `vX.Y.Z` tags from Git, newest version first. Run `git 
 
 ## Translating the documentation
 
-Preview current translations under [English](http://127.0.0.1:8080/master/docs/), [Simplified Chinese](http://127.0.0.1:8080/master/docs/zh-CN/) and [Japanese](http://127.0.0.1:8080/master/docs/ja/). Switching languages keeps you in the section you are reading, even after scrolling. Each language has its own search index, Markdown downloads and `llms.txt`. The product homepage remains in English.
+Preview current translations under [English](http://127.0.0.1:8080/main/docs/), [Simplified Chinese](http://127.0.0.1:8080/main/docs/zh-CN/) and [Japanese](http://127.0.0.1:8080/main/docs/ja/). Switching languages keeps you in the section you are reading, even after scrolling. Each language has its own search index, Markdown downloads and `llms.txt`. The product homepage remains in English.
 
 1. Edit the English guide and the corresponding Markdown files in each language. Keep relative links between guides. Shared screenshot and preset paths need one extra `../` from a language directory.
 2. Keep the English section ID on each translated H2 and H3. For example, translate `## Quick start` as `## 快速入门 {#quick-start}`. Use the English page's section links to find the IDs.
@@ -61,10 +63,10 @@ To add a language, copy `locales/en.json` to a file named for the language tag, 
 
 ## Release builds
 
-The [Pages workflow](../../.github/workflows/deploy-apt-pages.yml) checks out `master` with the release tags. It passes the published stable releases to `--releases`, putting GitHub's latest release first. The current builder reads each tag with `git archive`. For releases without `docs/index.md`, the overview shows the release's README alongside any available guides.
+The [Pages workflow](../../.github/workflows/deploy-apt-pages.yml) checks out `main` with the release tags. It passes the published stable releases to `--releases`, putting GitHub's latest release first. The current builder reads each tag with `git archive`. For releases without `docs/index.md`, the overview shows the release's README alongside any available guides.
 
 Each translation comes from the same checkout as its English guide. An older release can therefore offer the translated installation guide before translations of the other guides ship.
 
-Changes to documentation, screenshots, presets or site assets on `master` trigger a rebuild using the latest release's APT artifact. Successful release and APT builds also trigger deployment. Manual deployment inputs select the APT artifact independently of the documentation version.
+Changes to documentation, screenshots, presets or site assets on `main` trigger a rebuild using the latest release's APT artifact. Successful release and APT builds also trigger deployment. Manual deployment inputs select the APT artifact independently of the documentation version.
 
 The builder writes alongside the APT repository's `dists/` and `pool/` directories. A local preview needs no APT files. To preview a specific APT build, pass `--release-source release-source --output public` with its source checkout in `release-source/` and its unpacked APT artifact in `public/`. This mode reads the version from the stable package indexes.

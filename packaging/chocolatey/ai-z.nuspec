@@ -14,7 +14,7 @@
     <releaseNotes>https://github.com/ai-z/ai-z/releases/tag/v@VERSION@</releaseNotes>
     <copyright>Copyright (c) 2026 Mathieu Poliquin</copyright>
     <tags>ai-z cpu gpu npu monitoring benchmark portable</tags>
-    <packageSourceUrl>https://github.com/ai-z/ai-z/tree/master/packaging/chocolatey</packageSourceUrl>
+    <packageSourceUrl>https://github.com/ai-z/ai-z/tree/main/packaging/chocolatey</packageSourceUrl>
     <docsUrl>https://www.ai-z.org/docs/</docsUrl>
     <bugTrackerUrl>https://github.com/ai-z/ai-z/issues</bugTrackerUrl>
     <dependencies>

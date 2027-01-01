@@ -76,4 +76,4 @@ Level Zero 使用 SIMD8 或 SIMD16 子组矩阵指令。CUDA 调用 `cublasGemmE
 
 ## 源码 {#source-code}
 
-[GPU 负载定义](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_compute.h)、[矩阵测试方案](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_matrix.h)、[显存测试方案](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_memory.h)和 [CPU 基准测试](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/onnxruntime_bench.cpp)包含常量、计算方式和验收检查。方法可能变化，请在每份报告中保留 AI-Z 版本。
+[GPU 负载定义](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/gpu_compute.h)、[矩阵测试方案](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/gpu_matrix.h)、[显存测试方案](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/gpu_memory.h)和 [CPU 基准测试](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/onnxruntime_bench.cpp)包含常量、计算方式和验收检查。方法可能变化，请在每份报告中保留 AI-Z 版本。

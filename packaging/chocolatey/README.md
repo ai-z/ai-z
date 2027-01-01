@@ -6,7 +6,7 @@ The package depends on `vcredist140` so the existing 0.5.0 ZIP works on machines
 
 A Windows runner installs the runtime from the community feed, installs the local AI-Z package, checks the command shim on PATH and uninstalls AI-Z. It verifies the version for terminal-only packages and runs both `ai-z dmon --help` and `ai-z benchmark --help` for packages that include the experimental GUI. A separate job checks the exact package version before submitting it for moderation.
 
-Keep `CHOCOLATEY_API_KEY` in the `chocolatey` GitHub environment. Its deployment rules allow the `master` branch and tags matching `v[0-9]*.[0-9]*.[0-9]*`. The submission job also checks that a tag run targets its own release. Only the push step reads the key.
+Keep `CHOCOLATEY_API_KEY` in the `chocolatey` GitHub environment. Its deployment rules allow the `main` branch and tags matching `v[0-9]*.[0-9]*.[0-9]*`. The submission job also checks that a tag run targets its own release. Only the push step reads the key.
 
 Release reruns preserve published downloads so their checksums stay valid. A retry removes empty GitHub upload placeholders and restores a missing filename from its published counterpart. Publish a new version to change the binaries. Both manual and automatic Release runs use the GitHub release's draft and prerelease flags to decide whether to call Chocolatey.
 

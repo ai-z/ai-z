@@ -51,7 +51,7 @@ GPU 采样器的生命周期应覆盖整个 metrics 对象。在 Windows 上请�
 | `list_benchmarks`, `benchmark`, `BenchmarkInfo`, `BenchmarkResult` | `listBenchmarks`, `benchmark`, `BenchmarkInfo`, `BenchmarkResult` |
 | `__version__` | `AIZ_VERSION` |
 
-除了版本宏，C++ 列中的名称均属于 `aiz`。两种 API 均提供 `Sample`、`RamUsage`、`GpuVendor`、`GpuTelemetry`、`LinuxGpuDevice`、`LinuxGpuTelemetry`、`NvmlTelemetry` 和 `HardwareInfo`。JSON 键和单位见 [Python API 参考](python-api.md)，其与原生成员和派生读数的对应关系见[共享字段定义](https://github.com/ai-z/ai-z/blob/master/src/aiz/sdk/record_fields.h)。进程记录的 `cpu` 包含进程标识、CPU 和内存字段，`gpus` 包含设备读数。
+除了版本宏，C++ 列中的名称均属于 `aiz`。两种 API 均提供 `Sample`、`RamUsage`、`GpuVendor`、`GpuTelemetry`、`LinuxGpuDevice`、`LinuxGpuTelemetry`、`NvmlTelemetry` 和 `HardwareInfo`。JSON 键和单位见 [Python API 参考](python-api.md)，其与原生成员和派生读数的对应关系见[共享字段定义](https://github.com/ai-z/ai-z/blob/main/src/aiz/sdk/record_fields.h)。进程记录的 `cpu` 包含进程标识、CPU 和内存字段，`gpus` 包含设备读数。
 
 向 `InferenceSampler::sample(metrics, slots, timestamp)` 传入同一服务器的响应正文。实时采集可省略时间戳，回放时间戳必须递增。无效的输入组合会抛出 `std::invalid_argument`。`toJson(record)` 转换现有记录，`metricsSnapshotJson()` 在当前线程重新采样。
 

@@ -76,4 +76,4 @@ The measured path depends on how the host and GPU are connected. For a PCIe devi
 
 ## Source code
 
-The [GPU workload definitions](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_compute.h), [matrix test plan](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_matrix.h), [VRAM test plan](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/gpu_memory.h) and [CPU benchmarks](https://github.com/ai-z/ai-z/blob/master/src/aiz/bench/onnxruntime_bench.cpp) contain the constants, calculations and acceptance checks. Keep the AI-Z version with each report because these methods can change.
+The [GPU workload definitions](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/gpu_compute.h), [matrix test plan](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/gpu_matrix.h), [VRAM test plan](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/gpu_memory.h) and [CPU benchmarks](https://github.com/ai-z/ai-z/blob/main/src/aiz/bench/onnxruntime_bench.cpp) contain the constants, calculations and acceptance checks. Keep the AI-Z version with each report because these methods can change.

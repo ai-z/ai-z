@@ -27,7 +27,7 @@
             {{ choice.base[1:] or t.latest }}{% if choice.fallback %} (EN){% endif %}
             {% if choice.overview %}<small>{{ t.nav.Overview }}</small>
             {% elif not choice.base %}<small>{{ latest }}</small>
-            {% elif choice.base == '/master' %}<small>{{ t.development }}</small>
+            {% elif choice.base == '/main' %}<small>{{ t.development }}</small>
             {% endif %}
           </a>
           {% endfor %}
