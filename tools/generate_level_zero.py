@@ -22,6 +22,7 @@ def modules():
         for precision in ("fp16", "bf16", "int8"):
             yield f"gemm_{precision}_{size}", (root / "tools/intel_matrix.cl").read_text(), \
                 f"-D{precision.upper()} -DSG={size}", target
+    yield "inference", literal("native_inference_kernel.h", "GPU"), "", "bmg"
 
 
 def compile_module(path, name, source, options, target):

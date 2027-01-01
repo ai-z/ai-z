@@ -2,7 +2,6 @@
 
 #include "gpu_devices.h"
 #include "inference_workloads.h"
-#include "matmul_workload.h"
 
 #include <chrono>
 #include <limits>
@@ -145,18 +144,6 @@ BenchResult measurePasses(OpenClResources& res, unsigned count, std::size_t offs
   return result(summarizeBatches(samples, 1));
 }
 
-BenchResult primitiveResult(const KernelTiming& timing, double work, const char* unit,
-                            const std::string& workload) {
-  if (!timing.valid()) return {false, "Invalid inference timing"};
-  const auto rate = work / timing.seconds / 1e9;
-  if (!std::isfinite(rate) || rate <= 0) return {false, "Invalid inference rate"};
-  std::ostringstream out;
-  out << std::fixed << std::setprecision(2) << rate << " " << unit << " ("
-      << timing.seconds * 1e6 << " us/query) (" << workload << ")";
-  timing.describe(out);
-  return {true, out.str(), rate, std::nullopt, false, workload};
-}
-
 template<class... Args>
 cl_int setArgs(const OpenClResources& res, cl_kernel kernel, unsigned index, const Args&... args) {
   cl_int e = CL_SUCCESS;
@@ -190,9 +177,7 @@ BenchResult runGemv(OpenClResources& res, unsigned bits) {
   }, [&](const float* out) {
     return std::equal(work.expected.begin(), work.expected.end(), out);
   }, [&](KernelTiming timing) {
-    return primitiveResult(timing, 2.0 * width * width, "GFLOPS",
-        "4096 x 4096 resident INT" + std::to_string(bits) +
-        ", FP32 scale per 32, FP16 input, FP32 accumulation, host elapsed");
+    return work.result(timing);
   });
 }
 
@@ -219,8 +204,7 @@ BenchResult runAttention(OpenClResources& res, unsigned tokens) {
     if (!status) status = dispatch(res.values, Attention::width * lanes);
     return status;
   }, [&](const float* out) { return work.verified(out); }, [&](KernelTiming timing) {
-    return primitiveResult(timing, Attention::cacheBytes(tokens), "GB/s",
-        std::to_string(tokens) + " tokens, 1 head x 64, resident FP32 K + V, scaled attention, host elapsed");
+    return work.result(timing, "scaled attention");
   });
 }
 
@@ -315,17 +299,13 @@ std::string inferenceUnavailable(const dyn::opencl::Api& cl, unsigned index, std
   std::size_t maxGroup{};
   if (cl.clGetDeviceInfo(devices.handles[index], CL_DEVICE_MAX_WORK_GROUP_SIZE, sizeof(maxGroup), &maxGroup, nullptr)
       || maxGroup < lanes) return "Inference requires 64 work-items per group";
-  std::size_t bytes;
-  if (const auto tokens = attentionTokens(metric)) bytes = Attention::cacheBytes(tokens);
-  else if (const auto bits = gemvBits(metric)) bytes = QuantizedGemv::weightBytes(bits);
-  else {
+  if (!attentionTokens(metric) && !gemvBits(metric)) {
     const auto plan = matMulPlan(metric);
-    if (plan.uploads && !devices.discreteGlobalMemory(index)) return "Weight streaming requires separate GPU memory";
+    if (plan.fp16) return "FP16 prefill requires a native backend";
     if (plan.overlap && !cl.clFlush) return "Double buffering requires clFlush";
-    bytes = plan.deviceWeightBytes();
+    if (plan.uploads) return inferenceMemoryUnavailable(metric, !devices.discreteGlobalMemory(index), limit);
   }
-  if (limit < bytes) return "Inference requires a buffer of " + std::to_string(bytes >> 20) + " MiB";
-  return {};
+  return inferenceMemoryUnavailable(metric, false, limit);
 }
 
 const char* inferenceSource(BenchMetric metric) {

@@ -1,11 +1,23 @@
 #pragma once
 
-#include "gpu_compute.h"
+#include "matmul_workload.h"
 
 #include <stdexcept>
 #include <vector>
 
 namespace aiz::bench {
+
+inline BenchResult primitiveResult(const KernelTiming& timing, double work, const char* unit,
+                                   const std::string& workload) {
+  if (!timing.valid()) return {false, "Invalid inference timing"};
+  const auto rate = work / timing.seconds / 1e9;
+  if (!std::isfinite(rate) || rate <= 0) return {false, "Invalid inference rate"};
+  std::ostringstream out;
+  out << std::fixed << std::setprecision(2) << rate << " " << unit << " ("
+      << timing.seconds * 1e6 << " us/query) (" << workload << ")";
+  timing.describe(out);
+  return {true, out.str(), rate, std::nullopt, false, workload};
+}
 
 constexpr unsigned gemvBits(BenchMetric metric) {
   return metric == BenchMetric::GemvInt4 ? 4 : metric == BenchMetric::GemvInt8 ? 8 : 0;
@@ -63,6 +75,12 @@ struct QuantizedGemv {
       }
     }
   }
+
+  BenchResult result(const KernelTiming& timing) const {
+    return primitiveResult(timing, 2.0 * width * width, "GFLOPS",
+        "4096 x 4096 resident INT" + std::to_string(bits) +
+        ", FP32 scale per 32, FP16 input, FP32 accumulation, host elapsed");
+  }
 };
 
 // One decode query against a full FP32 key/value cache for one head.
@@ -104,6 +122,32 @@ struct Attention {
       if (!std::isfinite(out[d]) || std::abs(out[d] - expected[d]) > 5e-5) return false;
     return true;
   }
+
+  BenchResult result(const KernelTiming& timing, const std::string& method) const {
+    return primitiveResult(timing, cacheBytes(tokens), "GB/s",
+        std::to_string(tokens) + " tokens, 1 head x 64, resident FP32 K + V, " + method + ", host elapsed");
+  }
 };
+
+constexpr bool inference(BenchMetric metric) {
+  return describe(metric).category == BenchCategory::Inference;
+}
+
+constexpr bool prefill(BenchMetric metric) {
+  return inference(metric) && !attentionTokens(metric) && !gemvBits(metric) && matMulPlan(metric).rows > 1;
+}
+
+inline std::string inferenceMemoryUnavailable(BenchMetric metric, bool integrated, std::size_t limit) {
+  std::size_t bytes;
+  if (auto tokens = attentionTokens(metric)) bytes = Attention::cacheBytes(tokens);
+  else if (auto bits = gemvBits(metric)) bytes = QuantizedGemv::weightBytes(bits);
+  else {
+    const auto plan = matMulPlan(metric);
+    if (plan.uploads && integrated) return "Weight streaming requires separate GPU memory";
+    bytes = plan.deviceWeightBytes();
+  }
+  if (limit < bytes) return "Inference requires a buffer of " + std::to_string(bytes >> 20) + " MiB";
+  return {};
+}
 
 }  // namespace aiz::bench

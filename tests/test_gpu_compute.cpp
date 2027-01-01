@@ -6,7 +6,7 @@
 #include "../src/aiz/bench/gpu_identity.h"
 #include "../src/aiz/bench/gpu_matrix.h"
 #include "../src/aiz/bench/matmul_workload.h"
-#include "../src/aiz/bench/inference_workloads.h"
+#include "../src/aiz/bench/native_inference.h"
 #include "../src/aiz/bench/transfer_check.h"
 
 #include <algorithm>
@@ -438,9 +438,98 @@ TEST_CASE("PCIe checks detect missing pages and incomplete transfers") {
   REQUIRE(!bench::verifyTransfer(large.data(), large.size()));
 }
 
+TEST_CASE("Inference lists native implementations next to their portable baseline") {
+  using namespace bench;
+  for (auto vendor : {GpuVendor::Amd, GpuVendor::Intel, GpuVendor::Nvidia}) {
+    const LinuxGpuDevice device{.pciSlotName = "0000:ab:00.0", .vendor = vendor};
+    const auto tests = makeGpuBenchmarks(0, {0, {device}}, BenchCategory::Inference);
+    std::string native;
+#ifdef AI_Z_HAS_LEVEL_ZERO_BENCH
+    if (vendor == GpuVendor::Intel) native = "oneAPI";
+#endif
+#if defined(AI_Z_PLATFORM_LINUX) && defined(AI_Z_ENABLE_HIP)
+    if (vendor == GpuVendor::Amd) native = "ROCm";
+#endif
+    REQUIRE(tests.size() == (native.empty() ? 24u : 51u));
+    unsigned index = 0;
+    for (auto metric : inferenceMetrics) {
+      REQUIRE(describe(metric).category == BenchCategory::Inference);
+      if (!native.empty()) {
+        REQUIRE(tests[index].metric == metric);
+        REQUIRE(tests[index].benchmark);
+        REQUIRE(tests[index].backend == native);
+        ++index;
+      }
+      if (!fp16Prefill(metric)) {
+        REQUIRE(tests[index].metric == metric);
+        REQUIRE(tests[index].benchmark);
+        REQUIRE(tests[index].backend == "OpenCL");
+        ++index;
+      }
+    }
+    REQUIRE(index == tests.size());
+  }
+}
+
+TEST_CASE("FP16 prefill packs all eight tiles for rocBLAS and both XMX widths") {
+  using namespace bench;
+  for (auto metric : {BenchMetric::Fp16Prefill, BenchMetric::StreamedFp16Prefill, BenchMetric::OverlapFp16Prefill}) {
+    auto p = matMulPlan(metric);
+    REQUIRE(p.fp16);
+    REQUIRE(p.steps() == 8);
+    REQUIRE(p.stepBytes() == (4u << 20));
+    REQUIRE(p.deviceWeightBytes() == ((p.overlap ? 8u : p.uploads ? 4u : 32u) << 20));
+    REQUIRE(inferenceMemoryUnavailable(metric, true, SIZE_MAX).empty() == (p.uploads == 0));
+    REQUIRE(!inferenceMemoryUnavailable(metric, false, p.deviceWeightBytes() - 1).empty());
+    p.rows = p.depth = 32;
+    p.cols = 256;
+    const MatMulWorkload work(p, true);
+    for (unsigned sg : {0u, 8u, 16u}) {
+      const ProjectionLayout layout{p, sg};
+      std::vector<std::uint16_t> a, b;
+      layout.pack(work, a, b);
+      constexpr std::uint16_t half[]{0xc000, 0xbc00, 0, 0x3c00};
+      std::vector<float> out(p.outputSize());
+      std::vector<std::uint8_t> device(p.deviceWeightBytes()), host(p.weightBytes());
+      InferenceBuffers buf{a.data(), device.data(), out.data(), nullptr, host.data()};
+      for (unsigned i = 0; i < p.steps(); ++i) {
+        const ProjectionStep step(buf, p, i, sg != 0);
+        REQUIRE(step.a == a.data());
+        REQUIRE(step.b == device.data() + (p.overlap ? i % 2 : p.uploads ? 0 : i) * p.stepBytes());
+        REQUIRE(step.upload == (p.uploads ? host.data() + i * p.stepBytes() : nullptr));
+        REQUIRE(step.out == out.data() + i * p.tileCols() * (sg ? p.rows : 1));
+        const matrix::Plan reference{BenchMetric::GemmFp16, sg};
+        for (unsigned k = 0; k < p.depth; ++k) {
+          for (unsigned row = 0; row < p.rows; ++row) {
+            const auto offset = !sg ? row * p.depth + k :
+                reference.left(row, k) - row / 8 * 8 * (reference.n - p.depth);
+            REQUIRE(a[offset] == half[matrix::element(row, k) + 2]);
+          }
+          for (unsigned col = 0; col < p.tileCols(); ++col) {
+            const auto offset = !sg ? col * p.depth + k :
+                reference.right(k, col) - k / 16 * 16 * (reference.n - p.tileCols());
+            REQUIRE(b[i * p.tileCols() * p.depth + offset] == half[p.weight(0, k, i * p.tileCols() + col) + 2]);
+          }
+        }
+      }
+      if (sg) {
+        unsigned offset = 0;
+        for (unsigned i = 0; i < p.tiles; ++i)
+          for (unsigned row = 0; row < p.rows; row += 8)
+            for (unsigned col = 0; col < p.tileCols(); ++col)
+              for (unsigned r = 0; r < 8; ++r)
+                REQUIRE(layout.output(row + r, i * p.tileCols() + col) == offset++);
+      }
+    }
+    const auto result = work.result({0.001, 1}, "test", true);
+    REQUIRE(result.workload.find("FP16 inputs, FP32 accumulation") != std::string::npos);
+    REQUIRE((result.workload.find("pinned") != std::string::npos) == (p.uploads > 0));
+  }
+}
+
 TEST_CASE("Inference pairs use identical GPU work with a bounded streaming buffer") {
   using namespace bench;
-  const LinuxGpuDevice device{.pciSlotName = "0000:ab:00.0", .vendor = GpuVendor::Intel, .name = "Test GPU"};
+  const LinuxGpuDevice device{.pciSlotName = "0000:ab:00.0", .vendor = GpuVendor::Nvidia, .name = "Test GPU"};
   const auto devices = catalog({0, {device}}, "Test CPU", BenchCategory::Inference);
   REQUIRE(devices.size() == 2);
   REQUIRE(devices[0].tests.size() == 24);
@@ -566,6 +655,15 @@ TEST_CASE("CPU layer prefixes feed the resident GPU suffix at the correct activa
     REQUIRE(boundary.input == plan.cpuLayers * plan.cols);
     REQUIRE(boundary.deviceWeight == 0);
     REQUIRE(boundary.hostWeight == plan.cpuLayers * plan.cols * plan.depth);
+    std::vector<float> input(plan.depth), weights(plan.deviceWeightBytes() / sizeof(float));
+    bench::InferenceBuffers buf{input.data(), weights.data(), data.data()};
+    for (unsigned i = plan.cpuLayers; i < plan.layers; ++i) {
+      const bench::ProjectionStep step(buf, plan, i);
+      REQUIRE(step.a == (i == plan.cpuLayers ? input.data() : data.data() + (i - 1) * plan.cols));
+      REQUIRE(step.b == weights.data() + (i - plan.cpuLayers) * plan.cols * plan.depth);
+      REQUIRE(step.out == data.data() + i * plan.cols);
+      REQUIRE(!step.upload);
+    }
     REQUIRE(std::equal(data.begin(), data.begin() + boundary.input, work.layerReference.begin()));
     REQUIRE(!work.verified(data.data()));
     std::copy(work.layerReference.begin() + boundary.input, work.layerReference.end(), data.begin() + boundary.input);
@@ -645,10 +743,10 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM, PCIe and inference checks") {
     }
     REQUIRE(index != bench::noGpu);
   }
+  const std::string_view requested = std::string_view(backend) == "HIP" ? "ROCm" : backend;
   unsigned matrices = 0;
   bool nativeInt8 = false;
   for (const auto& test : makeGpuBenchmarks(index, inventory)) {
-    const auto requested = std::string_view(backend) == "HIP" ? "ROCm" : backend;
     if (test.backend != requested) continue;
     if (bench::matrix::isGemm(test.metric) && !test.benchmark->isAvailable()) continue;
     if ((test.metric == BenchMetric::Fp64 || test.metric == BenchMetric::Pcie) &&
@@ -674,9 +772,11 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM, PCIe and inference checks") {
     }
   }
   REQUIRE(ran >= 7);
-  if (std::string_view(backend) == "OpenCL") {
+  if (requested == "OpenCL" || requested == "ROCm" || requested == "oneAPI") {
+    unsigned measurements = 0;
     for (const auto& test : makeGpuBenchmarks(index, inventory, BenchCategory::Inference)) {
-      if (!test.benchmark->isAvailable()) continue;
+      if (test.backend != requested || !test.benchmark->isAvailable()) continue;
+      ++measurements;
       const auto result = test.benchmark->run();
       REQUIRE(result.ok);
       REQUIRE(result.rate.value() > 0);
@@ -684,7 +784,13 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM, PCIe and inference checks") {
       const auto timer = test.metric == BenchMetric::DecodeProjection || test.metric == BenchMetric::PrefillProjection
                          ? "device-timed" : "host elapsed";
       REQUIRE(result.workload.find(timer) != std::string::npos);
+      if (bench::fp16Prefill(test.metric))
+        REQUIRE(result.workload.find(requested == "oneAPI" ? "XMX DPAS" : "rocBLAS") != std::string::npos);
+      if (!bench::gemvBits(test.metric) && !bench::attentionTokens(test.metric) && bench::matMulPlan(test.metric).uploads)
+        REQUIRE(result.workload.find(requested == "OpenCL" ? "pageable" : "pinned") != std::string::npos);
     }
+    if (const auto* required = std::getenv("AI_Z_TEST_GPU_INFERENCE"); required && std::string_view(required) == "1")
+      REQUIRE(measurements == (requested == "OpenCL" ? 24u : 27u));
   }
   if (const char* requireMatrix = std::getenv("AI_Z_TEST_GPU_MATRIX");
       requireMatrix && std::string_view(requireMatrix) == "1") REQUIRE(matrices == 3);

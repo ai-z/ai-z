@@ -3,6 +3,7 @@
 #include "gpu_memory.h"
 #include "gpu_matrix.h"
 #include "level_zero_spv.h"
+#include "native_inference.h"
 #include "transfer_check.h"
 
 #include <aiz/platform/dynlib.h>
@@ -56,6 +57,7 @@ struct Api {
   ZE_FN(ContextDestroy);
   ZE_FN(CommandListCreateImmediate);
   ZE_FN(CommandQueueCreate);
+  ZE_FN(CommandQueueSynchronize);
   ZE_FN(CommandQueueDestroy);
   ZE_FN(CommandQueueExecuteCommandLists);
   ZE_FN(CommandListCreate);
@@ -81,6 +83,7 @@ struct Api {
   ZE_FN(EventCreate);
   ZE_FN(EventDestroy);
   ZE_FN(EventHostReset);
+  ZE_FN(EventHostSignal);
   ZE_FN(EventQueryKernelTimestamp);
 #undef ZE_FN
   decltype(&zeDevicePciGetPropertiesExt) pci =
@@ -100,7 +103,7 @@ struct Device {
   ze_device_properties_t properties{};
   std::string version{};
   unsigned compute = bench::noGpu, copy = bench::noGpu;
-  bool fp16{}, fp64{}, dot{};
+  bool fp16{}, fp64{}, dot{}, simd16{};
   uint32_t spirvVersion{};
   unsigned matrixWidth{};
 };
@@ -179,10 +182,13 @@ struct Inventory {
           device.dot = ((module.flags & ZE_DEVICE_MODULE_FLAG_DP4A) || (dp.flags & 1)) &&
                        device.spirvVersion >= moduleVersion(spv::dot8);
           auto compute = zeInfo<ze_device_compute_properties_t>(ZE_STRUCTURE_TYPE_DEVICE_COMPUTE_PROPERTIES);
-          if ((dp.flags & 2) && !api.DeviceGetComputeProperties(handle, &compute)) {
+          if (!api.DeviceGetComputeProperties(handle, &compute)) {
             // Xe-HPG uses SIMD8 DPAS. Xe-HPC and Xe2 use SIMD16.
             for (unsigned i = 0; i < compute.numSubGroupSizes; ++i) {
               const auto width = compute.subGroupSizes[i];
+              if (width == 16 && compute.maxTotalGroupSize >= 128 && compute.maxGroupSizeX >= 128)
+                device.simd16 = true;
+              if (!(dp.flags & 2)) continue;
               if (width == 8 || (width == 16 && !device.matrixWidth)) device.matrixWidth = width;
             }
           }
@@ -203,6 +209,8 @@ void check(ze_result_t status, const char* operation) {
 
 using Code = std::span<const std::uint32_t>;
 Code moduleFor(const Device& device, BenchMetric metric) {
+  if (bench::fp16Prefill(metric)) metric = BenchMetric::GemmFp16;
+  if (bench::inference(metric)) return spv::inference;
   switch (metric) {
     case BenchMetric::Fp16: return spv::fp16;
     case BenchMetric::Fp32: return spv::fp32;
@@ -231,16 +239,28 @@ struct Run {
   std::array<ze_event_handle_t, 2> events{};
   void *a{}, *b{}, *c{};
   bool nativeDot{};
+  bench::InferenceBuffers buffers{};
+  ze_kernel_handle_t combine{};
+  ze_command_list_handle_t transfer{};
+  ze_command_queue_handle_t transferQueue{};
+  ze_event_pool_handle_t dependencies{};
+  std::vector<ze_event_handle_t> fences{};
 
   ~Run() {
+    if (transfer) api.CommandListDestroy(transfer);
+    if (transferQueue) api.CommandQueueDestroy(transferQueue);
     if (batch) api.CommandListDestroy(batch);
     if (batchQueue) api.CommandQueueDestroy(batchQueue);
     if (list) api.CommandListDestroy(list);
     for (auto event : events) if (event) api.EventDestroy(event);
     if (pool) api.EventPoolDestroy(pool);
+    for (auto event : fences) if (event) api.EventDestroy(event);
+    if (dependencies) api.EventPoolDestroy(dependencies);
+    if (combine) api.KernelDestroy(combine);
     if (kernel) api.KernelDestroy(kernel);
     if (module) api.ModuleDestroy(module);
-    for (auto ptr : {a, b, c}) if (ptr) api.MemFree(context, ptr);
+    for (auto ptr : {a, b, c, buffers.input, buffers.weights, buffers.output, buffers.extra, buffers.pinned})
+      if (ptr) api.MemFree(context, ptr);
     if (context) api.ContextDestroy(context);
   }
 
@@ -285,6 +305,12 @@ struct Run {
     }
     auto entry = zeInfo<ze_kernel_desc_t>(ZE_STRUCTURE_TYPE_KERNEL_DESC);
     entry.pKernelName = matrix::isGemm(metric) ? "gemm" : vram::isMemory(metric) ? "bandwidth" : "compute";
+    if (bench::inference(metric)) {
+      if (bench::fp16Prefill(metric)) entry.pKernelName = "gemm";
+      else if (bench::gemvBits(metric)) entry.pKernelName = "quantized";
+      else if (bench::attentionTokens(metric)) entry.pKernelName = "attention";
+      else entry.pKernelName = bench::prefill(metric) ? "prefill" : "decode";
+    }
     check(api.KernelCreate(module, &entry, &kernel), "kernel creation");
     check(api.KernelSetGroupSize(kernel, 128, 1, 1), "group size");
     auto poolDesc = zeInfo<ze_event_pool_desc_t>(ZE_STRUCTURE_TYPE_EVENT_POOL_DESC);
@@ -341,6 +367,155 @@ struct Run {
       copy(destination, &bench::unwritten, sizeof(bench::unwritten));
     });
   }
+
+  void pin(size_t bytes) {
+    auto host = zeInfo<ze_host_mem_alloc_desc_t>(ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC);
+    check(api.MemAllocHost(context, &host, bytes, 4096, &buffers.pinned), "pinned allocation");
+  }
+  void upload(void* dst, const void* src, size_t bytes) { copy(dst, src, bytes); }
+  void download(void* dst, const void* src, size_t bytes) { copy(dst, src, bytes); }
+
+  unsigned subgroup(const bench::MatMulPlan& p) const { return p.fp16 ? device.matrixWidth : 16; }
+
+  void barrier() { check(api.CommandListAppendBarrier(batch, nullptr, 0, nullptr), "inference barrier"); }
+
+  void append(ze_kernel_handle_t fn, unsigned count, ze_event_handle_t done = nullptr,
+              ze_event_handle_t ready = nullptr) {
+    const ze_group_count_t groups{count, 1, 1};
+    check(api.CommandListAppendLaunchKernel(batch, fn, &groups, done, ready ? 1 : 0, ready ? &ready : nullptr),
+          "inference launch");
+  }
+
+  // Record the two lists once. Each upload and consumer has a separate event
+  // so no event is reset while either engine can still reference it.
+  void prepareTransfers(unsigned steps) {
+    auto queue = zeInfo<ze_command_queue_desc_t>(ZE_STRUCTURE_TYPE_COMMAND_QUEUE_DESC);
+    queue.ordinal = device.copy;
+    queue.mode = ZE_COMMAND_QUEUE_MODE_ASYNCHRONOUS;
+    check(api.CommandQueueCreate(context, device.handle, &queue, &transferQueue), "copy queue");
+    auto commands = zeInfo<ze_command_list_desc_t>(ZE_STRUCTURE_TYPE_COMMAND_LIST_DESC);
+    commands.commandQueueGroupOrdinal = device.copy;
+    check(api.CommandListCreate(context, device.handle, &commands, &transfer), "copy list");
+    auto desc = zeInfo<ze_event_pool_desc_t>(ZE_STRUCTURE_TYPE_EVENT_POOL_DESC);
+    desc.flags = ZE_EVENT_POOL_FLAG_HOST_VISIBLE;
+    desc.count = 2 * steps;
+    auto handle = device.handle;
+    check(api.EventPoolCreate(context, &desc, 1, &handle, &dependencies), "transfer event pool");
+    auto signal = zeInfo<ze_event_desc_t>(ZE_STRUCTURE_TYPE_EVENT_DESC);
+    signal.signal = signal.wait = ZE_EVENT_SCOPE_FLAG_DEVICE;
+    fences.resize(desc.count);
+    for (unsigned i = 0; i < desc.count; ++i) {
+      signal.index = i;
+      check(api.EventCreate(dependencies, &signal, &fences[i]), "transfer event");
+    }
+  }
+
+  void resetPass() {
+    for (auto event : fences) check(api.EventHostReset(event), "transfer event reset");
+  }
+
+  static unsigned projectionGroups(const bench::MatMulPlan& p) {
+    if (p.rows == 1) return p.tileCols();
+    return p.rows * p.tileCols() / (p.fp16 ? 64 : 8) / 128;
+  }
+
+  std::string prepareProjection(const bench::MatMulPlan& p) {
+    if (p.uploads && device.copy != device.compute) prepareTransfers(p.steps());
+    for (unsigned i = p.firstGpuStep(); i < p.steps(); ++i) {
+      const bench::ProjectionStep step(buffers, p, i, p.fp16);
+      arg(0, step.a);
+      arg(1, step.b);
+      arg(2, step.out);
+      if (p.fp16) {
+        // Reuse the packed XMX GEMM for each rectangular output tile.
+        arg(3, p.tileCols());
+        arg(4, p.depth / 16);
+      } else {
+        arg(3, p.depth);
+        if (p.rows > 1) {
+          arg(4, p.cols);
+          arg(5, p.tileCols());
+        }
+      }
+      if (p.steps() == 1) break;  // measure() records the device-timed batches.
+      ze_event_handle_t ready{}, done{};
+      if (transfer) {
+        done = fences[2 * i + 1];
+        if (step.upload) {
+          ready = fences[2 * i];
+          // Serial waits on the preceding consumer. Overlap only waits
+          // for the last consumer of this particular staging slot.
+          const unsigned slots = p.overlap ? 2 : 1;
+          auto* wait = i >= slots ? &fences[2 * (i - slots) + 1] : nullptr;
+          check(api.CommandListAppendMemoryCopy(transfer, step.b, step.upload, p.stepBytes(),
+                                                ready, wait ? 1 : 0, wait), "weight upload");
+        }
+      } else {
+        if (i > p.firstGpuStep() && p.layers > 1) barrier();
+        if (step.upload) {
+          if (p.layers == 1 && i) barrier();
+          check(api.CommandListAppendMemoryCopy(batch, step.b, step.upload, p.stepBytes(), nullptr, 0, nullptr),
+                "weight upload");
+          barrier();
+        }
+      }
+      append(kernel, projectionGroups(p), done, ready);
+    }
+    if (transfer) check(api.CommandListClose(transfer), "copy list close");
+    if (p.steps() > 1) check(api.CommandListClose(batch), "projection list close");
+    std::string method = p.fp16 ? "XMX DPAS SIMD" + std::to_string(device.matrixWidth)
+                              : p.rows == 1 ? "SIMD16 reduction" : "SIMD16 8-row tiles";
+    if (transfer) method += ", dedicated copy engine";
+    return method;
+  }
+
+  bench::KernelTiming timeProjection(const bench::MatMulPlan& p) {
+    return measure(projectionGroups(p) * 128, buffers.output);
+  }
+
+  void project(const bench::MatMulPlan&) {
+    if (!transfer) return executeBatch();
+    check(api.CommandQueueExecuteCommandLists(transferQueue, 1, &transfer, nullptr), "copy submission");
+    const auto status = api.CommandQueueExecuteCommandLists(batchQueue, 1, &batch, nullptr);
+    // If compute submission failed, unblock the already submitted copy list
+    // before releasing pinned storage or destroying its events.
+    if (status) {
+      for (unsigned i = 1; i < fences.size(); i += 2) api.EventHostSignal(fences[i]);
+    }
+    check(api.CommandQueueSynchronize(transferQueue, UINT64_MAX), "copy completion");
+    check(status, "projection execution");
+  }
+
+  void prepareGemv(unsigned bits) {
+    arg(0, buffers.input);
+    arg(1, buffers.weights);
+    arg(2, buffers.output);
+    arg(3, buffers.extra);
+    arg(4, bits);
+    append(kernel, bench::QuantizedGemv::width);
+    check(api.CommandListClose(batch), "GEMV list close");
+  }
+  void gemv(unsigned) { executeBatch(); }
+
+  void prepareAttention(unsigned tokens) {
+    const auto chunks = tokens / 128;
+    arg(0, buffers.input);
+    arg(1, buffers.weights);
+    arg(2, buffers.extra);
+    arg(3, tokens);
+    append(kernel, chunks);
+    barrier();
+    auto entry = zeInfo<ze_kernel_desc_t>(ZE_STRUCTURE_TYPE_KERNEL_DESC);
+    entry.pKernelName = "combine";
+    check(api.KernelCreate(module, &entry, &combine), "attention reduction");
+    check(api.KernelSetGroupSize(combine, 128, 1, 1), "attention reduction group");
+    check(api.KernelSetArgumentValue(combine, 0, sizeof(void*), &buffers.extra), "partials");
+    check(api.KernelSetArgumentValue(combine, 1, sizeof(void*), &buffers.output), "output");
+    check(api.KernelSetArgumentValue(combine, 2, sizeof(chunks), &chunks), "chunks");
+    append(combine, bench::Attention::width);
+    check(api.CommandListClose(batch), "attention list close");
+  }
+  void attention(unsigned) { executeBatch(); }
 
   BenchResult compute(BenchMetric metric) {
     alloc(a, bench::workItems * sizeof(uint32_t));
@@ -468,6 +643,16 @@ public:
     }
     if (device->compute == bench::noGpu || !p.timerResolution || !p.kernelTimestampValidBits ||
         p.kernelTimestampValidBits > 64) return "Compute queue or GPU timestamps unavailable";
+    if (bench::inference(metric)) {
+      if (bench::fp16Prefill(metric)) {
+        if (!device->matrixWidth || !device->fp16) return "Intel FP16 matrix instructions unavailable";
+      } else if (!device->simd16) return "Inference requires SIMD16 and 128 threads per group";
+      if (device->copy == device->compute && !bench::gemvBits(metric) && !bench::attentionTokens(metric) &&
+          bench::matMulPlan(metric).overlap) return "Overlap requires a dedicated copy queue";
+      const auto reason = bench::inferenceMemoryUnavailable(metric, p.flags & ZE_DEVICE_PROPERTY_FLAG_INTEGRATED,
+                                                            p.maxMemAllocSize);
+      if (!reason.empty()) return reason;
+    }
     if (vram::isMemory(metric) && p.maxMemAllocSize < vram::minimumBytes) return "Buffer limit below 128 MiB";
     if (matrix::isGemm(metric) && !device->matrixWidth) return "Intel matrix instructions unavailable";
     if ((metric == BenchMetric::Fp16 || metric == BenchMetric::GemmFp16) && !device->fp16) return "FP16 unsupported";
@@ -483,6 +668,7 @@ public:
     try {
       Run run{api, *device};
       run.init(metric);
+      if (bench::inference(metric)) return bench::nativeInference(run, metric);
       if (metric == BenchMetric::Pcie) return run.pcie();
       if (vram::isMemory(metric)) return run.memory(metric);
       if (matrix::isGemm(metric)) return run.gemm(metric);
@@ -494,14 +680,12 @@ public:
 };
 }  // namespace
 
-GpuBenchmarks makeLevelZeroBenchmarks(const bench::GpuIdentity& target, bool singleGpu) {
+GpuBenchmarks makeLevelZeroBenchmarks(const bench::GpuIdentity& target, bool singleGpu, BenchCategory category) {
   static const Inventory inventory;
   const auto index = bench::matchGpu(target, inventory.identities, singleGpu);
   const auto* device = index == bench::noGpu ? nullptr : &inventory.devices[index];
   GpuBenchmarks tests;
-  for (auto metric : {BenchMetric::Pcie, BenchMetric::VramRead, BenchMetric::VramWrite, BenchMetric::VramCopy,
-                      BenchMetric::Fp16, BenchMetric::Fp32, BenchMetric::Fp64, BenchMetric::Int8, BenchMetric::Int4,
-                      BenchMetric::GemmFp16, BenchMetric::GemmBf16, BenchMetric::GemmInt8})
+  for (auto metric : bench::nativeMetrics(category))
     tests.push_back({metric, "oneAPI", std::make_unique<LevelZeroBenchmark>(inventory.api, device, metric),
                      device ? device->version : ""});
   return tests;

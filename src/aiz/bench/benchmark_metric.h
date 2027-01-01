@@ -74,6 +74,9 @@ constexpr Metric describe(BenchMetric metric) {
     case BenchMetric::Prefill25: return inferenceMetric("Prefill 25% kept", "Pre 25%");
     case BenchMetric::StreamedPrefill: return inferenceMetric("Prefill 0% kept", "Pre 0%");
     case BenchMetric::OverlapPrefill: return inferenceMetric("Prefill overlap", "Pre dbl");
+    case BenchMetric::Fp16Prefill: return inferenceMetric("FP16 prefill 100%", "F16 100%");
+    case BenchMetric::StreamedFp16Prefill: return inferenceMetric("FP16 prefill 0%", "F16 0%");
+    case BenchMetric::OverlapFp16Prefill: return inferenceMetric("FP16 prefill dbl", "F16 dbl");
     case BenchMetric::ResidentLayers: return inferenceMetric("3 layers resident", "3 local");
     case BenchMetric::StreamedLayers: return inferenceMetric("3 layers streamed", "3 strm");
     case BenchMetric::CpuOneLayer: return inferenceMetric("1 CPU + 2 GPU", "1C + 2G");

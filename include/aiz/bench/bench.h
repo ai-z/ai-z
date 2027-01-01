@@ -34,7 +34,8 @@ enum class BenchMetric {
   LargeDecode, Decode75, Decode50, Decode25, StreamedDecode, OverlapDecode,
   LargePrefill, Prefill75, Prefill50, Prefill25, StreamedPrefill, OverlapPrefill,
   ResidentLayers, StreamedLayers, CpuOneLayer, CpuTwoLayers, GemvInt4, GemvInt8,
-  Attention4K, Attention16K, Attention32K, Attention128K
+  Attention4K, Attention16K, Attention32K, Attention128K,
+  Fp16Prefill, StreamedFp16Prefill, OverlapFp16Prefill
 };
 
 struct BenchSpec {
