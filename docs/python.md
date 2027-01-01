@@ -139,6 +139,15 @@ print(json.dumps(results, indent=2, allow_nan=False))
 
 If GPU 0 is an AMD device, try `aiz.benchmark(gpu=0, backend="hip", metrics=["fp32", "vram_read"])`. Check `success` before using a result. See the [benchmark API](python-api.md#benchmarks) for progress callbacks, HTML reports and units.
 
+Use `aiz.list_benchmarks(category="projections")` to find metric keys without running any tests. This example runs the [Q4_K FFN expansion](benchmarks.md#projection-shapes-and-formats) on each available backend for GPU 0.
+
+```python
+import aiz
+
+for row in aiz.benchmark(category="projections", gpu=0, metrics=["ffn_up_q4_k"]):
+    print(row["backend"], row["summary"] if row["success"] else row["error"])
+```
+
 ## Choose a collector
 
 Use `Metrics` for related readings or call just the function you need, such as `aiz.sample_ram()`. The rate collectors keep state per thread. Calling `sample_cpu()` between two `Metrics.sample()` calls changes the CPU baseline for the next sample on that thread. See the [API reference](python-api.md) for the exact return types.

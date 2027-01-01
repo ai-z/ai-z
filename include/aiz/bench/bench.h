@@ -46,7 +46,8 @@ enum class BenchMetric {
   Gqa32, Gqa128, GqaBatch, GqaPaged,
   GqaOffload, GqaCausal, GqaCausal512,
   SmallLocal, SmallFfn, SmallStream, MediumLocal,
-  MediumFfn, MediumStream
+  MediumFfn, MediumStream,
+  Count
 };
 
 struct BenchSpec {

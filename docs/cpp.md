@@ -59,6 +59,21 @@ Pass response bodies from one server to `InferenceSampler::sample(metrics, slots
 
 Set `BenchmarkFilter::device`, `gpu`, `backend` or `metrics` to narrow the catalog. `listBenchmarks(filter)` checks availability. `benchmark(filter, progress, reportPath)` runs the selection. The callback receives the one-based index, total, device, metric and backend before each check. Throwing cancels the run. Unavailable entries and failed measurements carry an error. An optional HTML report path must be new.
 
+Select one [benchmark category](benchmarks.md#choose-a-category) with `BenchmarkFilter::category`. The default is `basic`. Other choices are `inference`, `memory`, `projections`, `streaming`, `attention` and `blocks`. Both discovery and execution return the canonical `category` and `metric` keys. A metric outside the selected category gives no matches.
+
+```cpp
+aiz::BenchmarkFilter filter;
+filter.category = "projections";
+filter.gpu = 0;
+filter.metrics = {{"ffn_up_q4_k"}};
+for (const auto& row : aiz::benchmark(filter)) {
+    if (row.success) std::cout << row.backend << " " << row.summary << '\n';
+    else std::cerr << row.error.value_or("Unavailable") << '\n';
+}
+```
+
+For a projection sweep, `value` gives single-row GFLOPS and `summary` includes every row count. Streaming sweeps use the fastest tested configuration for `value` and include all chunk sizes in `summary`.
+
 When sampling an inference application, match GPU readings by PCI address and take latency measurements around the application's own workload. Run hardware benchmarks during an idle interval. For the ONNX CPU MatMul benchmark, set `AI_Z_ONNXRUNTIME_PATH` to the application runtime's absolute library path before the first runtime probe.
 
 ## Inference examples

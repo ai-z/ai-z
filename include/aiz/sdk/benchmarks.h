@@ -15,12 +15,15 @@ struct BenchmarkFilter {
   std::optional<unsigned> gpu;
   std::string backend;
   std::optional<std::vector<std::string>> metrics;
+  // Select one CLI category. Metrics further narrow the selected category.
+  std::string category = "basic";
 };
 
 struct BenchmarkInfo {
   std::string device, name, backend, version, metric, unit;
   bool available = false;
   std::optional<std::string> error;
+  std::string category;
 };
 
 struct BenchmarkResult : BenchmarkInfo {

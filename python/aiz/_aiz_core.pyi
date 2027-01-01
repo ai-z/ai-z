@@ -438,11 +438,11 @@ def sample_ram() -> RamUsage | None: ...
 
 @overload
 def _benchmarks(
-    device: str, gpu: int | None, backend: str, metrics: list[str] | None,
+    device: str, gpu: int | None, backend: str, metrics: list[str] | None, category: str,
     run: Literal[False], progress: None, report: None,
 ) -> list[BenchmarkInfo]: ...
 @overload
 def _benchmarks(
-    device: str, gpu: int | None, backend: str, metrics: list[str] | None,
+    device: str, gpu: int | None, backend: str, metrics: list[str] | None, category: str,
     run: Literal[True], progress: Callable[[int, int, str, str, str], None] | None, report: Path | None,
 ) -> list[BenchmarkResult]: ...

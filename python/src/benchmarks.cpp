@@ -13,6 +13,7 @@ py::dict record(const aiz::BenchmarkInfo& entry) {
     row["name"] = entry.name;
     row["backend"] = entry.backend;
     row["version"] = entry.version;
+    row["category"] = entry.category;
     row["metric"] = entry.metric;
     row["unit"] = entry.unit;
     row["available"] = entry.available;
@@ -21,9 +22,9 @@ py::dict record(const aiz::BenchmarkInfo& entry) {
 }
 
 py::list benchmarks(const std::string& device, std::optional<unsigned> gpu, const std::string& backend,
-                    std::optional<std::vector<std::string>> metrics, bool run, const py::object& callback,
-                    const std::optional<std::filesystem::path>& reportPath) {
-    const aiz::BenchmarkFilter filter{device, gpu, backend, std::move(metrics)};
+                    std::optional<std::vector<std::string>> metrics, const std::string& category,
+                    bool run, const py::object& callback, const std::optional<std::filesystem::path>& reportPath) {
+    const aiz::BenchmarkFilter filter{device, gpu, backend, std::move(metrics), category};
     aiz::BenchmarkProgress progress = [&](auto current, auto total, const auto& label,
                                           const auto& metric, const auto& backendName) {
         py::gil_scoped_acquire acquire;
@@ -67,5 +68,5 @@ py::list benchmarks(const std::string& device, std::optional<unsigned> gpu, cons
 
 void bindBenchmarks(py::module_& m) {
     m.def("_benchmarks", &benchmarks, py::arg("device"), py::arg("gpu"), py::arg("backend"),
-          py::arg("metrics"), py::arg("run"), py::arg("progress"), py::arg("report"));
+          py::arg("metrics"), py::arg("category"), py::arg("run"), py::arg("progress"), py::arg("report"));
 }

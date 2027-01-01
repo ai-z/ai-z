@@ -59,6 +59,21 @@ GPU サンプラーは metrics オブジェクトを使い終わるまで保持�
 
 `BenchmarkFilter::device`、`gpu`、`backend`、`metrics` を指定して項目を絞り込みます。`listBenchmarks(filter)` で利用可否を確認し、`benchmark(filter, progress, reportPath)` で実行します。コールバックは各項目の確認前に呼ばれ、1 から始まる番号、総数、デバイス、指標、バックエンドを受け取ります。例外を送出すると中止します。利用できない項目と失敗した測定にはエラー情報が付きます。任意の HTML レポートには新しいファイルパスを指定してください。
 
+`BenchmarkFilter::category` で [テストのカテゴリー](benchmarks.md#choose-a-category) を 1 つ選びます。既定値は `basic` です。ほかに `inference`、`memory`、`projections`、`streaming`、`attention`、`blocks` を指定できます。検索結果と実行結果のどちらにも正規化された `category` と `metric` のキーが含まれます。別のカテゴリーの指標には一致しません。
+
+```cpp
+aiz::BenchmarkFilter filter;
+filter.category = "projections";
+filter.gpu = 0;
+filter.metrics = {{"ffn_up_q4_k"}};
+for (const auto& row : aiz::benchmark(filter)) {
+    if (row.success) std::cout << row.backend << " " << row.summary << '\n';
+    else std::cerr << row.error.value_or("Unavailable") << '\n';
+}
+```
+
+射影では `value` に 1 行の GFLOPS、`summary` に全行数の結果が入ります。転送サイズの比較では `value` に測定中で最速の構成の速度、`summary` に全チャンクサイズの結果が入ります。
+
 推論アプリでは PCI アドレスで GPU を照合し、実際の処理の前後でレイテンシーを測ります。ハードウェアベンチマークはデバイスが空いているときに実行します。ONNX の CPU MatMul テストでアプリと同じランタイムを使うには、初回のランタイム検出前に `AI_Z_ONNXRUNTIME_PATH` にライブラリの絶対パスを設定します。
 
 ## 推論のサンプル {#inference-examples}

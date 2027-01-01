@@ -59,6 +59,21 @@ GPU 采样器的生命周期应覆盖整个 metrics 对象。在 Windows 上请�
 
 设置 `BenchmarkFilter::device`、`gpu`、`backend` 或 `metrics` 来筛选项目。`listBenchmarks(filter)` 检查可用性。`benchmark(filter, progress, reportPath)` 运行选定项目。回调会在每次检查前收到从 1 开始的序号、项目总数、设备、指标和后端。抛出异常可取消执行。不可用的项目和失败的测量均带有错误信息。可选的 HTML 报告路径必须指向新文件。
 
+用 `BenchmarkFilter::category` 选择一个[测试类别](benchmarks.md#choose-a-category)。默认为 `basic`，还可选择 `inference`、`memory`、`projections`、`streaming`、`attention` 和 `blocks`。查询和执行结果都包含规范化的 `category` 和 `metric` 键。属于其他类别的指标不会匹配。
+
+```cpp
+aiz::BenchmarkFilter filter;
+filter.category = "projections";
+filter.gpu = 0;
+filter.metrics = {{"ffn_up_q4_k"}};
+for (const auto& row : aiz::benchmark(filter)) {
+    if (row.success) std::cout << row.backend << " " << row.summary << '\n';
+    else std::cerr << row.error.value_or("Unavailable") << '\n';
+}
+```
+
+矩阵投影的 `value` 是单行 GFLOPS，`summary` 列出所有行数的结果。测试上传块大小时，`value` 是实测最快配置的速率，`summary` 列出所有块大小的结果。
+
 监测推理应用时，按 PCI 地址匹配 GPU，围绕应用自己的工作负载测量延迟。在设备空闲时运行硬件基准测试。若要使用应用自己的 ONNX 运行库执行 CPU MatMul 测试，请在首次探测前将 `AI_Z_ONNXRUNTIME_PATH` 设为该库的绝对路径。
 
 ## 推理示例 {#inference-examples}

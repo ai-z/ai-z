@@ -139,6 +139,15 @@ print(json.dumps(results, indent=2, allow_nan=False))
 
 如果索引为 0 的设备是 AMD GPU，可以用 `aiz.benchmark(gpu=0, backend="hip", metrics=["fp32", "vram_read"])` 运行指定测试。使用结果前请检查 `success`。有关进度回调、HTML 报告和单位，请参阅[基准测试 API](python-api.md#benchmarks)。
 
+用 `aiz.list_benchmarks(category="projections")` 可以在不运行测试的情况下查看指标键。以下示例在 GPU 0 的每个可用后端测量 [Q4_K FFN 升维](benchmarks.md#projection-shapes-and-formats)。
+
+```python
+import aiz
+
+for row in aiz.benchmark(category="projections", gpu=0, metrics=["ffn_up_q4_k"]):
+    print(row["backend"], row["summary"] if row["success"] else row["error"])
+```
+
 ## 选择采集器 {#choose-a-collector}
 
 用 `Metrics` 获取一组相关读数，或仅调用需要的函数，如 `aiz.sample_ram()`。速率采集器按线程维护状态。在两次 `Metrics.sample()` 之间调用 `sample_cpu()` 会改变该线程下次采样的 CPU 基线。返回类型见 [API 参考](python-api.md)。

@@ -1,10 +1,12 @@
 #include "test_framework.h"
+#include "../src/aiz/bench/benchmark_metric.h"
 
 #include <aiz/aiz.h>
 #include <nlohmann/json.hpp>
 
 #include <future>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <thread>
 
@@ -92,4 +94,67 @@ TEST_CASE("SDK filters and cancellation take effect before measurement") {
     return;
   }
   REQUIRE(false);
+}
+
+TEST_CASE("Every CLI metric has a unique filter key accepted by the SDK") {
+  std::set<std::string> keys;
+  for (int i = 0; i < static_cast<int>(aiz::BenchMetric::Count); ++i) {
+    const auto metric = aiz::bench::describe(static_cast<aiz::BenchMetric>(i));
+    const std::string key = metric.key;
+    REQUIRE(!key.empty());
+    REQUIRE(key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos);
+    REQUIRE(keys.insert(key).second);
+  }
+  aiz::BenchmarkFilter filter;
+  filter.device = "cpu";
+  filter.metrics.emplace(keys.begin(), keys.end());
+  for (const auto category : aiz::bench::categories) {
+    filter.category = aiz::bench::categoryKey(category);
+    const auto entries = aiz::listBenchmarks(filter);
+    for (const auto& entry : entries) {
+      REQUIRE(entry.category == filter.category);
+      REQUIRE(keys.count(entry.metric) == 1);
+    }
+    if (category == aiz::BenchCategory::Basic) REQUIRE(entries.size() == 2);
+    if (category == aiz::BenchCategory::Inference) REQUIRE(entries.size() == 4);
+    if (category == aiz::BenchCategory::Memory) REQUIRE(entries.size() == 3);
+    if (aiz::bench::advanced(category)) REQUIRE(entries.empty());
+  }
+}
+
+TEST_CASE("SDK category selection preserves basic defaults and filters before running") {
+  aiz::BenchmarkFilter filter;
+  filter.device = "cpu";
+  auto entries = aiz::listBenchmarks(filter);
+  REQUIRE(entries.size() == 2);
+  REQUIRE(entries.front().category == "basic");
+  filter.category = "INFERENCE";
+  filter.metrics = {{"decode_projection", "DECODE_PROJECTION", "gemv_int4"}};
+  entries = aiz::listBenchmarks(filter);
+  REQUIRE(entries.size() == 1);
+  REQUIRE(entries.front().category == "inference");
+  REQUIRE(entries.front().metric == "decode_projection");
+  filter.category = "memory";
+  REQUIRE(aiz::listBenchmarks(filter).empty());
+  filter.metrics = {{"COPY_32KIB"}};
+  unsigned calls = 0;
+  const auto results = aiz::benchmark(filter, [&](auto current, auto total, const auto&, const auto& metric, const auto&) {
+    REQUIRE(current == 1);
+    REQUIRE(total == 1);
+    REQUIRE(metric == "copy_32kib");
+    ++calls;
+  });
+  REQUIRE(calls == 1);
+  REQUIRE(results.size() == 1);
+  REQUIRE(results.front().category == "memory");
+  REQUIRE(results.front().success);
+  REQUIRE(results.front().value.value() > 0);
+  for (const auto category : {"", "unknown"}) {
+    filter.category = category;
+    bool rejected = false;
+    try { aiz::benchmark(filter, [&](auto&&...) { ++calls; }); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    REQUIRE(rejected);
+    REQUIRE(calls == 1);
+  }
 }

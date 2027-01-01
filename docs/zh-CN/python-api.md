@@ -20,25 +20,28 @@
 ## 基准测试 {#benchmarks}
 
 ```text
-aiz.list_benchmarks(*, device=None, gpu=None, backend=None, metrics=None)
+aiz.list_benchmarks(*, device=None, gpu=None, backend=None, metrics=None, category="basic")
 aiz.benchmark(*, device=None, gpu=None, backend=None, metrics=None,
-              progress=None, report_path=None)
+              category="basic", progress=None, report_path=None)
 ```
 
-`list_benchmarks` 返回由 `BenchmarkInfo` 字典组成的列表。它检查驱动程序和运行时是否可用，不执行测试负载。`benchmark` 返回由 `BenchmarkResult` 字典组成的列表。它依次运行可用的测试，在原生代码中检测设备和测量性能时释放 GIL。默认会尝试运行全部测试，系统负载可能很高。参见 [Python 示例](python.md#run-benchmarks)。
+`list_benchmarks` 返回由 `BenchmarkInfo` 字典组成的列表。它检查驱动程序和运行时是否可用，不执行测试负载。`benchmark` 返回由 `BenchmarkResult` 字典组成的列表。它依次运行可用的测试，在原生代码中检测设备和测量性能时释放 GIL。默认运行基础测试，系统负载可能很高。参见 [Python 示例](python.md#run-benchmarks)。
 
 | 筛选条件 | 可用值 |
 | --- | --- |
 | `device` | `"cpu"` 或 `"gpu"` |
 | `gpu` | 从 0 开始的 AI-Z GPU 索引。指定后自动设置 `device="gpu"`。 |
 | `backend` | `CPU`、`CUDA`、`ROCm`（别名 `hip`）、`OpenCL`、`Vulkan` 或 `oneAPI` |
-| `metrics` | 非空名称序列。CPU 支持 `memory` 和 `matmul`（ONNX Runtime）。GPU 测试取决于后端，包括 `pcie`、`vram_read`、`vram_write`、`vram_copy`、`fp16`、`fp32`、`fp64`、`int8`、`int4`、`gemm_fp16`、`gemm_bf16`、`gemm_int8`。 |
+| `category` | 选择一个[测试类别](benchmarks.md#choose-a-category)，默认为 `basic`。可选值包括 `basic`、`inference`、`memory`、`projections`、`streaming`、`attention`、`blocks`。 |
+| `metrics` | 非空名称序列。在基础测试中，CPU 支持 `memory` 和 `matmul`（ONNX Runtime）。GPU 测试取决于后端，包括 `pcie`、`vram_read`、`vram_write`、`vram_copy`、`fp16`、`fp32`、`fp64`、`int8`、`int4`、`gemm_fp16`、`gemm_bf16`、`gemm_int8`。 |
 
 名称不区分大小写，所有筛选条件同时生效。名称无效或将 `gpu` 与 `device="cpu"` 一起使用会引发 `ValueError`。有效条件没有匹配项时返回 `[]`。
 
-每项包含 `device`（如 `GPU 0`）、硬件名称 `name`、`backend`、后端版本 `version`（如已知）、`metric`、`unit`、`available` 和 `error`。测试结果还包括 `success`、数值 `value`、`tx_gbps`、`emulated`、`workload` 和文本摘要 `summary`。速率单位为 GB/s、GFLOPS 或 GOPS。对于 PCIe，`value` 为接收速率，`tx_gbps` 为发送速率，单位均为 GB/s。其他测试的 `tx_gbps` 为 `None`。比较结果时应确保测试负载一致。测试不可用或失败时返回 `success=False`、`value=None` 和错误信息，后续测试仍会运行。
+每项包含 `device`（如 `GPU 0`）、硬件名称 `name`、`backend`、后端版本 `version`（如已知）、`category`、`metric`、`unit`、`available` 和 `error`。测试结果还包括 `success`、数值 `value`、`tx_gbps`、`emulated`、`workload` 和文本摘要 `summary`。速率单位为 GB/s、GFLOPS 或 GOPS。对于 PCIe，`value` 为接收速率，`tx_gbps` 为发送速率，单位均为 GB/s。其他测试的 `tx_gbps` 为 `None`。比较结果时应确保测试负载一致。测试不可用或失败时返回 `success=False`、`value=None` 和错误信息，后续测试仍会运行。
 
 可选回调 `progress(current, total, device, metric, backend)` 在处理每个选中项前执行，计数从 1 开始，包含不可用的测试。回调抛出异常可停止运行。将 `report_path` 设为新文件路径，即可把选中的结果保存为 HTML，无需重复测试。路径已存在时会引发 `FileExistsError`。
+
+用 `aiz.list_benchmarks(category="streaming")` 返回的 `metric` 键筛选传输测试。属于其他类别的指标不会匹配。矩阵投影的 `value` 是 M = 1 时的速率，上传测试则取实测最快配置的速率。`summary` 包含所有参数组合的结果。
 
 ## CPU、内存和 I/O {#cpu-ram-and-io}
 

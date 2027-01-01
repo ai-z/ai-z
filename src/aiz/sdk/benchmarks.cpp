@@ -11,21 +11,12 @@
 
 namespace aiz {
 namespace {
-// Stable public keys, independent of translated labels and backend names.
-constexpr std::pair<BenchMetric, const char*> metricKeys[] = {
-    {BenchMetric::Pcie, "pcie"}, {BenchMetric::VramRead, "vram_read"},
-    {BenchMetric::VramWrite, "vram_write"}, {BenchMetric::VramCopy, "vram_copy"},
-    {BenchMetric::Fp16, "fp16"}, {BenchMetric::Fp32, "fp32"}, {BenchMetric::Fp64, "fp64"},
-    {BenchMetric::Int8, "int8"}, {BenchMetric::Int4, "int4"},
-    {BenchMetric::MatMul, "matmul"}, {BenchMetric::Memory, "memory"},
-    {BenchMetric::GemmFp16, "gemm_fp16"}, {BenchMetric::GemmBf16, "gemm_bf16"},
-    {BenchMetric::GemmInt8, "gemm_int8"},
-};
-
-const char* metricKey(BenchMetric metric) {
-    for (const auto& [id, key] : metricKeys)
-        if (id == metric) return key;
-    throw std::logic_error("Missing benchmark metric key");
+BenchMetric parseMetric(const std::string& key) {
+    for (int i = 0; i < static_cast<int>(BenchMetric::Count); ++i) {
+        const auto metric = static_cast<BenchMetric>(i);
+        if (key == bench::describe(metric).key) return metric;
+    }
+    throw std::invalid_argument("Unknown benchmark metric: " + key);
 }
 
 std::string lowercase(std::string value) {
@@ -35,6 +26,8 @@ std::string lowercase(std::string value) {
 }
 
 std::vector<bench::DevicePlan> selectTests(const BenchmarkFilter& filter) {
+    const auto category = bench::parseCategory(lowercase(filter.category));
+    if (!category) throw std::invalid_argument("Unknown benchmark category: " + filter.category);
     const auto device = lowercase(filter.device);
     const auto gpu = filter.gpu;
     if (!device.empty() && device != "cpu" && device != "gpu")
@@ -45,22 +38,17 @@ std::vector<bench::DevicePlan> selectTests(const BenchmarkFilter& filter) {
     constexpr std::string_view backends[] = {"cpu", "cuda", "rocm", "oneapi", "vulkan", "opencl"};
     if (!backend.empty() && std::find(std::begin(backends), std::end(backends), backend) == std::end(backends))
         throw std::invalid_argument("Unknown benchmark backend: " + backend);
-    std::vector<std::string> metrics;
+    std::vector<BenchMetric> metrics;
     if (filter.metrics) {
         if (filter.metrics->empty()) throw std::invalid_argument("metrics must contain at least one name");
-        for (const auto& name : *filter.metrics) metrics.push_back(lowercase(name));
-    }
-    for (const auto& metric : metrics) {
-        if (std::none_of(std::begin(metricKeys), std::end(metricKeys),
-                         [&](const auto& entry) { return metric == entry.second; }))
-            throw std::invalid_argument("Unknown benchmark metric: " + metric);
+        for (const auto& name : *filter.metrics) metrics.push_back(parseMetric(lowercase(name)));
     }
 
     // Resolve GPU indices against the full inventory before filtering. A backend
     // can assign different ordinals to the same physical adapters.
     const auto inventory = device == "cpu" || backend == "cpu"
         ? GpuInventory{0, {}} : detectBenchmarkGpus();
-    auto devices = bench::catalog(inventory, hw::cpuIdentity().name);
+    auto devices = bench::catalog(inventory, hw::cpuIdentity().name, *category);
     std::erase_if(devices, [&](const bench::DevicePlan& plan) {
         const bool cpu = plan.kind == bench::DevicePlan::Kind::Cpu;
         if (gpu) return cpu || plan.index != *gpu;
@@ -69,8 +57,7 @@ std::vector<bench::DevicePlan> selectTests(const BenchmarkFilter& filter) {
     for (auto& plan : devices) {
         std::erase_if(plan.tests, [&](const BenchSpec& spec) {
             if (!backend.empty() && backend != lowercase(spec.backend)) return true;
-            return !metrics.empty() &&
-                   std::find(metrics.begin(), metrics.end(), metricKey(spec.metric)) == metrics.end();
+            return !metrics.empty() && std::find(metrics.begin(), metrics.end(), spec.metric) == metrics.end();
         });
     }
     return devices;
@@ -78,8 +65,9 @@ std::vector<bench::DevicePlan> selectTests(const BenchmarkFilter& filter) {
 
 
 BenchmarkInfo info(const std::string& device, const std::string& name, const BenchMeasurement& m) {
-    BenchmarkInfo row{device, name, m.backend, m.version, metricKey(m.metric),
-                      bench::describe(m.metric).unit(), m.available, {}};
+    const auto metric = bench::describe(m.metric);
+    BenchmarkInfo row{device, name, m.backend, m.version, metric.key, metric.unit(), m.available, {},
+                      std::string(bench::categoryKey(metric.category))};
     if (!m.outcome.ok) {
         row.error = m.outcome.summary;
         if (row.error->empty()) row.error = m.available ? "Benchmark failed" : "Unavailable";
@@ -96,7 +84,7 @@ void visitTests(const BenchmarkFilter& filter, const BenchmarkProgress& progress
         const auto label = plan.kind == bench::DevicePlan::Kind::Cpu ? "CPU" : "GPU " + std::to_string(plan.index);
         for (const auto& spec : plan.tests) {
             ++current;
-            if (progress) progress(current, total, label, metricKey(spec.metric), spec.backend);
+            if (progress) progress(current, total, label, bench::describe(spec.metric).key, spec.backend);
             visit(label, plan.name, spec);
         }
     }
