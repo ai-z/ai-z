@@ -16,6 +16,7 @@ class BenchmarkInfo(TypedDict):
     name: str
     backend: str
     version: str
+    category: str
     metric: str
     unit: str
     available: bool
@@ -35,7 +36,10 @@ class BenchmarkResult(BenchmarkInfo):
 
 def _filters(
     device: Optional[str], gpu: Optional[int], backend: Optional[str], metrics: Optional[Sequence[str]],
-) -> tuple[str, Optional[int], str, Optional[list[str]]]:
+    category: str,
+) -> tuple[str, Optional[int], str, Optional[list[str]], str]:
+    if not isinstance(category, str) or not category:
+        raise ValueError("category must be a benchmark category name")
     if device is not None and (not isinstance(device, str) or not device):
         raise ValueError("device must be 'cpu' or 'gpu'")
     if gpu is not None and (type(gpu) is not int or not 0 <= gpu <= 0xFFFFFFFF):
@@ -47,7 +51,7 @@ def _filters(
             raise ValueError("metrics must be a non-empty sequence of metric names")
         if any(not isinstance(key, str) for key in metrics):
             raise ValueError("each metric must be a string")
-    return device or "", gpu, backend or "", list(metrics) if metrics is not None else None
+    return device or "", gpu, backend or "", list(metrics) if metrics is not None else None, category
 
 
 def list_benchmarks(
@@ -56,13 +60,15 @@ def list_benchmarks(
     gpu: Optional[int] = None,
     backend: Optional[str] = None,
     metrics: Optional[Sequence[str]] = None,
+    category: str = "basic",
 ) -> list[BenchmarkInfo]:
     """Check benchmark availability without running workloads.
 
+    Choose basic, inference, memory, projections, streaming, attention or blocks.
     Accepts the same filters as benchmark(). Unavailable entries include a reason
     in error. A valid selection with no matching catalog entries returns [].
     """
-    return _benchmarks(*_filters(device, gpu, backend, metrics), False, None, None)
+    return _benchmarks(*_filters(device, gpu, backend, metrics, category), False, None, None)
 
 
 def benchmark(
@@ -71,12 +77,13 @@ def benchmark(
     gpu: Optional[int] = None,
     backend: Optional[str] = None,
     metrics: Optional[Sequence[str]] = None,
+    category: str = "basic",
     progress: Optional[Callable[[int, int, str, str, str], None]] = None,
     report_path: Optional[Union[str, os.PathLike[str]]] = None,
 ) -> list[BenchmarkResult]:
     """Run selected benchmarks sequentially and return JSON-compatible records.
 
-    With no filters, run the full suite. Select device='cpu' or 'gpu', a zero-based
+    Run one category (default basic). Select device='cpu' or 'gpu', a zero-based
     GPU index, a backend or metric names from list_benchmarks(). Names ignore case.
     Unavailable and failed entries have success=False and an error message.
 
@@ -84,7 +91,7 @@ def benchmark(
     supplied. Counts start at 1 and include unavailable entries. Raising stops
     the run. Set report_path to create a new HTML file from the same results.
     """
-    filters = _filters(device, gpu, backend, metrics)
+    filters = _filters(device, gpu, backend, metrics, category)
     if progress is not None and not callable(progress):
         raise TypeError("progress must be callable")
     path = Path(report_path) if report_path is not None else None

@@ -71,6 +71,7 @@ add_executable(ai-z-tests
   test_version.cpp
   test_snapshot.cpp
   test_gpu_compute.cpp
+  test_llm_suites.cpp
   test_nvidia_specs.cpp
   test_nvidia_counters.cpp
   test_intel_eu.cpp

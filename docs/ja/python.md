@@ -139,6 +139,15 @@ print(json.dumps(results, indent=2, allow_nan=False))
 
 インデックス 0 の GPU が AMD 製なら、`aiz.benchmark(gpu=0, backend="hip", metrics=["fp32", "vram_read"])` でテストを指定できます。測定値を使う前に `success` を確認してください。進捗コールバック、HTML レポート、単位については[ベンチマーク API](python-api.md#benchmarks)を参照してください。
 
+`aiz.list_benchmarks(category="projections")` で負荷をかけずに指標のキーを確認できます。この例は GPU 0 の利用可能な各バックエンドで [Q4_K の FFN 拡張](benchmarks.md#projection-shapes-and-formats) を測ります。
+
+```python
+import aiz
+
+for row in aiz.benchmark(category="projections", gpu=0, metrics=["ffn_up_q4_k"]):
+    print(row["backend"], row["summary"] if row["success"] else row["error"])
+```
+
 ## コレクターの選択 {#choose-a-collector}
 
 関連する値は `Metrics` でまとめて取得できます。`aiz.sample_ram()` など必要な関数だけを呼ぶこともできます。速度の測定状態はスレッドごとに保持されます。2 回の `Metrics.sample()` の間に `sample_cpu()` を呼ぶと、そのスレッドの次回の CPU 基準値が変わります。戻り値の型は [API リファレンス](python-api.md)をご覧ください。

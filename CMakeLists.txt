@@ -142,6 +142,9 @@ set(AI_Z_CORE_SOURCES
   src/aiz/metrics/npu_info.cpp
   src/aiz/bench/bench_stub.cpp
   src/aiz/bench/gpu_benchmarks.cpp
+  src/aiz/bench/llm_suites.cpp
+  src/aiz/bench/llm_streaming.cpp
+  src/aiz/bench/llm_decoder.cpp
   src/aiz/bench/gpu_devices.cpp
   src/aiz/bench/report.cpp
   src/aiz/bench/pcie_bandwidth_cuda_pergpu.cpp

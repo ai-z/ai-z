@@ -108,12 +108,38 @@ TEST_CASE("Benchmark categories own their measurements and arrow keys follow pan
   REQUIRE(ui.view.canExport());
   ui.key(Command::NextSection);
   ui.key(Command::Down);
-  ui.key(Command::Down);
   REQUIRE(ui.view.category == BenchCategory::Memory);
   REQUIRE(!ui.view.canExport());
   ui.key(Command::Up);
   REQUIRE(ui.view.canExport());
   REQUIRE(ui.view.selected.device == 1);
+}
+
+TEST_CASE("Advanced categories keep their full sweep in CLI and report output") {
+  ScreenTest ui(true);
+  auto& gpu = ui.view.devices.front();
+  gpu.category = BenchCategory::Projections;
+  auto& projection = add(gpu, BenchMetric::FfnUpQ4, "OpenCL");
+  projection.perform = [] {
+    return BenchResult{true, "100 GFLOPS (M=1 decode\nM=512 prefill)", 100, {}, false, "4096 x 11008"};
+  };
+  ui.key(Command::Down);
+  ui.key(Command::Down);
+  ui.key(Command::Down);
+  REQUIRE(ui.view.category == BenchCategory::Projections);
+  ncurses::benchRun(ui.worker, ui.view, true);
+  ui.worker.join();
+  REQUIRE(projection.calls == 1);
+  REQUIRE(benchmarkResultsText(ui.view, 80).find(L"M=1 decode\n  M=512 prefill") != std::wstring::npos);
+  const BenchMeasurement measurement{BenchMetric::FfnUpQ4, "OpenCL", "3.0", true, *gpu.tests.front().result};
+  const auto html = bench::renderReport({{"FFN", false, measurement.displayText(), measurement}}, {}, 1);
+  REQUIRE(html.find("data-category=\"projections\"") != std::string::npos);
+  REQUIRE(html.find("M=512 prefill") != std::string::npos);
+  for (auto category : {BenchCategory::Streaming, BenchCategory::Attention, BenchCategory::Blocks, BenchCategory::Blocks}) {
+    ui.key(Command::Down);
+    REQUIRE(ui.view.category == category);
+    REQUIRE(!ui.view.canExport());
+  }
 }
 
 TEST_CASE("Finishing benchmark discovery selects a test in the current category") {

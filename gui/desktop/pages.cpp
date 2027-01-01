@@ -136,8 +136,17 @@ Json benchmarks(Json& header, const TuiState& state) {
   auto out = group();
   auto categories = group("toolbar");
   for (auto category : bench::categories) {
+    if (category == BenchCategory::Projections) {
+      add(out, std::move(categories));
+      categories = group("toolbar");
+    }
     std::string name = category == BenchCategory::Basic ? "Basic tests" :
-                       category == BenchCategory::Inference ? "Inference shapes" : "Memory scaling";
+                       category == BenchCategory::Inference ? "Inference shapes" :
+                       category == BenchCategory::Projections ? "Projections" :
+                       category == BenchCategory::Streaming ? "Streaming" :
+                       category == BenchCategory::Attention ? "KV attention" :
+                       category == BenchCategory::Blocks ? "Decoder blocks" :
+                       "Memory scaling";
     tool(categories, (category == b.category ? "✓ " : "") + name, "category " + std::string(bench::categoryKey(category)));
   }
   if (!b.active) {

@@ -127,6 +127,13 @@ public sealed partial class MainWindow
             BenchCategories.SelectedIndex = 2;
             if (benchmarkCategory != "memory" || !BenchmarkWorkload.Text.Contains("KiB"))
                 throw new InvalidOperationException("Memory category did not select its workloads");
+            string[] suites = ["projections", "streaming", "attention", "blocks"];
+            for (int index = 0; index < suites.Length; ++index)
+            {
+                BenchCategories.SelectedIndex = 3 + index;
+                if (benchmarkCategory != suites[index] || string.IsNullOrWhiteSpace(BenchmarkWorkload.Text))
+                    throw new InvalidOperationException($"Missing {suites[index]} workloads");
+            }
             BenchCategories.SelectedIndex = 0;
             if (!string.IsNullOrEmpty(report))
             {

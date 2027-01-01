@@ -45,7 +45,7 @@ static void printHelp(std::ostream& os) {
         "Usage:\n"
         "  ai-z [--debug] [--view FILE] [--lang <tag>]\n"
         "  ai-z dmon [options]\n"
-        "  ai-z benchmark [--lang <tag>] [--category basic|inference|memory]\n"
+        "  ai-z benchmark [--lang <tag>] [--category basic|inference|memory|projections|streaming|attention|blocks]\n"
         "  ai-z (--help | -h | --version | --hardware | --bench-report)\n"
         "  ai-z --snapshot [--format json] [--snapshot-loop [MS]]\n"
         "\n"

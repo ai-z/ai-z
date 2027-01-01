@@ -26,7 +26,7 @@ public:
   virtual std::string unavailableReason() const { return {}; }
 };
 
-enum class BenchCategory { Basic, Inference, Memory };
+enum class BenchCategory { Basic, Inference, Memory, Projections, Streaming, Attention, Blocks };
 enum class BenchMetric {
   Pcie, VramRead, VramWrite, VramCopy, Fp16, Fp32, Fp64, Int8, Int4, MatMul, Memory,
   GemmFp16, GemmBf16, GemmInt8, DecodeProjection, PrefillProjection,
@@ -35,7 +35,19 @@ enum class BenchMetric {
   LargePrefill, Prefill75, Prefill50, Prefill25, StreamedPrefill, OverlapPrefill,
   ResidentLayers, StreamedLayers, CpuOneLayer, CpuTwoLayers, GemvInt4, GemvInt8,
   Attention4K, Attention16K, Attention32K, Attention128K,
-  Fp16Prefill, StreamedFp16Prefill, OverlapFp16Prefill
+  Fp16Prefill, StreamedFp16Prefill, OverlapFp16Prefill,
+  FfnUpHalf, FfnUpBfloat, FfnUpQ8, FfnUpQ4,
+  FfnDownHalf, FfnDownBfloat, FfnDownQ8, FfnDownQ4,
+  QueryHalf, QueryBfloat, QueryQ8, QueryQ4,
+  KeyValueHalf, KeyValueBfloat, KeyValueQ8, KeyValueQ4,
+  TuneDecode, TuneDecodePinned, TunePrefill, TunePrefillPinned,
+  Split1, Split2, Split4, Split8,
+  Mha, Mqa, Gqa, Gqa16,
+  Gqa32, Gqa128, GqaBatch, GqaPaged,
+  GqaOffload, GqaCausal, GqaCausal512,
+  SmallLocal, SmallFfn, SmallStream, MediumLocal,
+  MediumFfn, MediumStream,
+  Count
 };
 
 struct BenchSpec {

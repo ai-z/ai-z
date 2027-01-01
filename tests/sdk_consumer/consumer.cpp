@@ -45,4 +45,10 @@ int main() {
     require(error.code() == std::errc::file_exists, "unexpected report error");
   }
   std::filesystem::remove(path);
+  require(results.front().category == "basic", "default benchmark category");
+  filter.category = "memory";
+  filter.metrics = {{"copy_32kib"}};
+  const auto copy = aiz::benchmark(filter);
+  require(copy.size() == 1 && copy.front().category == "memory" && copy.front().success,
+          "memory category benchmark");
 }

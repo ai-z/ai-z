@@ -1,7 +1,9 @@
 #include "gpu_benchmarks.h"
+#include "benchmark_metric.h"
 #include "gpu_devices.h"
 
 #include <aiz/metrics/gpu_sampler.h>
+#include <algorithm>
 
 namespace aiz {
 #ifdef AI_Z_HAS_LEVEL_ZERO_BENCH
@@ -40,6 +42,12 @@ GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, B
 #if defined(AI_Z_HAS_HIP)
   if (device && target.vendor == GpuVendor::Amd) tests = makeHipBenchmarks(device->pciSlotName, category);
 #endif
+  if (bench::advanced(category)) {
+    for (auto metric : bench::nativeMetrics(category))
+      tests.push_back({metric, "OpenCL", makeOpenClCompute(cl, metric), clVersion});
+    std::stable_sort(tests.begin(), tests.end(), [](const auto& a, const auto& b) { return a.metric < b.metric; });
+    return tests;
+  }
   if (category == BenchCategory::Inference) {
     // Keep implementations of each metric adjacent for the table renderer.
     GpuBenchmarks paired;
@@ -89,6 +97,7 @@ std::vector<bench::DevicePlan> bench::catalog(const GpuInventory& inventory, std
     devices.push_back({DevicePlan::Kind::Gpu, i, std::move(gpu.name),
                        makeGpuBenchmarks(i, inventory, category)});
   }
+  if (advanced(category)) return devices;
   if (cpuName.empty()) cpuName = "unknown";
   auto& cpu = devices.emplace_back(DevicePlan{DevicePlan::Kind::Cpu, 0, std::move(cpuName), {}});
   if (category == BenchCategory::Basic) {

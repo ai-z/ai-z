@@ -2,6 +2,10 @@
 #include "gpu_memory.h"
 #include "gpu_matrix.h"
 #include "gpu_memory_kernel.h"
+#include "llm_suites.h"
+#include <map>
+#include <stdexcept>
+#include "llm_kernels.h"
 #include "native_inference.h"
 #include "native_inference_kernel.h"
 #include "gpu_identity.h"
@@ -171,6 +175,9 @@ struct Hip {
       return hipHostMallocFn && hipHostFreeFn && hipMemcpyAsyncFn && hipStreamSynchronizeFn && hipDeviceGetAttributeFn;
     if (!hipEventCreateFn || !hipEventRecordFn || !hipEventSynchronizeFn ||
         !hipEventElapsedTimeFn || !hipEventDestroyFn) return false;
+    if (bench::advanced(bench::describe(test).category) &&
+        (!hipStreamCreateWithFlagsFn || !hipStreamDestroyFn || !hipStreamSynchronizeFn ||
+         !hipMemcpyAsyncFn || !hipDeviceGetAttributeFn)) return false;
     if (bench::inference(test)) {
       if (!hipStreamSynchronizeFn || !hipDeviceGetAttributeFn) return false;
       if (!bench::gemvBits(test) && !bench::attentionTokens(test)) {
@@ -342,12 +349,13 @@ struct Run {
 
   bool emulated = false;
 
-  hipFunction_t compile(const char* entry, std::optional<BenchMetric> test = std::nullopt) {
+  hipFunction_t compile(const char* entry, std::optional<BenchMetric> test = std::nullopt,
+                        const char* custom = bench::nativeInferenceKernel) {
     // HIPRTC targets the current device, selected with hipSetDevice below.
     const bool memory = test && vram::isMemory(*test);
     const auto mode = test ? std::string("-D") + bench::metricName(*test) : std::string{};
     const char* options[] = {mode.c_str(), "-DEMULATE"};
-    const auto source = !test ? bench::nativeInferenceKernel : memory ? vram::kernel : kernel;
+    const auto source = !test ? custom : memory ? vram::kernel : kernel;
     const auto build = [&] {
       if (hip.hiprtcCreateProgramFn(&program, source, "aiz.hip", 0, nullptr, nullptr) != HIPRTC_SUCCESS)
         throw std::runtime_error("Cannot create HIPRTC program");
@@ -569,6 +577,58 @@ struct Run {
   }
 };
 
+// Keep compute and host uploads independent even when the HIP default stream
+// synchronizes with other work. The copy worker explicitly selects this GPU.
+struct HipSuites final : bench::llm::Device {
+  Run& r;
+  const Hip& hip;
+  int index;
+  std::vector<void*> memory;
+  std::map<std::string, hipFunction_t> functions;
+  hipStream_t compute{}, transfer{};
+  void* host{};
+
+  HipSuites(Run& run, int ordinal) : r(run), hip(r.hip), index(ordinal) {}
+  ~HipSuites() override {
+    for (auto stream : {compute, transfer}) if (stream) {
+      hip.hipStreamSynchronizeFn(stream);
+      hip.hipStreamDestroyFn(stream);
+    }
+    if (host) hip.hipHostFreeFn(host);
+    for (auto ptr : memory) if (ptr) hip.hipFreeFn(ptr);
+  }
+  BenchResult run(BenchMetric metric) {
+    hip.check(hip.hipStreamCreateWithFlagsFn(&compute, 1));
+    hip.check(hip.hipStreamCreateWithFlagsFn(&transfer, 1));
+    functions["linear"] = r.compile("linear", std::nullopt, bench::llm::kernels);
+    return bench::llm::run(*this, metric);
+  }
+  void* allocate(std::size_t bytes) override {
+    memory.push_back(nullptr);
+    r.alloc(memory.back(), bytes);
+    return memory.back();
+  }
+  void* pin(std::size_t bytes) override {
+    hip.check(hip.hipHostMallocFn(&host, bytes, 0));
+    return host;
+  }
+  void upload(void* dst, const void* src, std::size_t bytes) override {
+    hip.check(hip.hipSetDeviceFn(index));
+    hip.check(hip.hipMemcpyAsyncFn(dst, src, bytes, hipMemcpyHostToDevice, transfer));
+    hip.check(hip.hipStreamSynchronizeFn(transfer));
+  }
+  void read(void* dst, void* src, std::size_t bytes) override { r.download(dst, src, bytes); }
+  void launch(const char* name, unsigned groups, std::initializer_list<bench::llm::Arg> args) override {
+    auto& fn = functions[name];
+    if (!fn) hip.check(hip.hipModuleGetFunctionFn(&fn, r.module, name));
+    std::array<void*, 16> values{};
+    unsigned i = 0;
+    for (const auto& arg : args) values.at(i++) = const_cast<void*>(arg.data());
+    hip.check(hip.hipModuleLaunchKernelFn(fn, groups, 1, 1, 128, 1, 1, 0, compute, values.data(), nullptr));
+    hip.check(hip.hipStreamSynchronizeFn(compute));
+  }
+};
+
 class HipBenchmark final : public IBenchmark {
   const Hip& hip;
   BenchMetric test_;
@@ -584,10 +644,12 @@ public:
     else if (blas && !hip.blas().ready) unavailable_ = "rocBLAS unavailable";
     else if (test != BenchMetric::Pcie && !blas && !hip.libs.rtc) unavailable_ = "HIP compiler (libhiprtc) missing";
     else if (!hip.available(test)) unavailable_ = "Required HIP functions missing";
-    else if (test == BenchMetric::Pcie || bench::inference(test)) {
+    else if (test == BenchMetric::Pcie || bench::inference(test) || bench::advanced(bench::describe(test).category)) {
       int integrated = 0;
       if (hip.hipDeviceGetAttributeFn(&integrated, hipDeviceAttributeIntegrated, static_cast<int>(index)) != hipSuccess)
         unavailable_ = "Cannot determine HIP memory type";
+      else if (bench::advanced(bench::describe(test).category))
+        unavailable_ = bench::llm::unavailable(test, !integrated, SIZE_MAX, hip.hipHostMallocFn && hip.hipHostFreeFn);
       else if (bench::inference(test)) unavailable_ = bench::inferenceMemoryUnavailable(test, integrated, SIZE_MAX);
       else if (integrated) unavailable_ = "Integrated GPU shares host memory";
     }
@@ -597,7 +659,7 @@ public:
     if (test_ == BenchMetric::Pcie) return "ROCm HIP host transfer";
     if (bench::matrix::isGemm(test_)) return std::string("ROCm HIP rocBLAS ") + bench::metricName(test_);
     auto title = std::string("ROCm HIP ") + bench::metricName(test_);
-    if (bench::inference(test_)) return title;
+    if (bench::inference(test_) || bench::advanced(bench::describe(test_).category)) return title;
     if (!vram::isMemory(test_)) title += bench::integer(test_) ? " dot" : " FMA";
     return title;
   }
@@ -610,6 +672,7 @@ public:
       Run run{hip};
       hip.check(hip.hipGetDeviceFn(&run.previous));
       hip.check(hip.hipSetDeviceFn(static_cast<int>(index_)));
+      if (bench::advanced(bench::describe(test_).category)) return HipSuites(run, static_cast<int>(index_)).run(test_);
       if (bench::inference(test_)) return bench::nativeInference(run, test_);
       if (bench::matrix::isGemm(test_)) return run.gemm(test_);
       if (vram::isMemory(test_)) return run.memory(test_);

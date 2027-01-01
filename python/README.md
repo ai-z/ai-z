@@ -64,7 +64,16 @@ results = aiz.benchmark(device="cpu", metrics=["memory"])
 print(json.dumps(results, indent=2, allow_nan=False))
 ```
 
-Call `aiz.benchmark()` for the full suite. Both functions accept `device`, `gpu`, `backend` and `metrics` filters. For example, `aiz.benchmark(gpu=0, backend="hip", metrics=["fp32"])` selects FP32 on GPU 0 through ROCm. Check each result’s `success` and `error` before using `value` and `unit`. Pass `progress=print` for updates or `report_path="results.html"` to create a new report.
+Both functions default to the `basic` category. Select `inference`, `memory`, `projections`, `streaming`, `attention` or `blocks` with `category`. Use `aiz.list_benchmarks(category="projections")` to discover metric keys. For a projection sweep, `value` gives single-row GFLOPS and `summary` includes the other row counts.
+
+```python
+import aiz
+
+for row in aiz.benchmark(category="projections", gpu=0, metrics=["ffn_up_q4_k"]):
+    print(row["backend"], row["summary"] if row["success"] else row["error"])
+```
+
+Narrow a category with `device`, `gpu`, `backend` and `metrics` filters. For example, `aiz.benchmark(gpu=0, backend="hip", metrics=["fp32"])` selects FP32 on GPU 0 through ROCm. Check each result’s `success` and `error` before using `value` and `unit`. Pass `progress=print` for updates or `report_path="results.html"` to create a new report.
 
 ## Explore the API
 

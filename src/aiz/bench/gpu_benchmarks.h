@@ -39,6 +39,25 @@ inline std::span<const BenchMetric> nativeMetrics(BenchCategory category) {
     BenchMetric::Fp16, BenchMetric::Fp32, BenchMetric::Fp64, BenchMetric::Int8, BenchMetric::Int4,
     BenchMetric::GemmFp16, BenchMetric::GemmBf16, BenchMetric::GemmInt8};
   if (category == BenchCategory::Inference) return inferenceMetrics;
+  static constexpr std::array projections{
+    BenchMetric::FfnUpHalf, BenchMetric::FfnUpBfloat, BenchMetric::FfnUpQ8, BenchMetric::FfnUpQ4,
+    BenchMetric::FfnDownHalf, BenchMetric::FfnDownBfloat, BenchMetric::FfnDownQ8, BenchMetric::FfnDownQ4,
+    BenchMetric::QueryHalf, BenchMetric::QueryBfloat, BenchMetric::QueryQ8, BenchMetric::QueryQ4,
+    BenchMetric::KeyValueHalf, BenchMetric::KeyValueBfloat, BenchMetric::KeyValueQ8, BenchMetric::KeyValueQ4};
+  if (category == BenchCategory::Projections) return projections;
+  static constexpr std::array streaming{
+    BenchMetric::TuneDecode, BenchMetric::TuneDecodePinned, BenchMetric::TunePrefill, BenchMetric::TunePrefillPinned,
+    BenchMetric::Split1, BenchMetric::Split2, BenchMetric::Split4, BenchMetric::Split8};
+  if (category == BenchCategory::Streaming) return streaming;
+  static constexpr std::array attention{
+    BenchMetric::Mha, BenchMetric::Mqa, BenchMetric::Gqa, BenchMetric::Gqa16,
+    BenchMetric::Gqa32, BenchMetric::Gqa128, BenchMetric::GqaBatch, BenchMetric::GqaPaged,
+    BenchMetric::GqaOffload, BenchMetric::GqaCausal, BenchMetric::GqaCausal512};
+  if (category == BenchCategory::Attention) return attention;
+  static constexpr std::array blocks{
+    BenchMetric::SmallLocal, BenchMetric::SmallFfn, BenchMetric::SmallStream, BenchMetric::MediumLocal,
+    BenchMetric::MediumFfn, BenchMetric::MediumStream};
+  if (category == BenchCategory::Blocks) return blocks;
   return basic;
 }
 

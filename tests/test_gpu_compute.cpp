@@ -792,6 +792,29 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM, PCIe and inference checks") {
     if (const auto* required = std::getenv("AI_Z_TEST_GPU_INFERENCE"); required && std::string_view(required) == "1")
       REQUIRE(measurements == (requested == "OpenCL" ? 24u : 27u));
   }
+  if (const auto* required = std::getenv("AI_Z_TEST_GPU_LLM"); required && std::string_view(required) == "1") {
+    unsigned count = 0;
+    for (auto category : {BenchCategory::Projections, BenchCategory::Streaming, BenchCategory::Attention,
+                          BenchCategory::Blocks}) {
+      for (const auto& test : makeGpuBenchmarks(index, inventory, category)) {
+        if (test.backend != requested) continue;
+        REQUIRE(test.benchmark->isAvailable());
+        const auto result = test.benchmark->run();
+        REQUIRE(result.ok);
+        REQUIRE(result.rate.value() > 0);
+        REQUIRE(std::isfinite(result.rate.value()));
+        REQUIRE(result.workload.find("host elapsed") != std::string::npos);
+        REQUIRE(result.summary.find("spread") != std::string::npos);
+        if (category == BenchCategory::Projections) {
+          REQUIRE(result.summary.find("M=512") != std::string::npos);
+          REQUIRE(result.summary.find("p95") != std::string::npos);
+        }
+        if (category == BenchCategory::Blocks) REQUIRE(result.summary.find("ms/block") != std::string::npos);
+        ++count;
+      }
+    }
+    REQUIRE(count == 41);
+  }
   if (const char* requireMatrix = std::getenv("AI_Z_TEST_GPU_MATRIX");
       requireMatrix && std::string_view(requireMatrix) == "1") REQUIRE(matrices == 3);
   if (const char* requireDot = std::getenv("AI_Z_TEST_GPU_NATIVE_INT8");
