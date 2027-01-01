@@ -5,6 +5,7 @@
 #include "../src/aiz/bench/gpu_memory.h"
 #include "../src/aiz/bench/gpu_identity.h"
 #include "../src/aiz/bench/gpu_matrix.h"
+#include "../src/aiz/bench/matmul_workload.h"
 #include "../src/aiz/bench/transfer_check.h"
 
 #include <algorithm>
@@ -436,7 +437,92 @@ TEST_CASE("PCIe checks detect missing pages and incomplete transfers") {
   REQUIRE(!bench::verifyTransfer(large.data(), large.size()));
 }
 
-TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
+TEST_CASE("Inference pairs use identical GPU work with a bounded streaming buffer") {
+  using namespace bench;
+  const LinuxGpuDevice device{.pciSlotName = "0000:ab:00.0", .vendor = GpuVendor::Intel, .name = "Test GPU"};
+  const auto devices = catalog({0, {device}}, "Test CPU", BenchCategory::Inference);
+  REQUIRE(devices.size() == 2);
+  REQUIRE(devices[0].tests.size() == 8);
+  REQUIRE(devices[1].tests.size() == 4);
+  for (const auto& entry : devices) {
+    for (const auto& test : entry.tests) {
+      REQUIRE(describe(test.metric).category == BenchCategory::Inference);
+      REQUIRE(test.benchmark);
+      const auto plan = matMulPlan(test.metric);
+      if (entry.kind == DevicePlan::Kind::Cpu) {
+        REQUIRE(!plan.streamed);
+        REQUIRE(plan.layers == 1);
+      } else REQUIRE(test.backend == "OpenCL");
+    }
+  }
+
+  for (auto [local, streamed] : {std::pair{BenchMetric::LargeDecode, BenchMetric::StreamedDecode},
+                                 std::pair{BenchMetric::LargePrefill, BenchMetric::StreamedPrefill},
+                                 std::pair{BenchMetric::ResidentLayers, BenchMetric::StreamedLayers}}) {
+    const auto resident = matMulPlan(local);
+    const auto stream = matMulPlan(streamed);
+    REQUIRE(stream.depth == 4096);
+    REQUIRE(stream.cols == 4096);
+    REQUIRE(stream.rows == (local == BenchMetric::LargePrefill ? 128u : 1u));
+    REQUIRE(stream.layers == (local == BenchMetric::ResidentLayers ? 3u : 1u));
+    REQUIRE(stream.deviceWeightBytes() == (stream.layers == 1 ? 8u : 64u) * 1024 * 1024);
+    REQUIRE(resident.deviceWeightBytes() == stream.weightBytes());
+    REQUIRE(stream.deviceWeightBytes() * stream.steps() == stream.weightBytes());
+    REQUIRE(resident.steps() == stream.steps());
+    REQUIRE(resident.outputSize() == stream.outputSize());
+    for (unsigned step = 0; step < stream.steps(); ++step) {
+      const auto src = resident.offsets(step);
+      const auto dst = stream.offsets(step);
+      REQUIRE(dst.hostWeight == step * stream.deviceWeightBytes() / sizeof(float));
+      REQUIRE(src.deviceWeight == dst.hostWeight);
+      REQUIRE(dst.deviceWeight == 0);
+      REQUIRE(src.input == dst.input);
+      REQUIRE(src.output == dst.output);
+      if (stream.layers == 1) {
+        REQUIRE(dst.input == 0);
+        REQUIRE(dst.output == stream.rows * stream.depth + step * 512);
+      } else {
+        REQUIRE(dst.input == step * stream.depth);
+        REQUIRE(dst.output == dst.input + stream.depth);
+      }
+    }
+  }
+}
+
+TEST_CASE("Projection verification detects missing tiles, stale layers and invalid timings") {
+  // Exercise the same offsets and transposed packing on small CPU fixtures.
+  for (const auto plan : {bench::MatMulPlan{4, 64, 128, 1, 4, true}, bench::MatMulPlan{1, 64, 64, 3, 1, true}}) {
+    const bench::MatMulWorkload work(plan, true);
+    std::vector<float> data(work.a.size() + plan.outputSize());
+    std::copy(work.a.begin(), work.a.end(), data.begin());
+    for (unsigned step = 0; step < plan.steps(); ++step) {
+      const auto offsets = plan.offsets(step);
+      for (unsigned row = 0; row < plan.rows; ++row)
+        for (unsigned col = 0; col < plan.tileCols(); ++col)
+          for (unsigned k = 0; k < plan.depth; ++k)
+            data[offsets.output + row * plan.cols + col] += data[offsets.input + row * plan.depth + k] *
+                work.b[offsets.hostWeight + col * plan.depth + k];
+    }
+    const auto* output = data.data() + work.a.size();
+    REQUIRE(work.verified(output));
+    for (unsigned step = 0; step < plan.steps(); ++step) {
+      auto& value = data[plan.offsets(step).output + plan.tileCols() - 1];
+      const auto saved = value;
+      value = std::numeric_limits<float>::quiet_NaN();
+      REQUIRE(!work.verified(output));
+      value = saved;
+    }
+    const auto result = work.result({0.001, 1}, "test");
+    REQUIRE(result.ok);
+    REQUIRE(result.rate == 2.0 * plan.rows * plan.depth * plan.cols * plan.layers / 0.001 / 1e9);
+    REQUIRE(result.summary.find(plan.layers > 1 ? "us/chain" : "us/projection") != std::string::npos);
+    REQUIRE(result.workload.find("uploads") != std::string::npos);
+    REQUIRE(!work.result({0, 1}, "test").ok);
+    REQUIRE(!work.result({0.001, 0}, "test").ok);
+  }
+}
+
+TEST_CASE("Opt-in GPU arithmetic, VRAM, PCIe and inference checks") {
   // AI_Z_TEST_GPU_BACKEND=CUDA, ROCm, oneAPI, Vulkan or OpenCL. Required metrics include
   // packed fallbacks. FP64 can be unsupported on a real device.
   const char* backend = std::getenv("AI_Z_TEST_GPU_BACKEND");
@@ -486,6 +572,17 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM and PCIe bandwidth checks") {
     }
   }
   REQUIRE(ran >= 7);
+  if (std::string_view(backend) == "OpenCL") {
+    for (const auto& test : makeGpuBenchmarks(index, inventory, BenchCategory::Inference)) {
+      if (!test.benchmark->isAvailable()) continue;
+      const auto result = test.benchmark->run();
+      REQUIRE(result.ok);
+      REQUIRE(result.rate.value() > 0);
+      REQUIRE(std::isfinite(result.rate.value()));
+      const auto timer = bench::matMulPlan(test.metric).steps() > 1 ? "host elapsed" : "device-timed";
+      REQUIRE(result.workload.find(timer) != std::string::npos);
+    }
+  }
   if (const char* requireMatrix = std::getenv("AI_Z_TEST_GPU_MATRIX");
       requireMatrix && std::string_view(requireMatrix) == "1") REQUIRE(matrices == 3);
   if (const char* requireDot = std::getenv("AI_Z_TEST_GPU_NATIVE_INT8");

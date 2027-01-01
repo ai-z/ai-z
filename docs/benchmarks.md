@@ -13,10 +13,24 @@ The page opens on **Basic tests**. Use **↑/↓** in the left pane to choose a 
 | Category | Workloads |
 | --- | --- |
 | Basic tests | The original arithmetic, GEMM, VRAM, host-transfer and CPU tests. |
-| Inference shapes | FP32 projections with 1 token row (decode) and 128 rows (prefill), both using a 1024 × 2048 weight matrix. Runs on OpenCL GPUs and on CPUs with ONNX Runtime. Results show GFLOPS and details include microseconds per projection. |
+| Inference shapes | FP32 decode (1 token row) and prefill (128 rows) with 1024 × 2048 or 4096 × 4096 weights on OpenCL GPUs and ONNX Runtime CPUs. OpenCL also tests weight streaming and three dependent layers. |
 | Memory scaling | OpenCL GPU uploads and downloads at 4 KiB, 1 MiB and 64 MiB. Single-threaded CPU copies at 32 KiB, 1 MiB and 32 MiB per buffer count bytes read and written. |
 
-Each projection reuses the weights across calls. GPU timing covers device execution with inputs already in GPU memory. CPU timing covers the ONNX Runtime calls. Time per projection measures this single matrix operation.
+## Compare resident and streamed weights
+
+Run `ai-z benchmark --category inference`. Each pair below does the same work on the GPU. Divide the resident GFLOPS by the streamed GFLOPS to find how many times as long the streamed pass took.
+
+| Resident row | Streamed row | Work per pass | GPU weight buffer, resident → streamed |
+| --- | --- | --- | --- |
+| Decode 64 MiB | Decode streamed | One row × a 4096 × 4096 matrix | 64 MiB → 8 MiB |
+| Prefill 64 MiB | Prefill streamed | 128 rows × the same matrix | 64 MiB → 8 MiB |
+| 3 layers resident | 3 layers streamed | One row through three distinct 4096 × 4096 matrices | 192 MiB → 64 MiB |
+
+Both large projections process eight tiles of 512 output columns. Prefill reuses each tile across 128 rows. In the layer test, each output vector becomes the next input on the GPU. Streaming uploads one tile or layer at a time from host RAM into a single reusable buffer. This fixed limit simulates too little VRAM without filling the GPU. Streaming requires separate GPU memory.
+
+After one warmup, AI-Z takes the median of five passes timed on the host from submission through GPU completion. This includes the serialized uploads for streamed rows. Weight preparation, initial resident uploads, readback and verification are outside timing. AI-Z checks both edges of every tile on sampled rows and every element of each layer output.
+
+Press **D** for microseconds per projection or three-layer pass. The weight rate counts each weight once per pass, including for prefill. The smaller 1024 × 2048 GPU projections use device timestamps with resident inputs. CPU timing covers ONNX Runtime calls. For actual model tokens per second, use the [inference panel](monitoring.md#monitor-llm-inference).
 
 ## Run a single test
 

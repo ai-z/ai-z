@@ -149,7 +149,7 @@
   <data name="BenchInference.Content" xml:space="preserve"><value>Inference shapes</value></data>
   <data name="BenchMemoryScaling.Content" xml:space="preserve"><value>Memory scaling</value></data>
   <data name="BasicWorkload" xml:space="preserve"><value>GPU arithmetic, matrix multiplication, memory bandwidth and host transfers.</value></data>
-  <data name="InferenceWorkload" xml:space="preserve"><value>FP32 projections for 1 and 128 token rows on OpenCL GPUs and ONNX Runtime CPUs.</value></data>
+  <data name="InferenceWorkload" xml:space="preserve"><value>FP32 decode and prefill on OpenCL GPUs and ONNX Runtime CPUs. Compare resident and streamed weights on discrete OpenCL GPUs.</value></data>
   <data name="MemoryWorkload" xml:space="preserve"><value>GPU upload and download at 4 KiB, 1 MiB and 64 MiB. CPU copies at 32 KiB, 1 MiB and 32 MiB.</value></data>
   <data name="Custom" xml:space="preserve"><value>Custom</value></data>
   <data name="MemoryMap" xml:space="preserve"><value>Memory Map</value></data>

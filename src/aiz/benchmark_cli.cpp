@@ -19,7 +19,9 @@ int runBenchmark(int argc, char** argv) {
   for (int i = 0; i < argc; ++i) {
     const std::string_view arg = argv[i];
     if (arg == "-h" || arg == "--help") {
-      std::cout << usage << "Run an available suite (default: basic). Inference runs matrix projections, memory compares copy sizes.\n"
+      std::cout << usage << "Run an available suite (default: basic).\n"
+                           "Inference runs FP32 projections and compares resident and streamed weights.\n"
+                           "Memory compares copy sizes.\n"
                            "Progress goes to stderr and the results table to stdout.\n"
                            "Exit status is 1 if a benchmark fails. Unavailable tests are skipped.\n";
       return 0;

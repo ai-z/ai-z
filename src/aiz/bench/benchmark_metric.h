@@ -57,6 +57,12 @@ constexpr Metric describe(BenchMetric metric) {
     case BenchMetric::GemmInt8: return {"INT8 GEMM", Rate::Integer};
     case BenchMetric::DecodeProjection: return {"Decode (1 row)", Rate::FloatingPoint, Transfer::None, BenchCategory::Inference};
     case BenchMetric::PrefillProjection: return {"Prefill (128 rows)", Rate::FloatingPoint, Transfer::None, BenchCategory::Inference};
+    case BenchMetric::LargeDecode: return {"Decode 64 MiB", Rate::FloatingPoint, Transfer::None, BenchCategory::Inference};
+    case BenchMetric::LargePrefill: return {"Prefill 64 MiB", Rate::FloatingPoint, Transfer::None, BenchCategory::Inference};
+    case BenchMetric::StreamedDecode: return {"Decode streamed", Rate::FloatingPoint, Transfer::None, BenchCategory::Inference};
+    case BenchMetric::StreamedPrefill: return {"Prefill streamed", Rate::FloatingPoint, Transfer::None, BenchCategory::Inference};
+    case BenchMetric::ResidentLayers: return {"3 layers resident", Rate::FloatingPoint, Transfer::None, BenchCategory::Inference};
+    case BenchMetric::StreamedLayers: return {"3 layers streamed", Rate::FloatingPoint, Transfer::None, BenchCategory::Inference};
     case BenchMetric::Transfer4KiB: return {"4 KiB", Rate::Bytes, Transfer::Bidirectional, BenchCategory::Memory, 4u << 10};
     case BenchMetric::Transfer1MiB: return {"1 MiB", Rate::Bytes, Transfer::Bidirectional, BenchCategory::Memory, 1u << 20};
     case BenchMetric::Transfer64MiB: return {"64 MiB", Rate::Bytes, Transfer::Bidirectional, BenchCategory::Memory, 64u << 20};

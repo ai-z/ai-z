@@ -31,7 +31,10 @@ GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, B
   clVersion = bench::openClDevices().deviceVersion(cl);
 #endif
   if (category == BenchCategory::Inference) {
-    for (auto metric : {BenchMetric::DecodeProjection, BenchMetric::PrefillProjection})
+    for (auto metric : {BenchMetric::DecodeProjection, BenchMetric::PrefillProjection,
+                        BenchMetric::LargeDecode, BenchMetric::StreamedDecode,
+                        BenchMetric::LargePrefill, BenchMetric::StreamedPrefill,
+                        BenchMetric::ResidentLayers, BenchMetric::StreamedLayers})
       tests.push_back({metric, "OpenCL", makeOpenClCompute(cl, metric), clVersion});
     return tests;
   }
@@ -91,7 +94,8 @@ std::vector<bench::DevicePlan> bench::catalog(const GpuInventory& inventory, std
     cpu.tests.push_back({BenchMetric::MatMul, "CPU", makeOrtCpuMatMulBenchmark()});
     cpu.tests.push_back({BenchMetric::Memory, "CPU", makeOrtCpuMemoryBandwidthBenchmark()});
   } else if (category == BenchCategory::Inference) {
-    for (auto metric : {BenchMetric::DecodeProjection, BenchMetric::PrefillProjection})
+    for (auto metric : {BenchMetric::DecodeProjection, BenchMetric::PrefillProjection,
+                        BenchMetric::LargeDecode, BenchMetric::LargePrefill})
       cpu.tests.push_back({metric, "CPU", cpuMatMul(metric)});
   } else {
     for (auto metric : {BenchMetric::Copy32KiB, BenchMetric::Copy1MiB, BenchMetric::Copy32MiB})

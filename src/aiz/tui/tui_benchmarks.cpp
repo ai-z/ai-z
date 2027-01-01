@@ -73,6 +73,12 @@ Measurement measurement(BenchMetric metric, bool tx, bool narrow) {
   else if (descriptor.bidirectional()) name = tx ? L"GPU to host" : L"Host to GPU";
   else if (narrow && metric == BenchMetric::PrefillProjection) name = L"Prefill 128";
   else if (narrow && metric == BenchMetric::DecodeProjection) name = L"Decode 1";
+  else if (narrow && metric == BenchMetric::LargeDecode) name = L"Dec 64M";
+  else if (narrow && metric == BenchMetric::LargePrefill) name = L"Pre 64M";
+  else if (narrow && metric == BenchMetric::StreamedDecode) name = L"Dec strm";
+  else if (narrow && metric == BenchMetric::StreamedPrefill) name = L"Pre strm";
+  else if (narrow && metric == BenchMetric::ResidentLayers) name = L"3 local";
+  else if (narrow && metric == BenchMetric::StreamedLayers) name = L"3 stream";
   else if (metric == BenchMetric::Memory) name = narrow ? L"Memory" : label(MsgId::BenchMemory);
   else if (metric == BenchMetric::MatMul) name = narrow ? L"MatMul" : label(MsgId::BenchMatMul);
   else if (narrow && name.starts_with(L"VRAM ")) name.resize(6);

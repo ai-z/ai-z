@@ -13,8 +13,10 @@
 #include <CL/cl_ext.h>
 #endif
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -94,20 +96,22 @@ __kernel void compute(__global uint *out, uint iterations, float factor) {
 // One workgroup reduces one output dot product, including for single-row
 // decode. The host packs each weight column contiguously outside timing.
 constexpr char projectionSource[] = R"cl(
-__kernel void projection(__global float* out, __global const float* a, __global const float* b,
-                         uint depth, uint cols) {
+__kernel void projection(__global float* activations, __global const float* weights,
+                         uint depth, uint cols, uint tileCols, uint inputBase,
+                         uint outputBase, uint weightBase) {
   const uint id = get_group_id(0), lane = get_local_id(0);
+  const uint row = id / tileCols, col = id % tileCols;
   __local float partial[64];
   float sum = 0.0f;
   for (uint k = lane; k < depth; k += 64)
-    sum = fma(a[(id / cols) * depth + k], b[(id % cols) * depth + k], sum);
+    sum = fma(activations[inputBase + row * depth + k], weights[weightBase + col * depth + k], sum);
   partial[lane] = sum;
   barrier(CLK_LOCAL_MEM_FENCE);
   for (uint step = 32; step; step /= 2) {
     if (lane < step) partial[lane] += partial[lane + step];
     barrier(CLK_LOCAL_MEM_FENCE);
   }
-  if (lane == 0) out[id] = partial[0];
+  if (lane == 0) activations[outputBase + row * cols + col] = partial[0];
 }
 )cl";
 
@@ -133,7 +137,7 @@ struct Resources {
 };
 
 bench::KernelTiming measure(const Resources& res, std::size_t global, const std::size_t* local,
-                          cl_mem destination, std::string& err) {
+                          cl_mem destination, std::string& err, std::size_t offset = 0) {
   const auto& cl = res.cl;
   cl_int e{};
   return bench::measureKernels([&](int dispatches) {
@@ -151,7 +155,7 @@ bench::KernelTiming measure(const Resources& res, std::size_t global, const std:
     if (last) cl.clReleaseEvent(last);
     return seconds.value_or(0);
   }, [&] {
-    e = cl.clEnqueueWriteBuffer(res.queue, destination, CL_TRUE, 0, sizeof(bench::unwritten),
+    e = cl.clEnqueueWriteBuffer(res.queue, destination, CL_TRUE, offset, sizeof(bench::unwritten),
                                 &bench::unwritten, 0, nullptr, nullptr);
     if (e != CL_SUCCESS) err = "OpenCL output reset: " + bench::clErrToString(e);
   });
@@ -159,32 +163,79 @@ bench::KernelTiming measure(const Resources& res, std::size_t global, const std:
 
 BenchResult runProjection(Resources& res, BenchMetric metric) {
   const auto& cl = res.cl;
-  bench::MatMulWorkload work(metric, true);
-  std::vector<float> output(work.rows * work.cols);
+  bench::MatMulWorkload work(bench::matMulPlan(metric), true);
+  const auto& plan = work.plan;
+  const auto inputBytes = work.a.size() * sizeof(float);
+  const auto outputBytes = plan.outputSize() * sizeof(float);
+  std::vector<float> output(plan.outputSize());
   cl_int e{};
-  const auto makeBuffer = [&](cl_mem_flags flags, std::vector<float>& data) {
-    return cl.clCreateBuffer(res.context, flags, data.size() * sizeof(float),
-                             (flags & CL_MEM_COPY_HOST_PTR) ? data.data() : nullptr, &e);
-  };
-  res.buffer = makeBuffer(CL_MEM_WRITE_ONLY, output);
-  if (e == CL_SUCCESS) res.scratch = makeBuffer(CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, work.a);
-  if (e == CL_SUCCESS) res.weights = makeBuffer(CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, work.b);
-  if (e != CL_SUCCESS) return {false, "OpenCL projection buffers: " + bench::clErrToString(e)};
+  // The input and every layer output occupy disjoint ranges. Keep all
+  // activations on the device until the untimed verification readback.
+  res.buffer = cl.clCreateBuffer(res.context, CL_MEM_READ_WRITE, inputBytes + outputBytes, nullptr, &e);
+  if (!e) e = cl.clEnqueueWriteBuffer(res.queue, res.buffer, CL_TRUE, 0, inputBytes, work.a.data(), 0, nullptr, nullptr);
+  if (!e) res.weights = cl.clCreateBuffer(res.context, CL_MEM_READ_ONLY, plan.deviceWeightBytes(), nullptr, &e);
+  if (!e && !plan.streamed)
+    e = cl.clEnqueueWriteBuffer(res.queue, res.weights, CL_TRUE, 0, plan.weightBytes(), work.b.data(), 0, nullptr, nullptr);
+  if (e) return {false, "OpenCL projection buffers: " + bench::clErrToString(e)};
+
+  const cl_uint tileCols = plan.tileCols();
+  const std::size_t lanes = 64, global = plan.rows * tileCols * lanes;
   e = cl.clSetKernelArg(res.kernel, 0, sizeof(cl_mem), &res.buffer);
-  if (!e) e = cl.clSetKernelArg(res.kernel, 1, sizeof(cl_mem), &res.scratch);
-  if (!e) e = cl.clSetKernelArg(res.kernel, 2, sizeof(cl_mem), &res.weights);
-  if (!e) e = cl.clSetKernelArg(res.kernel, 3, sizeof(cl_uint), &work.depth);
-  if (!e) e = cl.clSetKernelArg(res.kernel, 4, sizeof(cl_uint), &work.cols);
-  if (e != CL_SUCCESS) return {false, "OpenCL projection arguments: " + bench::clErrToString(e)};
-  std::string error;
-  constexpr std::size_t lanes = 64;
-  const auto timing = measure(res, output.size() * lanes, &lanes, res.buffer, error);
-  if (!error.empty()) return {false, error};
-  e = cl.clEnqueueReadBuffer(res.queue, res.buffer, CL_TRUE, 0, output.size() * sizeof(float),
-                             output.data(), 0, nullptr, nullptr);
-  if (e != CL_SUCCESS) return {false, "OpenCL projection readback: " + bench::clErrToString(e)};
-  if (!work.verified(output.data())) return {false, "OpenCL projection verification failed"};
-  return work.result(timing, "OpenCL workgroup reduction, device-timed batch");
+  if (!e) e = cl.clSetKernelArg(res.kernel, 1, sizeof(cl_mem), &res.weights);
+  if (!e) e = cl.clSetKernelArg(res.kernel, 2, sizeof(cl_uint), &plan.depth);
+  if (!e) e = cl.clSetKernelArg(res.kernel, 3, sizeof(cl_uint), &plan.cols);
+  if (!e) e = cl.clSetKernelArg(res.kernel, 4, sizeof(tileCols), &tileCols);
+  const auto setOffsets = [&](const bench::MatMulPlan::Offsets& offsets) {
+    if (!e) e = cl.clSetKernelArg(res.kernel, 5, sizeof(cl_uint), &offsets.input);
+    if (!e) e = cl.clSetKernelArg(res.kernel, 6, sizeof(cl_uint), &offsets.output);
+    if (!e) e = cl.clSetKernelArg(res.kernel, 7, sizeof(cl_uint), &offsets.deviceWeight);
+  };
+  const auto verify = [&]() -> std::string {
+    const auto status = cl.clEnqueueReadBuffer(res.queue, res.buffer, CL_TRUE, inputBytes, outputBytes,
+                                               output.data(), 0, nullptr, nullptr);
+    if (status) return "OpenCL projection readback: " + bench::clErrToString(status);
+    if (!work.verified(output.data())) return "OpenCL projection verification failed";
+    return {};
+  };
+  if (plan.steps() == 1) {
+    setOffsets(plan.offsets(0));
+    if (e) return {false, "OpenCL projection arguments: " + bench::clErrToString(e)};
+    std::string error;
+    const auto timing = measure(res, global, &lanes, res.buffer, error, inputBytes);
+    if (!error.empty()) return {false, error};
+    if (const auto failure = verify(); !failure.empty()) return {false, failure};
+    return work.result(timing, "OpenCL workgroup reduction, device-timed batch");
+  }
+
+  // Match the timer for both sides of each comparison. The in-order queue
+  // consumes each upload before the next one reuses the same weight buffer.
+  std::array<double, bench::batchCount> samples{};
+  for (int pass = 0; pass <= bench::batchCount; ++pass) {
+    if (pass) {
+      std::fill(output.begin(), output.end(), std::numeric_limits<float>::quiet_NaN());
+      e = cl.clEnqueueWriteBuffer(res.queue, res.buffer, CL_TRUE, inputBytes, outputBytes,
+                                  output.data(), 0, nullptr, nullptr);
+      if (e) return {false, "OpenCL projection reset: " + bench::clErrToString(e)};
+    }
+    const auto start = std::chrono::steady_clock::now();
+    for (unsigned step = 0; !e && step < plan.steps(); ++step) {
+      const auto offsets = plan.offsets(step);
+      setOffsets(offsets);
+      if (!e && plan.streamed)
+        e = cl.clEnqueueWriteBuffer(res.queue, res.weights, CL_FALSE, 0, plan.deviceWeightBytes(),
+                                    work.b.data() + offsets.hostWeight, 0, nullptr, nullptr);
+      if (!e) e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, &lanes, 0, nullptr, nullptr);
+    }
+    // Drain outstanding writes even on enqueue failure before freeing work.b.
+    const auto completed = cl.clFinish(res.queue);
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    if (e || completed) return {false, "OpenCL projection pass: " + bench::clErrToString(e ? e : completed)};
+    if (!pass) continue;  // Warmup.
+    if (!(seconds > 0) || !std::isfinite(seconds)) return {false, "Invalid projection timing"};
+    samples[pass - 1] = seconds;
+    if (const auto failure = verify(); !failure.empty()) return {false, failure};
+  }
+  return work.result(bench::summarizeBatches(samples, 1), "OpenCL workgroup reduction, host elapsed");
 }
 
 bool hasExtension(const Api& cl, cl_device_id dev, const std::string& extension) {
@@ -246,10 +297,16 @@ class OpenClCompute final : public IBenchmark {
     }
     if (bench::describe(metric_).category == BenchCategory::Inference) {
       std::size_t maxGroup{};
-      if (bufferLimit(cl, dev) < 1024u * 2048 * sizeof(float) ||
+      const auto plan = bench::matMulPlan(metric_);
+      if (plan.streamed && !bench::openClDevices().discreteGlobalMemory(index_)) {
+        err = "Weight streaming requires a GPU with separate memory";
+        return nullptr;
+      }
+      if (bufferLimit(cl, dev) < plan.deviceWeightBytes() ||
           cl.clGetDeviceInfo(dev, CL_DEVICE_MAX_WORK_GROUP_SIZE, sizeof(maxGroup), &maxGroup, nullptr) != CL_SUCCESS ||
           maxGroup < 64) {
-        err = "Projection requires an 8 MiB weight buffer and 64 work-items per group";
+        err = "Projection requires " + std::to_string(plan.deviceWeightBytes() >> 20) +
+              " MiB for weights and 64 work-items per group";
         return nullptr;
       }
     }
