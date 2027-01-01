@@ -13,24 +13,36 @@ The page opens on **Basic tests**. Use **↑/↓** in the left pane to choose a 
 | Category | Workloads |
 | --- | --- |
 | Basic tests | The original arithmetic, GEMM, VRAM, host-transfer and CPU tests. |
-| Inference shapes | FP32 decode (1 token row) and prefill (128 rows) with 1024 × 2048 or 4096 × 4096 weights on OpenCL GPUs and ONNX Runtime CPUs. OpenCL also tests weight streaming and three dependent layers. |
+| Inference shapes | Synthetic decode, prefill, layer placement, quantized matrix-vector multiplication and KV attention on OpenCL GPUs. ONNX Runtime adds four CPU projection tests. |
 | Memory scaling | OpenCL GPU uploads and downloads at 4 KiB, 1 MiB and 64 MiB. Single-threaded CPU copies at 32 KiB, 1 MiB and 32 MiB per buffer count bytes read and written. |
 
 ## Compare resident and streamed weights
 
-Run `ai-z benchmark --category inference`. Each pair below does the same work on the GPU. Divide the resident GFLOPS by the streamed GFLOPS to find how many times as long the streamed pass took.
+Run `ai-z benchmark --category inference` without loading a model. Press **D** in the dashboard to see microseconds per projection, layer chain or query. For actual tokens per second, use the [inference panel](monitoring.md#monitor-llm-inference).
 
-| Resident row | Streamed row | Work per pass | GPU weight buffer, resident → streamed |
+**Decode** multiplies one token row by a weight matrix. **Prefill** reuses the same weights across 128 rows. The percentage in **100% kept** through **0% kept** is the share of a 4096 × 4096 FP32 matrix that stays on the GPU between passes. All eight tiles of 512 output columns are computed on the GPU. A fixed buffer limit simulates insufficient VRAM without filling the card.
+
+| Weights kept | Resident weights | Upload per pass | GPU weight buffer |
 | --- | --- | --- | --- |
-| Decode 64 MiB | Decode streamed | One row × a 4096 × 4096 matrix | 64 MiB → 8 MiB |
-| Prefill 64 MiB | Prefill streamed | 128 rows × the same matrix | 64 MiB → 8 MiB |
-| 3 layers resident | 3 layers streamed | One row through three distinct 4096 × 4096 matrices | 192 MiB → 64 MiB |
+| 100% | 64 MiB | 0 | 64 MiB |
+| 75% | 48 MiB | 16 MiB | 56 MiB |
+| 50% | 32 MiB | 32 MiB | 40 MiB |
+| 25% | 16 MiB | 48 MiB | 24 MiB |
+| 0% | 0 | 64 MiB | 8 MiB |
+| Overlap | 0 | 64 MiB | 16 MiB |
 
-Both large projections process eight tiles of 512 output columns. Prefill reuses each tile across 128 rows. In the layer test, each output vector becomes the next input on the GPU. Streaming uploads one tile or layer at a time from host RAM into a single reusable buffer. This fixed limit simulates too little VRAM without filling the GPU. Streaming requires separate GPU memory.
+Compare **0% kept** with **overlap**. The first uploads each tile from pageable host memory and computes it before reusing the buffer. The second alternates two 8 MiB slots so the next upload can run during computation. Separate queues and events allow overlap. The driver and hardware determine whether it speeds up the pass. Weight streaming requires separate GPU memory.
 
-After one warmup, AI-Z takes the median of five passes timed on the host from submission through GPU completion. This includes the serialized uploads for streamed rows. Weight preparation, initial resident uploads, readback and verification are outside timing. AI-Z checks both edges of every tile on sampled rows and every element of each layer output.
+### Layer placement
 
-Press **D** for microseconds per projection or three-layer pass. The weight rate counts each weight once per pass, including for prefill. The smaller 1024 × 2048 GPU projections use device timestamps with resident inputs. CPU timing covers ONNX Runtime calls. For actual model tokens per second, use the [inference panel](monitoring.md#monitor-llm-inference).
+Each test passes one vector through three distinct 4096 × 4096 FP32 matrices. **3 layers resident** keeps 192 MiB of weights on the GPU. **3 layers streamed** uploads a layer at a time into a 64 MiB buffer. **1 CPU + 2 GPU** and **2 CPU + 1 GPU** run the first one or two layers on one CPU thread, upload the resulting 16 KiB vector once and finish with resident GPU weights. The clock includes CPU work and the handoff. Compare GFLOPS for the same chain or divide the two times to measure the slowdown.
+
+### Quantized weights and KV attention
+
+- **INT4 GEMV** and **INT8 GEMV** multiply a 4096-element FP16 vector by a resident 4096 × 4096 matrix. The GPU unpacks signed weights, applies one FP32 scale per 32 weights and accumulates in FP32. GFLOPS counts two operations per weight. Unpacking and scaling take time but add no operations to the count.
+- **KV attention** runs one query on a single 64-wide head at 4K, 16K, 32K and 128K tokens (1K = 1024). Timing covers scaled dot products, softmax and the weighted sum of values. Effective GB/s counts the resident FP32 keys and values once per query, or 2, 8, 16 and 64 MiB respectively.
+
+After one warmup, the GPU tests above report the median of five passes timed on the host through GPU completion. Setup, initial resident uploads, readback and checks are outside timing. AI-Z checks both edges of every tile on sampled rows, all layer and GEMV outputs and every attention feature against CPU calculations. The smaller 1024 × 2048 GPU projections use device timestamps with resident inputs. CPU-only projections time ONNX Runtime calls at both matrix sizes.
 
 ## Run a single test
 
