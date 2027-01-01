@@ -135,7 +135,8 @@
   <data name="Pause" xml:space="preserve"><value>Pause</value></data>
   <data name="Resume" xml:space="preserve"><value>Resume</value></data>
   <data name="PausedSampling" xml:space="preserve"><value>Display paused · sampling continues</value></data>
-  <data name="MetricGroups" xml:space="preserve"><value>Metrics: {0}</value></data>
+  <data name="MetricGroups" xml:space="preserve"><value>Metric groups ({0})</value></data>
+  <data name="DmonTime" xml:space="preserve"><value>Time</value></data>
   <data name="AllMetrics" xml:space="preserve"><value>All metrics</value></data>
   <data name="ExportFailed" xml:space="preserve"><value>Could not export the CSV file.</value></data>
   <data name="Label30Seconds.Content" xml:space="preserve"><value>30 seconds</value></data>

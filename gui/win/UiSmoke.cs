@@ -81,7 +81,7 @@ public sealed partial class MainWindow
             if (!string.IsNullOrWhiteSpace(dmonScreenshot)) await CaptureWindow(dmonScreenshot);
             if (DmonPage.RowCount == 0 || DmonPage.ColumnCount < 5)
                 throw new InvalidOperationException($"DMON table unavailable: rows={DmonPage.RowCount}, columns={DmonPage.ColumnCount}, native metrics={latest.Devices.FirstOrDefault()?.Metrics.Length}");
-            DmonPage.ExerciseControls();
+            await DmonPage.ExerciseControls(adapter);
             ApplySnapshot(beforeDmon);
             Nav.SelectedItem = NavHardware;
             while (readingHardware && timeout.Elapsed.TotalSeconds < 45) await Task.Delay(100);
@@ -234,7 +234,7 @@ public sealed partial class TimelineView
 
 public sealed partial class DmonView
 {
-    internal void ExerciseControls()
+    internal async Task ExerciseControls(Gpu adapter)
     {
         SelectAllGroups(this, new RoutedEventArgs());
         if (selectedGroups.Count != GroupOrder.Length || columns.Length == 0)
@@ -243,6 +243,36 @@ public sealed partial class DmonView
         if (!paused) throw new InvalidOperationException("DMON did not pause");
         TogglePause(this, new RoutedEventArgs());
         if (paused) throw new InvalidOperationException("DMON did not resume");
+
+        var sample = latest! with { TimeMs = latest!.TimeMs + 1, Devices = [adapter] };
+        AddSample(sample);
+        var header = Header.ItemsSource;
+        var measured = rows[^1];
+        var missing = sample with { Devices = [adapter with { Metrics = [] }] };
+        AddSample(missing with { TimeMs = sample.TimeMs + 1 });
+        if (Rows.ItemContainerTransitions.Count != 0 || !ReferenceEquals(Header.ItemsSource, header) ||
+            !ReferenceEquals(rows[^2], measured) || rows[^1].Cells.Skip(2).Any(cell => cell.Text != "-") ||
+            measured.Sample.Latest != Visibility.Collapsed || rows[^1].Sample.Latest != Visibility.Visible)
+            throw new InvalidOperationException("DMON replaced its history or animated rows during a missing reading");
+
+        for (int i = 2; i <= 205; i++) AddSample(sample with { TimeMs = sample.TimeMs + i });
+        await Task.Delay(250);
+        if (rows.Count != 200 || !rows[^1].Cells.Any(cell => cell.Text == "42") ||
+            Rows.ItemsPanelRoot is not ItemsStackPanel panel || panel.LastVisibleIndex != rows.Count - 1)
+            throw new InvalidOperationException("DMON lost the latest sample while scrolling through a full history");
+
+        TableViewport.Width = 300;
+        TableViewport.UpdateLayout();
+        TableViewport.ChangeView(48, null, null, true);
+        await Task.Delay(150);
+        var heading = (FrameworkElement)Header.ContainerFromIndex(0);
+        var row = (FrameworkElement)Rows.ContainerFromIndex(rows.Count - 1);
+        double Left(FrameworkElement element) =>
+            element.TransformToVisual(TableViewport).TransformPoint(new Windows.Foundation.Point()).X;
+        if (TableViewport.HorizontalOffset < 1 || Math.Abs(Left(heading) - Left(row)) > 1 ||
+            Math.Abs(Left(heading) + TableViewport.HorizontalOffset) > 1)
+            throw new InvalidOperationException("DMON headings and samples scrolled out of alignment");
+        TableViewport.ClearValue(WidthProperty);
     }
 }
 
