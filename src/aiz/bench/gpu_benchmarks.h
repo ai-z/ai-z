@@ -3,6 +3,8 @@
 #include <aiz/bench/factory.h>
 #include "../metrics/gpu_inventory.h"
 
+#include <array>
+#include <span>
 #include <vector>
 
 namespace aiz {
@@ -13,6 +15,32 @@ using GpuBenchmarks = std::vector<BenchSpec>;
 GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, BenchCategory category = BenchCategory::Basic);
 
 namespace bench {
+
+inline constexpr std::array inferenceMetrics{
+    BenchMetric::DecodeProjection, BenchMetric::PrefillProjection,
+    BenchMetric::LargeDecode, BenchMetric::Decode75, BenchMetric::Decode50,
+    BenchMetric::Decode25, BenchMetric::StreamedDecode, BenchMetric::OverlapDecode,
+    BenchMetric::LargePrefill, BenchMetric::Prefill75, BenchMetric::Prefill50,
+    BenchMetric::Prefill25, BenchMetric::StreamedPrefill, BenchMetric::OverlapPrefill,
+    BenchMetric::Fp16Prefill, BenchMetric::StreamedFp16Prefill, BenchMetric::OverlapFp16Prefill,
+    BenchMetric::ResidentLayers, BenchMetric::StreamedLayers, BenchMetric::CpuOneLayer,
+    BenchMetric::CpuTwoLayers, BenchMetric::GemvInt4, BenchMetric::GemvInt8,
+    BenchMetric::Attention4K, BenchMetric::Attention16K, BenchMetric::Attention32K,
+    BenchMetric::Attention128K};
+
+constexpr bool fp16Prefill(BenchMetric metric) {
+  return metric == BenchMetric::Fp16Prefill || metric == BenchMetric::StreamedFp16Prefill ||
+         metric == BenchMetric::OverlapFp16Prefill;
+}
+
+inline std::span<const BenchMetric> nativeMetrics(BenchCategory category) {
+  static constexpr std::array basic{
+    BenchMetric::Pcie, BenchMetric::VramRead, BenchMetric::VramWrite, BenchMetric::VramCopy,
+    BenchMetric::Fp16, BenchMetric::Fp32, BenchMetric::Fp64, BenchMetric::Int8, BenchMetric::Int4,
+    BenchMetric::GemmFp16, BenchMetric::GemmBf16, BenchMetric::GemmInt8};
+  if (category == BenchCategory::Inference) return inferenceMetrics;
+  return basic;
+}
 
 struct DevicePlan {
   enum class Kind { Cpu, Gpu } kind;

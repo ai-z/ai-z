@@ -74,6 +74,7 @@ static void initOnce() {
   loadOptional(*g_lib, "clCreateCommandQueueWithProperties", api.clCreateCommandQueueWithProperties);
 #endif
 
+  loadOptional(*g_lib, "clFlush", api.clFlush);
   g_api = api;
   g_ok = true;
 }

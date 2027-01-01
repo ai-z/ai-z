@@ -2,6 +2,8 @@
 #include "gpu_memory.h"
 #include "gpu_matrix.h"
 #include "gpu_memory_kernel.h"
+#include "native_inference.h"
+#include "native_inference_kernel.h"
 #include "gpu_identity.h"
 #include "transfer_check.h"
 #include "../dyn/rocm_library.h"
@@ -116,6 +118,9 @@ struct Hip {
   HIP_FN(hipHostFree, void*);
   HIP_FN(hipMemcpy, void*, const void*, size_t, hipMemcpyKind);
   HIP_FN(hipMemcpyAsync, void*, const void*, size_t, hipMemcpyKind, hipStream_t);
+  HIP_FN(hipStreamCreateWithFlags, hipStream_t*, unsigned);
+  HIP_FN(hipStreamDestroy, hipStream_t);
+  HIP_FN(hipStreamWaitEvent, hipStream_t, hipEvent_t, unsigned);
   HIP_FN(hipStreamSynchronize, hipStream_t);
   HIP_FN(hipModuleLoadData, hipModule_t*, const void*);
   HIP_FN(hipModuleUnload, hipModule_t);
@@ -166,7 +171,15 @@ struct Hip {
       return hipHostMallocFn && hipHostFreeFn && hipMemcpyAsyncFn && hipStreamSynchronizeFn && hipDeviceGetAttributeFn;
     if (!hipEventCreateFn || !hipEventRecordFn || !hipEventSynchronizeFn ||
         !hipEventElapsedTimeFn || !hipEventDestroyFn) return false;
-    if (bench::matrix::isGemm(test)) return blas().ready;
+    if (bench::inference(test)) {
+      if (!hipStreamSynchronizeFn || !hipDeviceGetAttributeFn) return false;
+      if (!bench::gemvBits(test) && !bench::attentionTokens(test)) {
+        const auto plan = bench::matMulPlan(test);
+        if (plan.uploads && (!hipHostMallocFn || !hipHostFreeFn || !hipMemcpyAsyncFn)) return false;
+        if (plan.overlap && (!hipStreamCreateWithFlagsFn || !hipStreamDestroyFn || !hipStreamWaitEventFn)) return false;
+      }
+    }
+    if (bench::matrix::isGemm(test) || bench::prefill(test)) return blas().ready;
     return hipModuleLoadDataFn && hipModuleUnloadFn &&
            hipModuleGetFunctionFn && hipModuleLaunchKernelFn && hipDeviceSynchronizeFn &&
            hiprtcCreateProgramFn && hiprtcDestroyProgramFn && hiprtcCompileProgramFn &&
@@ -267,7 +280,22 @@ struct Run {
   hiprtcProgram program = nullptr;
   hipModule_t module = nullptr;
 
+  bench::InferenceBuffers buffers{};
+  hipFunction_t infer{}, combine{};
+  hipStream_t transfer{};
+  std::array<hipEvent_t, 2> ready{}, consumed{};
+
   ~Run() {
+    if (buffers.input) {
+      // Drain enqueued work even if a launch or a copy failed mid-pass.
+      if (transfer) hip.hipStreamSynchronizeFn(transfer);
+      hip.hipStreamSynchronizeFn(nullptr);
+      for (auto e : ready) if (e) hip.hipEventDestroyFn(e);
+      for (auto e : consumed) if (e) hip.hipEventDestroyFn(e);
+      if (transfer) hip.hipStreamDestroyFn(transfer);
+      if (buffers.pinned) hip.hipHostFreeFn(buffers.pinned);
+      for (auto ptr : {buffers.input, buffers.weights, buffers.output, buffers.extra}) if (ptr) hip.hipFreeFn(ptr);
+    }
     if (handle) hip.blas().destroy(handle);
     if (right) hip.hipFreeFn(right);
     if (startEvent) (void)hip.hipEventDestroyFn(startEvent);
@@ -314,20 +342,20 @@ struct Run {
 
   bool emulated = false;
 
-  hipFunction_t compile(BenchMetric test) {
+  hipFunction_t compile(const char* entry, std::optional<BenchMetric> test = std::nullopt) {
     // HIPRTC targets the current device, selected with hipSetDevice below.
-    const bool memory = vram::isMemory(test);
-    const auto mode = std::string("-D") + bench::metricName(test);
+    const bool memory = test && vram::isMemory(*test);
+    const auto mode = test ? std::string("-D") + bench::metricName(*test) : std::string{};
     const char* options[] = {mode.c_str(), "-DEMULATE"};
-    const auto source = memory ? vram::kernel : kernel;
+    const auto source = !test ? bench::nativeInferenceKernel : memory ? vram::kernel : kernel;
     const auto build = [&] {
       if (hip.hiprtcCreateProgramFn(&program, source, "aiz.hip", 0, nullptr, nullptr) != HIPRTC_SUCCESS)
         throw std::runtime_error("Cannot create HIPRTC program");
-      const int count = memory ? 0 : emulated ? 2 : 1;
-      return hip.hiprtcCompileProgramFn(program, count, memory ? nullptr : options);
+      const int count = !test || memory ? 0 : emulated ? 2 : 1;
+      return hip.hiprtcCompileProgramFn(program, count, count ? options : nullptr);
     };
     auto status = build();
-    if (status == HIPRTC_ERROR_COMPILATION && bench::integer(test)) {
+    if (status == HIPRTC_ERROR_COMPILATION && test && bench::integer(*test)) {
       // Targets without packed dots need a fresh program. Reusing a failed
       // HIPRTC program can retain objects and cause duplicate definitions.
       if (hip.hiprtcDestroyProgramFn(&program) != HIPRTC_SUCCESS)
@@ -351,7 +379,7 @@ struct Run {
       throw std::runtime_error("Cannot retrieve HIP code");
     hip.check(hip.hipModuleLoadDataFn(&module, code.data()));
     hipFunction_t function{};
-    hip.check(hip.hipModuleGetFunctionFn(&function, module, memory ? "bandwidth" : "compute"));
+    hip.check(hip.hipModuleGetFunctionFn(&function, module, entry));
     return function;
   }
 
@@ -374,6 +402,94 @@ struct Run {
     }, [&] {
       hip.check(hip.hipMemcpyFn(destination, &bench::unwritten, sizeof(bench::unwritten), hipMemcpyHostToDevice));
     });
+  }
+
+  void alloc(void*& ptr, size_t bytes) { hip.check(hip.hipMallocFn(&ptr, bytes)); }
+  void pin(size_t bytes) { hip.check(hip.hipHostMallocFn(&buffers.pinned, bytes, 0)); }
+  void upload(void* dst, const void* src, size_t bytes) {
+    hip.check(hip.hipMemcpyFn(dst, src, bytes, hipMemcpyHostToDevice));
+  }
+  void download(void* dst, const void* src, size_t bytes) {
+    hip.check(hip.hipMemcpyFn(dst, src, bytes, hipMemcpyDeviceToHost));
+  }
+
+  unsigned subgroup(const bench::MatMulPlan&) const { return 0; }
+  void resetPass() {}  // HIP events are re-recorded in stream order.
+
+  template<class... Args>
+  void dispatch(hipFunction_t fn, unsigned groups, Args... values) {
+    void* args[]{&values...};
+    hip.check(hip.hipModuleLaunchKernelFn(fn, groups, 1, 1, 128, 1, 1, 0, nullptr, args, nullptr));
+  }
+
+  std::string prepareProjection(const bench::MatMulPlan& p) {
+    if (p.overlap) {
+      // Non-blocking avoids implicit synchronization with the default
+      // compute stream. Events below are the only cross-stream dependencies.
+      hip.check(hip.hipStreamCreateWithFlagsFn(&transfer, 1));
+      for (auto& e : ready) hip.check(hip.hipEventCreateFn(&e));
+      for (auto& e : consumed) hip.check(hip.hipEventCreateFn(&e));
+    }
+    if (p.rows > 1) {
+      RocBlas::check(hip.blas().create(&handle));
+      return "rocBLAS GEMM";
+    }
+    infer = compile("decode");
+    return "HIP wave32 reduction";
+  }
+
+  void projectionStep(const bench::MatMulPlan& p, const bench::ProjectionStep& step) {
+    if (p.rows == 1) {
+      dispatch(infer, p.tileCols(), step.a, step.b, step.out, p.depth);
+      return;
+    }
+    // Column-major C^T = B^T * A^T. B is stored as contiguous columns,
+    // and ldc spans the whole output, including neighboring tiles.
+    constexpr int transpose = 112, none = 111, fp16 = 150, fp32 = 151;
+    const int type = p.fp16 ? fp16 : fp32;
+    const float alpha = 1, beta = 0;
+    RocBlas::check(hip.blas().gemm(handle, transpose, none, p.tileCols(), p.rows, p.depth,
+                                  &alpha, step.b, type, p.depth, step.a, type, p.depth,
+                                  &beta, step.out, fp32, p.cols, step.out, fp32, p.cols, fp32, 0, 0, 0));
+  }
+
+  bench::KernelTiming timeProjection(const bench::MatMulPlan& p) {
+    const bench::ProjectionStep step(buffers, p, 0);
+    return time(buffers.output, [&] { projectionStep(p, step); });
+  }
+
+  void project(const bench::MatMulPlan& p) {
+    for (unsigned i = p.firstGpuStep(); i < p.steps(); ++i) {
+      const bench::ProjectionStep step(buffers, p, i);
+      const auto slot = i % 2;
+      if (step.upload) {
+        if (p.overlap && i >= 2) hip.check(hip.hipStreamWaitEventFn(transfer, consumed[slot], 0));
+        hip.check(hip.hipMemcpyAsyncFn(step.b, step.upload, p.stepBytes(), hipMemcpyHostToDevice, transfer));
+        if (p.overlap) {
+          hip.check(hip.hipEventRecordFn(ready[slot], transfer));
+          hip.check(hip.hipStreamWaitEventFn(nullptr, ready[slot], 0));
+        }
+      }
+      projectionStep(p, step);
+      if (p.overlap) hip.check(hip.hipEventRecordFn(consumed[slot], nullptr));
+    }
+    hip.check(hip.hipStreamSynchronizeFn(nullptr));
+  }
+
+  void prepareGemv(unsigned) { infer = compile("quantized"); }
+  void gemv(unsigned bits) {
+    dispatch(infer, bench::QuantizedGemv::width, buffers.input, buffers.weights, buffers.output, buffers.extra, bits);
+    hip.check(hip.hipStreamSynchronizeFn(nullptr));
+  }
+
+  void prepareAttention(unsigned) {
+    infer = compile("attention");
+    hip.check(hip.hipModuleGetFunctionFn(&combine, module, "combine"));
+  }
+  void attention(unsigned tokens) {
+    dispatch(infer, tokens / 128, buffers.input, buffers.weights, buffers.extra, tokens);
+    dispatch(combine, bench::Attention::width, buffers.extra, buffers.output, tokens / 128);
+    hip.check(hip.hipStreamSynchronizeFn(nullptr));
   }
 
   BenchResult gemm(BenchMetric metric) {
@@ -406,7 +522,7 @@ struct Run {
   }
 
   BenchResult memory(BenchMetric test) {
-    const auto function = compile(test);
+    const auto function = compile("bandwidth", test);
     auto plan = vram::allocateBuffers(test, device, scratch, [&](void*& ptr, std::size_t bytes) {
       const auto status = hip.hipMallocFn(&ptr, bytes);
       if (status == hipErrorOutOfMemory) return false;
@@ -428,7 +544,7 @@ struct Run {
   }
 
   BenchResult compute(BenchMetric test) {
-    const auto function = compile(test);
+    const auto function = compile("compute", test);
     hip.check(hip.hipMallocFn(&device, bench::workItems * sizeof(std::uint32_t)));
     auto count = bench::iterations;
     auto factor = bench::multiplier(test);
@@ -462,15 +578,17 @@ class HipBenchmark final : public IBenchmark {
 public:
   HipBenchmark(const Hip& api, BenchMetric test, unsigned index, const std::string& slot)
       : hip(api), test_(test), index_(index) {
+    const bool blas = bench::matrix::isGemm(test) || bench::prefill(test);
     if (!hip.libs.runtime) unavailable_ = "HIP runtime (libamdhip64) missing";
     else if (index == bench::noGpu) unavailable_ = "No unique visible HIP device at " + slot;
-    else if (bench::matrix::isGemm(test) && !hip.blas().ready) unavailable_ = "rocBLAS unavailable";
-    else if (test != BenchMetric::Pcie && !bench::matrix::isGemm(test) && !hip.libs.rtc) unavailable_ = "HIP compiler (libhiprtc) missing";
+    else if (blas && !hip.blas().ready) unavailable_ = "rocBLAS unavailable";
+    else if (test != BenchMetric::Pcie && !blas && !hip.libs.rtc) unavailable_ = "HIP compiler (libhiprtc) missing";
     else if (!hip.available(test)) unavailable_ = "Required HIP functions missing";
-    else if (test == BenchMetric::Pcie) {
+    else if (test == BenchMetric::Pcie || bench::inference(test)) {
       int integrated = 0;
       if (hip.hipDeviceGetAttributeFn(&integrated, hipDeviceAttributeIntegrated, static_cast<int>(index)) != hipSuccess)
         unavailable_ = "Cannot determine HIP memory type";
+      else if (bench::inference(test)) unavailable_ = bench::inferenceMemoryUnavailable(test, integrated, SIZE_MAX);
       else if (integrated) unavailable_ = "Integrated GPU shares host memory";
     }
   }
@@ -479,6 +597,7 @@ public:
     if (test_ == BenchMetric::Pcie) return "ROCm HIP host transfer";
     if (bench::matrix::isGemm(test_)) return std::string("ROCm HIP rocBLAS ") + bench::metricName(test_);
     auto title = std::string("ROCm HIP ") + bench::metricName(test_);
+    if (bench::inference(test_)) return title;
     if (!vram::isMemory(test_)) title += bench::integer(test_) ? " dot" : " FMA";
     return title;
   }
@@ -491,6 +610,7 @@ public:
       Run run{hip};
       hip.check(hip.hipGetDeviceFn(&run.previous));
       hip.check(hip.hipSetDeviceFn(static_cast<int>(index_)));
+      if (bench::inference(test_)) return bench::nativeInference(run, test_);
       if (bench::matrix::isGemm(test_)) return run.gemm(test_);
       if (vram::isMemory(test_)) return run.memory(test_);
       return test_ == BenchMetric::Pcie ? run.pcie() : run.compute(test_);
@@ -502,14 +622,12 @@ public:
 
 }  // namespace
 
-GpuBenchmarks makeHipBenchmarks(const std::string& pciSlot) {
+GpuBenchmarks makeHipBenchmarks(const std::string& pciSlot, BenchCategory category) {
   static const Hip hip;
   const auto index = hip.device(pciSlot);
   const auto version = index == bench::noGpu ? std::string{} : hip.libs.rocmVersion();
   GpuBenchmarks result;
-  for (auto metric : {BenchMetric::Pcie, BenchMetric::VramRead, BenchMetric::VramWrite, BenchMetric::VramCopy,
-                      BenchMetric::Fp16, BenchMetric::Fp32, BenchMetric::Fp64, BenchMetric::Int8, BenchMetric::Int4,
-                      BenchMetric::GemmFp16, BenchMetric::GemmBf16, BenchMetric::GemmInt8}) {
+  for (auto metric : bench::nativeMetrics(category)) {
     result.push_back({metric, "ROCm", std::make_unique<HipBenchmark>(hip, metric, index, pciSlot), version});
   }
   return result;

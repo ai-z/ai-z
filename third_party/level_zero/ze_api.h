@@ -404,6 +404,7 @@ ze_result_t zeContextDestroy(ze_context_handle_t hContext);
 ze_result_t zeCommandListCreateImmediate(ze_context_handle_t hContext, ze_device_handle_t hDevice, const ze_command_queue_desc_t* altdesc, ze_command_list_handle_t* phCommandList);
 ze_result_t zeCommandListDestroy(ze_command_list_handle_t hCommandList);
 ze_result_t zeCommandQueueCreate(ze_context_handle_t hContext, ze_device_handle_t hDevice, const ze_command_queue_desc_t* desc, ze_command_queue_handle_t* phCommandQueue);
+ze_result_t zeCommandQueueSynchronize(ze_command_queue_handle_t hCommandQueue, uint64_t timeout);
 ze_result_t zeCommandQueueDestroy(ze_command_queue_handle_t hCommandQueue);
 ze_result_t zeCommandQueueExecuteCommandLists(ze_command_queue_handle_t hCommandQueue, uint32_t numCommandLists, ze_command_list_handle_t* phCommandLists, ze_fence_handle_t hFence);
 ze_result_t zeCommandListCreate(ze_context_handle_t hContext, ze_device_handle_t hDevice, const ze_command_list_desc_t* desc, ze_command_list_handle_t* phCommandList);
@@ -427,6 +428,7 @@ ze_result_t zeEventPoolCreate(ze_context_handle_t hContext, const ze_event_pool_
 ze_result_t zeEventPoolDestroy(ze_event_pool_handle_t hEventPool);
 ze_result_t zeEventCreate(ze_event_pool_handle_t hEventPool, const ze_event_desc_t* desc, ze_event_handle_t* phEvent);
 ze_result_t zeEventDestroy(ze_event_handle_t hEvent);
+ze_result_t zeEventHostSignal(ze_event_handle_t hEvent);
 ze_result_t zeEventHostReset(ze_event_handle_t hEvent);
 ze_result_t zeEventQueryKernelTimestamp(ze_event_handle_t hEvent, ze_kernel_timestamp_result_t* dstptr);
 }

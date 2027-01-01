@@ -5,10 +5,10 @@
 
 namespace aiz {
 #ifdef AI_Z_HAS_LEVEL_ZERO_BENCH
-GpuBenchmarks makeLevelZeroBenchmarks(const bench::GpuIdentity& target, bool singleGpu);
+GpuBenchmarks makeLevelZeroBenchmarks(const bench::GpuIdentity& target, bool singleGpu, BenchCategory category);
 #endif
 #if defined(AI_Z_HAS_HIP)
-GpuBenchmarks makeHipBenchmarks(const std::string& pciSlot);
+GpuBenchmarks makeHipBenchmarks(const std::string& pciSlot, BenchCategory category);
 #endif
 
 GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, BenchCategory category) {
@@ -22,7 +22,6 @@ GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, B
     target.pci = bench::parsePciAddress(inventory.nvml[index].pciSlotName);
     target.luid = inventory.nvml[index].luid;
   }
-  const bool amd = target.vendor == GpuVendor::Amd;
   const bool useCuda = target.vendor == GpuVendor::Nvidia || target.vendor == GpuVendor::Unknown;
   unsigned cuda = bench::noGpu, vk = bench::noGpu, cl = bench::noGpu;
   std::string vkVersion, clVersion;
@@ -30,15 +29,27 @@ GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, B
   cl = bench::matchGpu(target, bench::openClDevices().identities, inventory.size() <= 1, inventory.drm);
   clVersion = bench::openClDevices().deviceVersion(cl);
 #endif
-  if (category == BenchCategory::Inference) {
-    for (auto metric : {BenchMetric::DecodeProjection, BenchMetric::PrefillProjection})
-      tests.push_back({metric, "OpenCL", makeOpenClCompute(cl, metric), clVersion});
-    return tests;
-  }
   if (category == BenchCategory::Memory) {
     for (auto metric : {BenchMetric::Transfer4KiB, BenchMetric::Transfer1MiB, BenchMetric::Transfer64MiB})
       tests.push_back({metric, "OpenCL", bench::openClTransfer(cl, metric), clVersion});
     return tests;
+  }
+#ifdef AI_Z_HAS_LEVEL_ZERO_BENCH
+  if (target.vendor == GpuVendor::Intel) tests = makeLevelZeroBenchmarks(target, inventory.size() <= 1, category);
+#endif
+#if defined(AI_Z_HAS_HIP)
+  if (device && target.vendor == GpuVendor::Amd) tests = makeHipBenchmarks(device->pciSlotName, category);
+#endif
+  if (category == BenchCategory::Inference) {
+    // Keep implementations of each metric adjacent for the table renderer.
+    GpuBenchmarks paired;
+    auto native = tests.begin();
+    for (auto metric : bench::inferenceMetrics) {
+      if (native != tests.end() && native->metric == metric) paired.push_back(std::move(*native++));
+      if (!bench::fp16Prefill(metric))
+        paired.push_back({metric, "OpenCL", makeOpenClCompute(cl, metric), clVersion});
+    }
+    return paired;
   }
 #ifdef AI_Z_ENABLE_CUDA
   if (useCuda) cuda = bench::matchGpu(target, bench::cudaDevices(), inventory.size() <= 1);
@@ -47,14 +58,7 @@ GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, B
   vk = bench::matchGpu(target, bench::vulkanDevices().identities, inventory.size() <= 1);
   vkVersion = bench::vulkanDevices().deviceVersion(vk);
 #endif
-#ifdef AI_Z_HAS_LEVEL_ZERO_BENCH
-  if (target.vendor == GpuVendor::Intel) tests = makeLevelZeroBenchmarks(target, inventory.size() <= 1);
-#endif
-  if (amd) {
-#if defined(AI_Z_HAS_HIP)
-    tests = makeHipBenchmarks(device->pciSlotName);
-#endif
-  } else if (useCuda) {
+  if (useCuda) {
     tests.push_back({BenchMetric::Pcie, "CUDA", makeGpuCudaPcieBandwidthBenchmark(cuda)});
   }
   tests.push_back({BenchMetric::Pcie, "Vulkan", makeGpuVulkanPcieBandwidthBenchmark(vk), vkVersion});
@@ -91,7 +95,8 @@ std::vector<bench::DevicePlan> bench::catalog(const GpuInventory& inventory, std
     cpu.tests.push_back({BenchMetric::MatMul, "CPU", makeOrtCpuMatMulBenchmark()});
     cpu.tests.push_back({BenchMetric::Memory, "CPU", makeOrtCpuMemoryBandwidthBenchmark()});
   } else if (category == BenchCategory::Inference) {
-    for (auto metric : {BenchMetric::DecodeProjection, BenchMetric::PrefillProjection})
+    for (auto metric : {BenchMetric::DecodeProjection, BenchMetric::PrefillProjection,
+                        BenchMetric::LargeDecode, BenchMetric::LargePrefill})
       cpu.tests.push_back({metric, "CPU", cpuMatMul(metric)});
   } else {
     for (auto metric : {BenchMetric::Copy32KiB, BenchMetric::Copy1MiB, BenchMetric::Copy32MiB})

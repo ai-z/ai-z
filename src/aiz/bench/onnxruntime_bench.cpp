@@ -58,7 +58,7 @@ BenchResult matMul(const OrtApi& ort, BenchMetric metric) {
   check(ort.CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &rawMemory), "CreateCpuMemoryInfo");
   auto memory = own(rawMemory, ort.ReleaseMemoryInfo);
 
-  bench::MatMulWorkload work(metric);
+  bench::MatMulWorkload work(bench::matMulPlan(metric));
   const auto tensor = [&](std::vector<float>& data, unsigned rows, unsigned cols) {
     const std::int64_t shape[]{rows, cols};
     OrtValue* value = nullptr;
@@ -66,8 +66,8 @@ BenchResult matMul(const OrtApi& ort, BenchMetric metric) {
                                              ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &value), "CreateTensor");
     return own(value, ort.ReleaseValue);
   };
-  auto left = tensor(work.a, work.rows, work.depth);
-  auto right = tensor(work.b, work.depth, work.cols);
+  auto left = tensor(work.a, work.plan.rows, work.plan.depth);
+  auto right = tensor(work.b, work.plan.depth, work.plan.cols);
   const char* inputs[] = {"A", "B"};
   const OrtValue* values[] = {left.get(), right.get()};
   const char* outputs[] = {"Y"};
@@ -93,7 +93,7 @@ BenchResult matMul(const OrtApi& ort, BenchMetric metric) {
     if (type != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT || rank != 2) return false;
     std::int64_t dims[2]{};
     check(ort.GetDimensions(info.get(), dims, 2), "GetDimensions");
-    if (dims[0] != work.rows || dims[1] != work.cols) return false;
+    if (dims[0] != work.plan.rows || dims[1] != work.plan.cols) return false;
     void* data = nullptr;
     check(ort.GetTensorMutableData(output, &data), "GetTensorMutableData");
     return data && work.verified(static_cast<const float*>(data));

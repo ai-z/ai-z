@@ -3,10 +3,9 @@
 #ifdef AI_Z_ENABLE_OPENCL
 
 #include "gpu_devices.h"
-#include "opencl_helpers.h"
 #include "gpu_memory.h"
 #include "gpu_memory_kernel.h"
-#include "matmul_workload.h"
+#include "opencl_compute.h"
 
 #include <CL/cl.h>
 #if __has_include(<CL/cl_ext.h>)
@@ -91,101 +90,7 @@ __kernel void compute(__global uint *out, uint iterations, float factor) {
 }
 )CLC";
 
-// One workgroup reduces one output dot product, including for single-row
-// decode. The host packs each weight column contiguously outside timing.
-constexpr char projectionSource[] = R"cl(
-__kernel void projection(__global float* out, __global const float* a, __global const float* b,
-                         uint depth, uint cols) {
-  const uint id = get_group_id(0), lane = get_local_id(0);
-  __local float partial[64];
-  float sum = 0.0f;
-  for (uint k = lane; k < depth; k += 64)
-    sum = fma(a[(id / cols) * depth + k], b[(id % cols) * depth + k], sum);
-  partial[lane] = sum;
-  barrier(CLK_LOCAL_MEM_FENCE);
-  for (uint step = 32; step; step /= 2) {
-    if (lane < step) partial[lane] += partial[lane + step];
-    barrier(CLK_LOCAL_MEM_FENCE);
-  }
-  if (lane == 0) out[id] = partial[0];
-}
-)cl";
-
 using Api = dyn::opencl::Api;
-
-struct Resources {
-  const Api& cl;
-  cl_context context{};
-  cl_command_queue queue{};
-  cl_program program{};
-  cl_kernel kernel{};
-  cl_mem buffer{}, scratch{}, weights{};
-
-  ~Resources() {
-    if (weights) cl.clReleaseMemObject(weights);
-    if (scratch) cl.clReleaseMemObject(scratch);
-    if (buffer) cl.clReleaseMemObject(buffer);
-    if (kernel) cl.clReleaseKernel(kernel);
-    if (program) cl.clReleaseProgram(program);
-    if (queue) cl.clReleaseCommandQueue(queue);
-    if (context) cl.clReleaseContext(context);
-  }
-};
-
-bench::KernelTiming measure(const Resources& res, std::size_t global, const std::size_t* local,
-                          cl_mem destination, std::string& err) {
-  const auto& cl = res.cl;
-  cl_int e{};
-  return bench::measureKernels([&](int dispatches) {
-    if (!err.empty()) return 0.0;
-    cl_event first{}, last{};
-    for (int i = 0; i < dispatches; ++i) {
-      auto* event = i == 0 ? &first : i == dispatches - 1 ? &last : nullptr;
-      e = cl.clEnqueueNDRangeKernel(res.queue, res.kernel, 1, nullptr, &global, local, 0, nullptr, event);
-      if (e != CL_SUCCESS) break;
-    }
-    if (e == CL_SUCCESS) e = cl.clWaitForEvents(1, &last);
-    if (e != CL_SUCCESS) err = "OpenCL kernel batch: " + bench::clErrToString(e);
-    const auto seconds = e == CL_SUCCESS ? bench::eventSeconds(cl, first, last, err) : std::nullopt;
-    if (first) cl.clReleaseEvent(first);
-    if (last) cl.clReleaseEvent(last);
-    return seconds.value_or(0);
-  }, [&] {
-    e = cl.clEnqueueWriteBuffer(res.queue, destination, CL_TRUE, 0, sizeof(bench::unwritten),
-                                &bench::unwritten, 0, nullptr, nullptr);
-    if (e != CL_SUCCESS) err = "OpenCL output reset: " + bench::clErrToString(e);
-  });
-}
-
-BenchResult runProjection(Resources& res, BenchMetric metric) {
-  const auto& cl = res.cl;
-  bench::MatMulWorkload work(metric, true);
-  std::vector<float> output(work.rows * work.cols);
-  cl_int e{};
-  const auto makeBuffer = [&](cl_mem_flags flags, std::vector<float>& data) {
-    return cl.clCreateBuffer(res.context, flags, data.size() * sizeof(float),
-                             (flags & CL_MEM_COPY_HOST_PTR) ? data.data() : nullptr, &e);
-  };
-  res.buffer = makeBuffer(CL_MEM_WRITE_ONLY, output);
-  if (e == CL_SUCCESS) res.scratch = makeBuffer(CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, work.a);
-  if (e == CL_SUCCESS) res.weights = makeBuffer(CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, work.b);
-  if (e != CL_SUCCESS) return {false, "OpenCL projection buffers: " + bench::clErrToString(e)};
-  e = cl.clSetKernelArg(res.kernel, 0, sizeof(cl_mem), &res.buffer);
-  if (!e) e = cl.clSetKernelArg(res.kernel, 1, sizeof(cl_mem), &res.scratch);
-  if (!e) e = cl.clSetKernelArg(res.kernel, 2, sizeof(cl_mem), &res.weights);
-  if (!e) e = cl.clSetKernelArg(res.kernel, 3, sizeof(cl_uint), &work.depth);
-  if (!e) e = cl.clSetKernelArg(res.kernel, 4, sizeof(cl_uint), &work.cols);
-  if (e != CL_SUCCESS) return {false, "OpenCL projection arguments: " + bench::clErrToString(e)};
-  std::string error;
-  constexpr std::size_t lanes = 64;
-  const auto timing = measure(res, output.size() * lanes, &lanes, res.buffer, error);
-  if (!error.empty()) return {false, error};
-  e = cl.clEnqueueReadBuffer(res.queue, res.buffer, CL_TRUE, 0, output.size() * sizeof(float),
-                             output.data(), 0, nullptr, nullptr);
-  if (e != CL_SUCCESS) return {false, "OpenCL projection readback: " + bench::clErrToString(e)};
-  if (!work.verified(output.data())) return {false, "OpenCL projection verification failed"};
-  return work.result(timing, "OpenCL workgroup reduction, device-timed batch");
-}
 
 bool hasExtension(const Api& cl, cl_device_id dev, const std::string& extension) {
   std::size_t size = 0;
@@ -245,13 +150,8 @@ class OpenClCompute final : public IBenchmark {
       return nullptr;
     }
     if (bench::describe(metric_).category == BenchCategory::Inference) {
-      std::size_t maxGroup{};
-      if (bufferLimit(cl, dev) < 1024u * 2048 * sizeof(float) ||
-          cl.clGetDeviceInfo(dev, CL_DEVICE_MAX_WORK_GROUP_SIZE, sizeof(maxGroup), &maxGroup, nullptr) != CL_SUCCESS ||
-          maxGroup < 64) {
-        err = "Projection requires an 8 MiB weight buffer and 64 work-items per group";
-        return nullptr;
-      }
+      err = bench::inferenceUnavailable(cl, index_, bufferLimit(cl, dev), metric_);
+      if (!err.empty()) return nullptr;
     }
     return dev;
   }
@@ -278,7 +178,7 @@ public:
     if (!dev) return {false, err};
     const auto& cl = *dyn::opencl::api();
     const bool halfEmu = metric_ == BenchMetric::Fp16 && !hasExtension(cl, dev, "cl_khr_fp16");
-    Resources res{cl};
+    bench::OpenClResources res{cl};
     cl_int e = CL_SUCCESS;
     res.context = cl.clCreateContext(nullptr, 1, &dev, nullptr, nullptr, &e);
     if (!res.context || e != CL_SUCCESS) return {false, "clCreateContext: " + bench::clErrToString(e)};
@@ -286,16 +186,16 @@ public:
     if (!res.queue || e != CL_SUCCESS) return {false, "clCreateCommandQueue: " + bench::clErrToString(e)};
 
     const bool memory = vram::isMemory(metric_);
-    const bool projection = bench::describe(metric_).category == BenchCategory::Inference;
-    const char* src = projection ? projectionSource : memory ? vram::kernel : source;
+    const bool inference = bench::describe(metric_).category == BenchCategory::Inference;
+    const char* src = inference ? bench::inferenceSource(metric_) : memory ? vram::kernel : source;
     res.program = cl.clCreateProgramWithSource(res.context, 1, &src, nullptr, &e);
     if (!res.program || e != CL_SUCCESS) return {false, "clCreateProgramWithSource: " + bench::clErrToString(e)};
     // Relaxed math allowed the compiler to collapse the old constant FP32 loop.
-    std::string options = memory || projection ? "" : std::string("-D") + bench::metricName(metric_);
+    std::string options = memory || inference ? "" : std::string("-D") + bench::metricName(metric_);
     if (halfEmu) options += " -DEMULATE";
     // Reduce loop control and register moves on Intel without changing
     // the recurrence, its iteration count or the half-rounding fallback.
-    const bool unroll = !memory && !projection && !bench::integer(metric_) && !halfEmu &&
+    const bool unroll = !memory && !inference && !bench::integer(metric_) && !halfEmu &&
                         bench::openClDevices().identities[index_].vendor == GpuVendor::Intel;
     bool dot8 = metric_ == BenchMetric::Int8 && supportsDot8(cl, dev);
     if (dot8 || unroll) {
@@ -314,9 +214,9 @@ public:
       return {false, "clBuildProgram: " + bench::clErrToString(e) + " " + log.c_str()};
     }
 
-    res.kernel = cl.clCreateKernel(res.program, projection ? "projection" : memory ? "bandwidth" : "compute", &e);
+    res.kernel = cl.clCreateKernel(res.program, inference ? "infer" : memory ? "bandwidth" : "compute", &e);
     if (!res.kernel || e != CL_SUCCESS) return {false, "clCreateKernel: " + bench::clErrToString(e)};
-    if (projection) return runProjection(res, metric_);
+    if (inference) return bench::runOpenClInference(res, dev, metric_);
     const std::size_t global = bench::workItems;
     const vram::Plan plan(metric_, memory ? bufferLimit(cl, dev) : 0);
     res.buffer = cl.clCreateBuffer(res.context, memory ? CL_MEM_READ_WRITE : CL_MEM_WRITE_ONLY,
@@ -357,7 +257,7 @@ public:
     if (e != CL_SUCCESS) return {false, "clSetKernelArg: " + bench::clErrToString(e)};
 
     const auto destination = memory && plan.mode != vram::write ? res.scratch : res.buffer;
-    const auto timing = measure(res, global, nullptr, destination, err);
+    const auto timing = bench::measureOpenCl(res, global, nullptr, destination, err);
     if (!err.empty()) return {false, err};
     if (memory) {
       vram::Samples samples{};

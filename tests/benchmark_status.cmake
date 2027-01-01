@@ -3,7 +3,7 @@ set(ENV{AI_Z_LANG} en)
 # Keep the test independent of installed GPU drivers, including Level Zero.
 set(drivers "${CMAKE_CURRENT_BINARY_DIR}/benchmark-status-drivers")
 file(MAKE_DIRECTORY "${drivers}/lib")
-foreach(name libcuda.so.1 libvulkan.so.1 libze_loader.so.1 libamdhip64.so.7)
+foreach(name libcuda.so.1 libvulkan.so.1 libze_loader.so.1 libamdhip64.so.7 libOpenCL.so.1)
   file(CREATE_LINK "${NO_ORT}" "${drivers}/lib/${name}" SYMBOLIC)
 endforeach()
 set(ENV{LD_LIBRARY_PATH} "${drivers}/lib:$ENV{LD_LIBRARY_PATH}")
@@ -30,4 +30,10 @@ execute_process(COMMAND "${CLI}" benchmark --category=memory RESULT_VARIABLE sta
 if (NOT "${status}" STREQUAL "0" OR NOT table MATCHES "Copy 32 KiB" OR NOT table MATCHES "Copy 32 MiB"
     OR table MATCHES "FP16" OR progress MATCHES "ONNX")
   message(FATAL_ERROR "Memory category ran the wrong workloads or failed\n${table}\n${progress}")
+endif()
+execute_process(COMMAND "${CLI}" benchmark --category inference RESULT_VARIABLE status
+  OUTPUT_VARIABLE table ERROR_VARIABLE progress TIMEOUT 120)
+if (NOT "${status}" STREQUAL "1" OR NOT table MATCHES "Decode 100% kept" OR NOT table MATCHES "Prefill 100% kept"
+    OR table MATCHES "streamed|layers|FP16" OR NOT progress MATCHES "CPU ONNX Prefill 100% kept: [^\n]*fixture session error")
+  message(FATAL_ERROR "Inference category did not isolate CPU projections\n${table}\n${progress}")
 endif()

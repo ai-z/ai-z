@@ -22,7 +22,7 @@ cmake --build build --parallel 4 --config Release
 ```
 
 - `AI_Z_ENABLE_AMD_SMI` 检查是否有兼容的 `amd_smi/amdsmi.h`。运行时会加载主版本匹配的 `libamd_smi.so`。
-- `AI_Z_ENABLE_HIP` 即使在构建机没有 ROCm 开发头文件时也会加入 **ROCm** 测试列。主机传输使用 `libamdhip64.so`。算术和显存测试还需要匹配的 `libhiprtc.so`。GEMM 行使用 HIP 运行库目录下的 `librocblas.so`，无需 HIPRTC。
+- `AI_Z_ENABLE_HIP` 即使在构建机没有 ROCm 开发头文件时也会加入 **ROCm** 测试列。主机传输使用 `libamdhip64.so`。算术、显存、解码、分层计算、量化 GEMV 和注意力测试还需要匹配的 `libhiprtc.so`。GEMM 和预填充使用 HIP 运行库目录下的 `librocblas.so`，无需 HIPRTC。
 
 没有 ROCm 也能启动程序。HIP 加载器会检查绝对路径前缀 `ROCM_PATH`、系统库搜索路径和 `/opt/rocm/lib`。基准测试、Linux 监控和进程统计均可不装 AMD SMI 头文件。
 

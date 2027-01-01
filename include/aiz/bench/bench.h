@@ -30,7 +30,12 @@ enum class BenchCategory { Basic, Inference, Memory };
 enum class BenchMetric {
   Pcie, VramRead, VramWrite, VramCopy, Fp16, Fp32, Fp64, Int8, Int4, MatMul, Memory,
   GemmFp16, GemmBf16, GemmInt8, DecodeProjection, PrefillProjection,
-  Transfer4KiB, Transfer1MiB, Transfer64MiB, Copy32KiB, Copy1MiB, Copy32MiB
+  Transfer4KiB, Transfer1MiB, Transfer64MiB, Copy32KiB, Copy1MiB, Copy32MiB,
+  LargeDecode, Decode75, Decode50, Decode25, StreamedDecode, OverlapDecode,
+  LargePrefill, Prefill75, Prefill50, Prefill25, StreamedPrefill, OverlapPrefill,
+  ResidentLayers, StreamedLayers, CpuOneLayer, CpuTwoLayers, GemvInt4, GemvInt8,
+  Attention4K, Attention16K, Attention32K, Attention128K,
+  Fp16Prefill, StreamedFp16Prefill, OverlapFp16Prefill
 };
 
 struct BenchSpec {

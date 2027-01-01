@@ -47,6 +47,7 @@ struct Api {
   decltype(&::clReleaseKernel) clReleaseKernel = nullptr;
   decltype(&::clSetKernelArg) clSetKernelArg = nullptr;
   decltype(&::clEnqueueNDRangeKernel) clEnqueueNDRangeKernel = nullptr;
+  decltype(&::clFlush) clFlush = nullptr;
 };
 
 // Returns a loaded API table or nullptr if unavailable.
