@@ -589,6 +589,7 @@ if (AI_Z_ENABLE_OPENCL)
       src/aiz/dyn/opencl.cpp
       src/aiz/bench/pcie_bandwidth_opencl.cpp
       src/aiz/bench/gpu_compute_opencl.cpp
+      src/aiz/bench/opencl_inference.cpp
     )
     target_include_directories(aiz-core PUBLIC "$<BUILD_INTERFACE:${AI_Z_OPENCL_INCLUDE_DIR}>")
   endif()

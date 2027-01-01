@@ -11,12 +11,20 @@ namespace aiz::bench {
 struct MatMulPlan {
   unsigned rows, depth, cols;
   unsigned layers = 1, tiles = 1;
-  bool streamed = false;
+  unsigned uploads = 0;  // Trailing steps uploaded on every pass.
+  bool overlap = false;
+  unsigned cpuLayers = 0;
 
   constexpr unsigned steps() const { return layers * tiles; }
   constexpr unsigned tileCols() const { return cols / tiles; }
   constexpr std::size_t weightBytes() const { return sizeof(float) * depth * cols * layers; }
-  constexpr std::size_t deviceWeightBytes() const { return streamed ? weightBytes() / steps() : weightBytes(); }
+  constexpr std::size_t stepBytes() const { return weightBytes() / steps(); }
+  constexpr unsigned firstGpuStep() const { return cpuLayers * tiles; }
+  constexpr bool upload(unsigned step) const { return step >= steps() - uploads; }
+  constexpr std::size_t residentBytes() const { return (steps() - firstGpuStep() - uploads) * stepBytes(); }
+  constexpr std::size_t deviceWeightBytes() const {
+    return residentBytes() + (overlap ? 2 : uploads ? 1 : 0) * stepBytes();
+  }
   constexpr unsigned outputSize() const { return rows * cols * layers; }
 
   // Offsets in floats. The activation buffer holds the input followed by
@@ -27,7 +35,10 @@ struct MatMulPlan {
     const auto col = step % tiles * tileCols();
     const auto base = rows * depth + layer * rows * cols;
     const auto weight = step * tileCols() * depth;
-    return {layer ? base - rows * cols : 0, base + col, weight, streamed ? 0 : weight};
+    // Stream into a staging slot after the persistent GPU prefix. The
+    // split workload stores only the suffix after the CPU layers.
+    const unsigned slot = upload(step) ? steps() - uploads + (overlap ? step % 2 : 0) : step;
+    return {layer ? base - rows * cols : 0, base + col, weight, (slot - firstGpuStep()) * tileCols() * depth};
   }
 
   int weight(unsigned layer, unsigned k, unsigned col) const {
@@ -43,12 +54,22 @@ constexpr MatMulPlan matMulPlan(BenchMetric metric) {
     case BenchMetric::MatMul: return {512, 512, 512};
     case BenchMetric::DecodeProjection: return {1, 1024, 2048};
     case BenchMetric::PrefillProjection: return {128, 1024, 2048};
-    case BenchMetric::LargeDecode:
-    case BenchMetric::StreamedDecode: return {1, 4096, 4096, 1, 8, metric == BenchMetric::StreamedDecode};
-    case BenchMetric::LargePrefill:
-    case BenchMetric::StreamedPrefill: return {128, 4096, 4096, 1, 8, metric == BenchMetric::StreamedPrefill};
-    case BenchMetric::ResidentLayers:
-    case BenchMetric::StreamedLayers: return {1, 4096, 4096, 3, 1, metric == BenchMetric::StreamedLayers};
+    case BenchMetric::LargeDecode: return {1, 4096, 4096, 1, 8};
+    case BenchMetric::Decode75: return {1, 4096, 4096, 1, 8, 2};
+    case BenchMetric::Decode50: return {1, 4096, 4096, 1, 8, 4};
+    case BenchMetric::Decode25: return {1, 4096, 4096, 1, 8, 6};
+    case BenchMetric::StreamedDecode: return {1, 4096, 4096, 1, 8, 8};
+    case BenchMetric::OverlapDecode: return {1, 4096, 4096, 1, 8, 8, true};
+    case BenchMetric::LargePrefill: return {128, 4096, 4096, 1, 8};
+    case BenchMetric::Prefill75: return {128, 4096, 4096, 1, 8, 2};
+    case BenchMetric::Prefill50: return {128, 4096, 4096, 1, 8, 4};
+    case BenchMetric::Prefill25: return {128, 4096, 4096, 1, 8, 6};
+    case BenchMetric::StreamedPrefill: return {128, 4096, 4096, 1, 8, 8};
+    case BenchMetric::OverlapPrefill: return {128, 4096, 4096, 1, 8, 8, true};
+    case BenchMetric::ResidentLayers: return {1, 4096, 4096, 3};
+    case BenchMetric::StreamedLayers: return {1, 4096, 4096, 3, 1, 3};
+    case BenchMetric::CpuOneLayer: return {1, 4096, 4096, 3, 1, 0, false, 1};
+    case BenchMetric::CpuTwoLayers: return {1, 4096, 4096, 3, 1, 0, false, 2};
     default: throw std::invalid_argument("Unknown matrix workload");
   }
 }
@@ -63,6 +84,9 @@ struct MatMulWorkload {
     const auto rows = plan.rows, depth = plan.depth, cols = plan.cols, layers = plan.layers;
     if (!rows || !depth || !cols || !layers || !plan.tiles || cols % plan.tiles)
       throw std::invalid_argument("Expected nonempty matrices and equal column tiles");
+    if (plan.cpuLayers >= layers || plan.uploads > plan.steps() - plan.firstGpuStep() ||
+        (plan.overlap && plan.uploads != plan.steps()))
+      throw std::invalid_argument("Invalid layer or tile placement");
     if (layers > 1 && (rows != 1 || depth != cols)) throw std::invalid_argument("Expected square decode layers");
     for (unsigned row = 0; row < rows; ++row)
       for (unsigned k = 0; k < depth; ++k) a[row * depth + k] = static_cast<float>(matrix::element(row, k));
@@ -98,6 +122,22 @@ struct MatMulWorkload {
     }
   }
 
+  // Single-threaded CPU prefix in the same column-contiguous layout as OpenCL.
+  // The last vector crosses to the GPU once, inside each timed pass.
+  void runCpuLayers(float* output) const {
+    const float* input = a.data();
+    for (unsigned layer = 0; layer < plan.cpuLayers; ++layer) {
+      for (unsigned col = 0; col < plan.cols; ++col) {
+        const auto* weights = b.data() + (layer * plan.cols + col) * plan.depth;
+        float sum = 0;
+        for (unsigned k = 0; k < plan.depth; ++k) sum += input[k] * weights[k];
+        output[col] = sum;
+      }
+      input = output;
+      output += plan.cols;
+    }
+  }
+
   bool verified(const float* output) const {
     if (!layerReference.empty()) return std::equal(layerReference.begin(), layerReference.end(), output);
     const auto rows = plan.rows, depth = plan.depth, cols = plan.cols;
@@ -124,10 +164,12 @@ struct MatMulWorkload {
     std::ostringstream workload;
     if (layers > 1) workload << layers << " layers of ";
     workload << rows << " x " << depth << " x " << cols << ", FP32, ";
-    if (plan.streamed)
-      workload << plan.steps() << " x " << (plan.deviceWeightBytes() >> 20) << " MiB uploads, pageable, ";
-    else if (plan.steps() > 1)
-      workload << (plan.weightBytes() >> 20) << " MiB resident, ";
+    if (plan.cpuLayers)
+      workload << plan.cpuLayers << " CPU layer(s), single thread, one activation upload, ";
+    if (plan.steps() > 1) workload << (plan.residentBytes() >> 20) << " MiB resident, ";
+    if (plan.uploads)
+      workload << plan.uploads << " x " << (plan.stepBytes() >> 20) << " MiB uploads, pageable, "
+               << (plan.overlap ? "double-buffered, " : "serial, ");
     workload << implementation;
     std::ostringstream summary;
     summary << std::fixed << std::setprecision(2) << rate << " GFLOPS";

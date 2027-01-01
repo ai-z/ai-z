@@ -6,6 +6,7 @@
 #include "../src/aiz/bench/gpu_identity.h"
 #include "../src/aiz/bench/gpu_matrix.h"
 #include "../src/aiz/bench/matmul_workload.h"
+#include "../src/aiz/bench/inference_workloads.h"
 #include "../src/aiz/bench/transfer_check.h"
 
 #include <algorithm>
@@ -442,15 +443,15 @@ TEST_CASE("Inference pairs use identical GPU work with a bounded streaming buffe
   const LinuxGpuDevice device{.pciSlotName = "0000:ab:00.0", .vendor = GpuVendor::Intel, .name = "Test GPU"};
   const auto devices = catalog({0, {device}}, "Test CPU", BenchCategory::Inference);
   REQUIRE(devices.size() == 2);
-  REQUIRE(devices[0].tests.size() == 8);
+  REQUIRE(devices[0].tests.size() == 24);
   REQUIRE(devices[1].tests.size() == 4);
   for (const auto& entry : devices) {
     for (const auto& test : entry.tests) {
       REQUIRE(describe(test.metric).category == BenchCategory::Inference);
       REQUIRE(test.benchmark);
-      const auto plan = matMulPlan(test.metric);
       if (entry.kind == DevicePlan::Kind::Cpu) {
-        REQUIRE(!plan.streamed);
+        const auto plan = matMulPlan(test.metric);
+        REQUIRE(!plan.uploads);
         REQUIRE(plan.layers == 1);
       } else REQUIRE(test.backend == "OpenCL");
     }
@@ -491,7 +492,7 @@ TEST_CASE("Inference pairs use identical GPU work with a bounded streaming buffe
 
 TEST_CASE("Projection verification detects missing tiles, stale layers and invalid timings") {
   // Exercise the same offsets and transposed packing on small CPU fixtures.
-  for (const auto plan : {bench::MatMulPlan{4, 64, 128, 1, 4, true}, bench::MatMulPlan{1, 64, 64, 3, 1, true}}) {
+  for (const auto plan : {bench::MatMulPlan{4, 64, 128, 1, 4, 4}, bench::MatMulPlan{1, 64, 64, 3, 1, 3}}) {
     const bench::MatMulWorkload work(plan, true);
     std::vector<float> data(work.a.size() + plan.outputSize());
     std::copy(work.a.begin(), work.a.end(), data.begin());
@@ -520,6 +521,107 @@ TEST_CASE("Projection verification detects missing tiles, stale layers and inval
     REQUIRE(!work.result({0, 1}, "test").ok);
     REQUIRE(!work.result({0.001, 0}, "test").ok);
   }
+}
+
+TEST_CASE("Partial offload retains the requested prefix and reuses only staging slots") {
+  using M = BenchMetric;
+  for (const auto sweep : {std::array{M::LargeDecode, M::Decode75, M::Decode50, M::Decode25, M::StreamedDecode},
+                           std::array{M::LargePrefill, M::Prefill75, M::Prefill50, M::Prefill25, M::StreamedPrefill}}) {
+    for (unsigned i = 0; i < sweep.size(); ++i) {
+      const auto plan = bench::matMulPlan(sweep[i]);
+      REQUIRE(plan.rows == (sweep.front() == M::LargeDecode ? 1u : 128u));
+      REQUIRE(plan.steps() == 8);
+      REQUIRE(plan.uploads == 2 * i);
+      REQUIRE(plan.residentBytes() == (64u - i * 16u) << 20);
+      REQUIRE(plan.deviceWeightBytes() == plan.residentBytes() + (i ? 8u << 20 : 0));
+      for (unsigned step = 0; step < plan.steps(); ++step) {
+        const auto offsets = plan.offsets(step);
+        REQUIRE(plan.upload(step) == (step >= 8 - i * 2));
+        REQUIRE(offsets.deviceWeight * sizeof(float) == std::min(plan.residentBytes(), step * plan.stepBytes()));
+      }
+    }
+  }
+  for (auto metric : {M::OverlapDecode, M::OverlapPrefill}) {
+    const auto plan = bench::matMulPlan(metric);
+    REQUIRE(plan.overlap);
+    REQUIRE(plan.deviceWeightBytes() == (16u << 20));
+    for (unsigned step = 0; step < plan.steps(); ++step) {
+      REQUIRE(plan.upload(step));
+      REQUIRE(plan.offsets(step).deviceWeight * sizeof(float) == step % 2 * plan.stepBytes());
+      REQUIRE(plan.offsets(step).hostWeight * sizeof(float) == step * plan.stepBytes());
+    }
+  }
+}
+
+TEST_CASE("CPU layer prefixes feed the resident GPU suffix at the correct activation") {
+  for (auto metric : {BenchMetric::CpuOneLayer, BenchMetric::CpuTwoLayers}) {
+    auto plan = bench::matMulPlan(metric);
+    REQUIRE(plan.cpuLayers == (metric == BenchMetric::CpuOneLayer ? 1u : 2u));
+    REQUIRE(plan.deviceWeightBytes() == (3 - plan.cpuLayers) * (64u << 20));
+    plan.depth = plan.cols = 64;
+    const bench::MatMulWorkload work(plan, true);
+    std::vector<float> data(plan.outputSize());
+    work.runCpuLayers(data.data());
+    const auto boundary = plan.offsets(plan.firstGpuStep());
+    REQUIRE(boundary.input == plan.cpuLayers * plan.cols);
+    REQUIRE(boundary.deviceWeight == 0);
+    REQUIRE(boundary.hostWeight == plan.cpuLayers * plan.cols * plan.depth);
+    REQUIRE(std::equal(data.begin(), data.begin() + boundary.input, work.layerReference.begin()));
+    REQUIRE(!work.verified(data.data()));
+    std::copy(work.layerReference.begin() + boundary.input, work.layerReference.end(), data.begin() + boundary.input);
+    REQUIRE(work.verified(data.data()));
+    ++data[boundary.input - 1];
+    REQUIRE(!work.verified(data.data()));
+  }
+}
+
+TEST_CASE("Packed GEMV represents both signed extremes and uses a scale per group") {
+  for (auto metric : {BenchMetric::GemvInt4, BenchMetric::GemvInt8}) {
+    const auto bits = bench::gemvBits(metric);
+    const bench::QuantizedGemv work(bits);
+    REQUIRE(work.packed.size() == (bits == 4 ? 8u : 16u) * 1024 * 1024);
+    REQUIRE(work.scales.size() == work.width * work.width / 32);
+    const int sign = 1 << (bits - 1);
+    bool minimum = false, maximum = false;
+    for (auto col : {0u, 127u, work.width - 1}) {
+      float sum = 0;
+      for (unsigned k = 0; k < work.width; ++k) {
+        const auto i = col * work.width + k;
+        const int byte = work.packed[i * bits / 8];
+        const int code = bits == 8 ? byte : k % 2 ? byte >> 4 : byte & 15;
+        const int q = code >= sign ? code - sign * 2 : code;
+        minimum |= q == -sign;
+        maximum |= q == sign - 1;
+        const auto h = work.activations[k];
+        const float input = std::ldexp(float(1024 + (h & 1023)), int((h >> 10) & 31) - 25);
+        sum += (h >> 15 ? -input : input) * q * work.scales[i / 32];
+      }
+      REQUIRE(sum == work.expected[col]);
+    }
+    REQUIRE(minimum);
+    REQUIRE(maximum);
+  }
+}
+
+TEST_CASE("KV attention counts the full cache and checks every feature") {
+  using namespace bench;
+  unsigned index = 0;
+  const unsigned lengths[]{4096, 16384, 32768, 131072};
+  for (auto m : {BenchMetric::Attention4K, BenchMetric::Attention16K, BenchMetric::Attention32K, BenchMetric::Attention128K}) {
+    REQUIRE(attentionTokens(m) == lengths[index]);
+    REQUIRE(Attention::cacheBytes(attentionTokens(m)) == lengths[index] * 512);
+    REQUIRE(std::string_view(describe(m).unit()) == "GB/s");
+    ++index;
+  }
+  const Attention work(64);
+  std::array<float, Attention::width> output{};
+  REQUIRE(!work.verified(output.data()));
+  std::copy(work.expected.begin(), work.expected.end(), output.begin());
+  REQUIRE(work.verified(output.data()));
+  output.back() += 0.001f;
+  REQUIRE(!work.verified(output.data()));
+  output.back() = std::numeric_limits<float>::quiet_NaN();
+  REQUIRE(!work.verified(output.data()));
 }
 
 TEST_CASE("Opt-in GPU arithmetic, VRAM, PCIe and inference checks") {
@@ -579,7 +681,8 @@ TEST_CASE("Opt-in GPU arithmetic, VRAM, PCIe and inference checks") {
       REQUIRE(result.ok);
       REQUIRE(result.rate.value() > 0);
       REQUIRE(std::isfinite(result.rate.value()));
-      const auto timer = bench::matMulPlan(test.metric).steps() > 1 ? "host elapsed" : "device-timed";
+      const auto timer = test.metric == BenchMetric::DecodeProjection || test.metric == BenchMetric::PrefillProjection
+                         ? "device-timed" : "host elapsed";
       REQUIRE(result.workload.find(timer) != std::string::npos);
     }
   }

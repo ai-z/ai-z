@@ -32,9 +32,14 @@ GpuBenchmarks makeGpuBenchmarks(unsigned index, const GpuInventory& inventory, B
 #endif
   if (category == BenchCategory::Inference) {
     for (auto metric : {BenchMetric::DecodeProjection, BenchMetric::PrefillProjection,
-                        BenchMetric::LargeDecode, BenchMetric::StreamedDecode,
-                        BenchMetric::LargePrefill, BenchMetric::StreamedPrefill,
-                        BenchMetric::ResidentLayers, BenchMetric::StreamedLayers})
+                        BenchMetric::LargeDecode, BenchMetric::Decode75, BenchMetric::Decode50,
+                        BenchMetric::Decode25, BenchMetric::StreamedDecode, BenchMetric::OverlapDecode,
+                        BenchMetric::LargePrefill, BenchMetric::Prefill75, BenchMetric::Prefill50,
+                        BenchMetric::Prefill25, BenchMetric::StreamedPrefill, BenchMetric::OverlapPrefill,
+                        BenchMetric::ResidentLayers, BenchMetric::StreamedLayers, BenchMetric::CpuOneLayer,
+                        BenchMetric::CpuTwoLayers, BenchMetric::GemvInt4, BenchMetric::GemvInt8,
+                        BenchMetric::Attention4K, BenchMetric::Attention16K, BenchMetric::Attention32K,
+                        BenchMetric::Attention128K})
       tests.push_back({metric, "OpenCL", makeOpenClCompute(cl, metric), clVersion});
     return tests;
   }

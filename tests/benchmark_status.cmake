@@ -33,7 +33,7 @@ if (NOT "${status}" STREQUAL "0" OR NOT table MATCHES "Copy 32 KiB" OR NOT table
 endif()
 execute_process(COMMAND "${CLI}" benchmark --category inference RESULT_VARIABLE status
   OUTPUT_VARIABLE table ERROR_VARIABLE progress TIMEOUT 120)
-if (NOT "${status}" STREQUAL "1" OR NOT table MATCHES "Decode 64 MiB" OR NOT table MATCHES "Prefill 64 MiB"
-    OR table MATCHES "streamed|layers|FP16" OR NOT progress MATCHES "CPU ONNX Prefill 64 MiB: [^\n]*fixture session error")
+if (NOT "${status}" STREQUAL "1" OR NOT table MATCHES "Decode 100% kept" OR NOT table MATCHES "Prefill 100% kept"
+    OR table MATCHES "streamed|layers|FP16" OR NOT progress MATCHES "CPU ONNX Prefill 100% kept: [^\n]*fixture session error")
   message(FATAL_ERROR "Inference category did not isolate CPU projections\n${table}\n${progress}")
 endif()
