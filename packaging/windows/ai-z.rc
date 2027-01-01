@@ -26,7 +26,7 @@ BEGIN
             VALUE "FileDescription", "AI-Z - GPU/CPU Performance Monitor"
             VALUE "FileVersion", AIZ_VERSION
             VALUE "InternalName", "ai-z"
-            VALUE "LegalCopyright", "Copyright (C) 2024-2026 ai-z"
+            VALUE "LegalCopyright", "Copyright (C) 2024-2027 ai-z"
             VALUE "OriginalFilename", "ai-z.exe"
             VALUE "ProductName", "AI-Z"
             VALUE "ProductVersion", AIZ_VERSION
