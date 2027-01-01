@@ -3,7 +3,7 @@ Upstream-Name: ai-z
 Source: https://github.com/ai-z/ai-z
 
 Files: *
-Copyright: 2026 ai-z contributors
+Copyright: 2027 ai-z contributors
 License: MIT
 
 Files: third_party/level_zero/*

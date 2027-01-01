@@ -81,7 +81,13 @@ Custom（`4`）で **H. Bars** を選ぶと同じ枠で現在値を確認でき�
 
 [Intel EU の時間割合](../gpus/intel.md#enable-eu-profiling)を測定するには、**F4 → Sampling** で **Intel EU profiling** を有効にして **S** で保存し、AI-Z を再起動します。
 
-**Appearance** の **Color theme** を選びスペースで **Colorful** を試します。CPU は青、GPU は緑、メモリは紫、受信は青緑、送信はピンクです。`S` で全ビューに適用し、`Esc` でキャンセルします。既定は **Classic** です。
+## ターミナルのテーマを選ぶ {#choose-a-terminal-theme}
+
+`F4` を押してから Tab で **Appearance → Color theme** に移動します。スペースまたは左右の矢印キーで各テーマをプレビューできます。`S` で保存して全ビューに適用し、`Esc` でキャンセルします。
+
+既定のテーマは **Tokyo Night** です。以前にテーマを保存していれば、その設定が引き続き使われます。ダークテーマには **Catppuccin Mocha**、**Gruvbox Dark**、**Nord**、**Dracula** もあります。**Rosé Pine Dawn** は明るい背景を使います。**Classic** と **Colorful** はターミナルの背景をそのまま使います。
+
+[![同じ GPU のシミュレーション値を 6 種類のテーマで表示した H. Bars](../../../screenshots/terminal-themes.png)](../../../screenshots/terminal-themes.png)
 
 ## コーディング支援ツールを使う {#use-a-coding-assistant}
 

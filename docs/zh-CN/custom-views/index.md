@@ -81,7 +81,13 @@ AI-Z 默认打开 **System Overview**。按 `1` 返回概览，`2` 打开 Timeli
 
 如需采集 [Intel EU 时间占比](../gpus/intel.md#enable-eu-profiling)，请在 **F4 → 采样** 中启用 **Intel EU 性能分析**，按 **S** 保存并重启 AI-Z。
 
-在 **Appearance** 下选中 **Color theme**，按空格预览 **Colorful**。CPU 图为蓝色，GPU 为绿色，内存为紫色，收发流量分别为青色和粉色。按 `S` 将主题用于所有视图，按 `Esc` 取消。默认为 **Classic**。
+## 选择终端主题 {#choose-a-terminal-theme}
+
+按 `F4`，再按 Tab 跳到**外观 → 配色主题**。按空格或左右方向键预览各个主题。按 `S` 保存并应用到所有视图，按 `Esc` 取消。
+
+默认主题为**东京之夜**（Tokyo Night）。如果之前保存过主题，AI-Z 会继续使用你的选择。其他深色主题有 **Catppuccin 摩卡**、**Gruvbox 深色**、**Nord** 和 **Dracula**。**Rosé Pine 晨曦**使用浅色背景。**经典**和**多彩**保留终端原有的背景。
+
+[![六种终端主题下的 H. Bars，显示同一组模拟 GPU 读数](../../../screenshots/terminal-themes.png)](../../../screenshots/terminal-themes.png)
 
 ## 使用编程助手 {#use-a-coding-assistant}
 

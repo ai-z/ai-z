@@ -121,7 +121,7 @@ TEST_CASE("Assistant resources work without a checkout or saved config and keep 
   REQUIRE(aiz::agentPrompt().find("private.example") == std::string::npos);
   const auto defaults = resource("defaults");
   REQUIRE(defaults.find("private.example") == std::string::npos);
-  REQUIRE(defaults.find("colorTheme=classic") != std::string::npos);
+  REQUIRE(defaults.find("colorTheme=tokyo-night") != std::string::npos);
   REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::Colorful);
 }
 
@@ -1463,7 +1463,7 @@ TEST_CASE("Intel profiling is an app sampling preference applied on restart") {
 }
 #endif
 
-TEST_CASE("Colorful is an app preference with preview, cancel, save and reset") {
+TEST_CASE("App color themes cycle, preview, cancel, save and reset across views") {
   TemporaryConfig temp;
   aiz::Config cfg;
   aiz::TuiState state;
@@ -1473,21 +1473,36 @@ TEST_CASE("Colorful is an app preference with preview, cancel, save and reset") 
   const auto edit = [&] {
     press(aiz::Command::NavConfig);
     press(aiz::Command::NextSection);
-    press(aiz::Command::Toggle);
   };
   edit();
+  for (const auto name : {L"Tokyo Night", L"Catppuccin Mocha", L"Gruvbox Dark", L"Nord", L"Dracula", L"Rosé Pine Dawn"}) {
+    draw();
+    REQUIRE(showsReading(frame, L"> Color theme", name));
+    press(aiz::Command::Toggle);
+  }
   draw();
-  REQUIRE(shows(frame, L"> Color theme"));
-  REQUIRE(shows(frame, L"Colorful"));
-  REQUIRE(cfg.colorTheme == aiz::ColorTheme::Classic);
+  REQUIRE(showsReading(frame, L"> Color theme", L"Classic"));
+  REQUIRE(state.draft.colorTheme == aiz::ColorTheme::Classic);
+  REQUIRE(cfg.colorTheme == aiz::ColorTheme::TokyoNight);
   press(aiz::Command::Back);
-  REQUIRE(cfg.colorTheme == aiz::ColorTheme::Classic);
+  REQUIRE(cfg.colorTheme == aiz::ColorTheme::TokyoNight);
   REQUIRE(!std::filesystem::exists(aiz::Config::path()));
 
   edit();
+  press(aiz::Command::Left);
+  draw();
+  REQUIRE(showsReading(frame, L"> Color theme", L"Colorful"));
   press(aiz::Command::Save);
   cfg = aiz::Config::load();
   REQUIRE(cfg.colorTheme == aiz::ColorTheme::Colorful);
+  edit();
+  press(aiz::Command::Right);
+  REQUIRE(state.draft.colorTheme == aiz::ColorTheme::TokyoNight);
+  press(aiz::Command::Left);
+  press(aiz::Command::Left);
+  press(aiz::Command::Save);
+  cfg = aiz::Config::load();
+  REQUIRE(cfg.colorTheme == aiz::ColorTheme::Classic);
   state.customViews = {cpuView()};
   cfg.customView = state.customViews[0].id;
   state.latest.cpu = aiz::Sample{50, "%", ""};
@@ -1498,18 +1513,18 @@ TEST_CASE("Colorful is an app preference with preview, cancel, save and reset") 
   const auto hot = rowText(frame, 1).find(L"75.0%");
   REQUIRE(cpu != std::wstring::npos);
   REQUIRE(hot != std::wstring::npos);
-  REQUIRE(frame.at(static_cast<int>(cpu), 1).style == static_cast<std::uint16_t>(aiz::Style::Cpu));
-  REQUIRE(frame.at(static_cast<int>(hot), 1).style == static_cast<std::uint16_t>(aiz::Style::Thermal));
+  REQUIRE(frame.at(static_cast<int>(cpu), 1).style == static_cast<std::uint16_t>(aiz::Style::Section));
   press(aiz::Command::ConfigureView);
   press(aiz::Command::Defaults);
   press(aiz::Command::Save);
-  REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::Colorful);
+  REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::Classic);
   press(aiz::Command::NavConfig);
   press(aiz::Command::Defaults);
   press(aiz::Command::Save);
-  REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::Classic);
+  REQUIRE(aiz::Config::load().colorTheme == aiz::ColorTheme::TokyoNight);
   draw();
-  REQUIRE(frame.at(static_cast<int>(cpu), 1).style == static_cast<std::uint16_t>(aiz::Style::Section));
+  REQUIRE(frame.at(static_cast<int>(cpu), 1).style == static_cast<std::uint16_t>(aiz::Style::Cpu));
+  REQUIRE(frame.at(static_cast<int>(hot), 1).style == static_cast<std::uint16_t>(aiz::Style::Thermal));
 }
 
 TEST_CASE("Cycle edits the displayed dashboard by ID even when titles are identical") {

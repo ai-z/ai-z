@@ -12,7 +12,7 @@
     <description>AI-Z requires Windows 11 x64 (build 22000 or later). Running ai-z opens an experimental desktop GUI. Use ai-z dmon to stream GPU metrics and ai-z benchmark to run the benchmark suite in a terminal. This package extracts the portable Windows x64 release into the Chocolatey package directory and makes ai-z available on PATH.</description>
     <summary>Hardware monitoring and benchmarks with an experimental Windows 11 GUI.</summary>
     <releaseNotes>https://github.com/ai-z/ai-z/releases/tag/v@VERSION@</releaseNotes>
-    <copyright>Copyright (c) 2026 Mathieu Poliquin</copyright>
+    <copyright>Copyright (c) 2027 Mathieu Poliquin</copyright>
     <tags>ai-z cpu gpu npu monitoring benchmark portable</tags>
     <packageSourceUrl>https://github.com/ai-z/ai-z/tree/main/packaging/chocolatey</packageSourceUrl>
     <docsUrl>https://www.ai-z.org/docs/</docsUrl>

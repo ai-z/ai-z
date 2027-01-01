@@ -1,4 +1,5 @@
 #include "test_framework.h"
+#include "../src/aiz/config/color_themes.h"
 #include "../src/aiz/tui/tui_widgets.h"
 
 #include <algorithm>
@@ -258,10 +259,10 @@ TEST_CASE("Process table scrolls beyond a screen, with responsive details and bo
   REQUIRE(!ui.view.details);
 }
 
-TEST_CASE("Processes renders tiny terminals, long search strings and both themes") {
+TEST_CASE("Processes renders tiny terminals, long search strings and all themes") {
   Processes ui;
-  for (const auto theme : {ColorTheme::Colorful, ColorTheme::Classic}) {
-    ui.cfg.colorTheme = theme;
+  for (const auto& choice : kColorThemes) {
+    ui.cfg.colorTheme = choice.theme;
     for (int w : {1, 7, 22, 38, 54, 60, 80, 112, 114, 180}) {
       for (int h : {1, 3, 5, 8, 9, 12, 16, 34}) {
         ui.size = {w, h};

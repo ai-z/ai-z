@@ -44,7 +44,8 @@ Keep stderr visible for progress and capture stdout for the results table. Use `
 
 Use `ai-z --agent paths` and `ai-z --agent defaults` to discover file locations and keys for this build. The defaults are a reference. Read only the relevant settings from the user's actual file. Edit the requested `key=value` lines without spaces around `=`. Preserve unrelated settings, comments, and repeated `viewOption` lines. If the file is missing, create its parent and write only the requested settings.
 
-- Appearance includes `colorTheme=classic` or `colorTheme=colorful`, `metricNameColor=cyan|white|green|yellow`, `fahrenheit=true|false`, and `language=en|zh-CN` or an empty language for automatic selection.
+- Set the terminal palette with `colorTheme`. The default is `tokyo-night`. Other values are `catppuccin-mocha`, `gruvbox-dark`, `nord`, `dracula`, `rose-pine-dawn`, `classic` and `colorful`. Classic and Colorful keep the terminal's own background.
+- Other appearance settings include `metricNameColor=cyan|white|green|yellow`, `fahrenheit=true|false`, and `language=en|zh-CN` or an empty language for automatic selection.
 - Sampling uses `refreshMs` and `timelineSamples`. Timelines use keys such as `showCpu` and `showGpu`. H. Bars use `showCpuBars` and `showGpuBars`.
 - Per-view overrides use `viewOption="view ID" "option" integer`. For example, `viewOption="builtin:system-overview" "rows.2.1" 5` sets the process count on System Overview to five. Paths are zero-based child indices in the layout. Use `V` on the dashboard to inspect available controls. Keep other views' overrides intact.
 

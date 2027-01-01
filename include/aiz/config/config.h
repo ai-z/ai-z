@@ -17,7 +17,9 @@ enum class TimelineAgg {
   Avg,  // average in bucket
 };
 
-enum class ColorTheme { Classic, Colorful };
+enum class ColorTheme {
+  Classic, Colorful, TokyoNight, CatppuccinMocha, GruvboxDark, Nord, Dracula, RosePineDawn,
+};
 
 enum class MetricNameColor {
   Cyan,
@@ -110,7 +112,7 @@ struct Config {
   TimelineGraphStyle timelineGraphStyle = TimelineGraphStyle::Braille;
 
   // UI colors
-  ColorTheme colorTheme = ColorTheme::Classic;
+  ColorTheme colorTheme = ColorTheme::TokyoNight;
   MetricNameColor metricNameColor = MetricNameColor::Cyan;
   // Destination of key 4. Opening a view from the menu does not change this preference.
   std::string customView = kDefaultCustomView;
